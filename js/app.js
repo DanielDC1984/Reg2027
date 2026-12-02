@@ -7,6 +7,8 @@ import {
 } from './storage.js';
 import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor } from './api.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
+import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
+import { inicializarModuloAsistencia, refrescarFiltrosAsistencia } from './asistencia.js';
 
 function actualizarEstadoRed() {
   const badge = document.getElementById('badgeConexion');
@@ -51,6 +53,14 @@ export function actualizarBannerPeriodo() {
   }
 }
 
+function refrescarTodasLasVistas() {
+  renderizarTodoAdmin();
+  refrescarFiltrosSabana();
+  refrescarFiltrosAsistencia();
+  actualizarBannerPeriodo();
+  actualizarEstadoRed();
+}
+
 function configurarMenuLateral() {
   const sidebar = document.getElementById('sidebarMenu');
   const backdrop = document.getElementById('sidebarBackdrop');
@@ -87,6 +97,9 @@ function configurarMenuLateral() {
       vistas.forEach(v => v.classList.add('hidden'));
       document.getElementById(target).classList.remove('hidden');
       tituloModulo.textContent = btn.dataset.titulo || 'Cuaderno Pedagógico';
+
+      if (target === 'vistaNotas') refrescarFiltrosSabana();
+      if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
       cerrarMenu();
     });
   });
@@ -103,7 +116,6 @@ function mostrarPantallaLogin() {
 }
 
 function configurarLogin() {
-  // Cambiar pestañas en el Login (Docente vs Familias)
   const tabDoc = document.getElementById('tabLoginDocente');
   const tabFam = document.getElementById('tabLoginFamilias');
   const panelDoc = document.getElementById('panelLoginDocente');
@@ -123,13 +135,11 @@ function configurarLogin() {
     panelDoc.classList.add('hidden');
   });
 
-  // Ojito mostrar/ocultar PIN
   const inputPin = document.getElementById('loginPinDocente');
   document.getElementById('btnTogglePin').addEventListener('click', () => {
     inputPin.type = inputPin.type === 'password' ? 'text' : 'password';
   });
 
-  // Ingreso Docente
   document.getElementById('formLoginDocente').addEventListener('submit', async (e) => {
     e.preventDefault();
     const pin = inputPin.value.trim();
@@ -140,14 +150,11 @@ function configurarLogin() {
     msg.classList.add('hidden');
     guardarPin(pin);
 
-    // Si no hay internet pero ya existe base local previa, permite entrar en modo offline
     const dbLocal = obtenerDBLocal();
     if (!navigator.onLine) {
       if (dbLocal.colegios.length > 0) {
         mostrarPantallaDocente();
-        renderizarTodoAdmin();
-        actualizarBannerPeriodo();
-        actualizarEstadoRed();
+        refrescarTodasLasVistas();
         return;
       }
       msg.textContent = 'Sin conexión y sin datos locales previos. Conéctese a internet la primera vez.';
@@ -169,12 +176,9 @@ function configurarLogin() {
     }
 
     mostrarPantallaDocente();
-    renderizarTodoAdmin();
-    actualizarBannerPeriodo();
-    actualizarEstadoRed();
+    refrescarTodasLasVistas();
   });
 
-  // Consulta rápida Familias desde Login (se completará con el boletín en Etapa 3)
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
@@ -196,7 +200,7 @@ function configurarLogin() {
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs space-y-1">
             <p class="font-extrabold text-emerald-950">✅ Estudiante verificado:</p>
             <p class="font-bold text-slate-800">${resp.estudiante.APELLIDOS_NOMBRES}</p>
-            <p class="text-[11px] text-slate-500">El boletín completo de notas, asistencia y comportamiento se habilitará aquí en la Etapa 3.</p>
+            <p class="text-[11px] text-slate-500">El boletín completo se habilitará aquí en la Etapa 3.</p>
           </div>
         `;
       }
@@ -208,7 +212,6 @@ function configurarLogin() {
     }
   });
 
-  // Cerrar Sesión Docente
   document.getElementById('btnCerrarSesion').addEventListener('click', () => {
     cerrarSesionDocente();
     document.getElementById('loginPinDocente').value = '';
@@ -220,10 +223,9 @@ async function arrancar() {
   configurarLogin();
   configurarMenuLateral();
 
-  inicializarModuloAdmin(() => {
-    actualizarBannerPeriodo();
-    actualizarEstadoRed();
-  });
+  inicializarModuloAdmin(refrescarTodasLasVistas);
+  inicializarModuloSabana();
+  inicializarModuloAsistencia();
 
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
@@ -233,9 +235,7 @@ async function arrancar() {
     if (!resp.ok && resp.error) {
       alert(resp.error);
     } else {
-      renderizarTodoAdmin();
-      actualizarBannerPeriodo();
-      actualizarEstadoRed();
+      refrescarTodasLasVistas();
     }
   });
 
@@ -245,19 +245,13 @@ async function arrancar() {
   });
   window.addEventListener('offline', actualizarEstadoRed);
 
-  // Si ya hay sesión guardada en el dispositivo, entra directo sin pedir PIN de nuevo
   const pinGuardado = obtenerPinGuardado();
   if (pinGuardado) {
     mostrarPantallaDocente();
-    renderizarTodoAdmin();
-    actualizarBannerPeriodo();
-    actualizarEstadoRed();
-
+    refrescarTodasLasVistas();
     if (navigator.onLine) {
       await sincronizarTodoDesdeNube();
-      renderizarTodoAdmin();
-      actualizarBannerPeriodo();
-      actualizarEstadoRed();
+      refrescarTodasLasVistas();
     }
   } else {
     mostrarPantallaLogin();
