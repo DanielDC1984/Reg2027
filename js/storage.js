@@ -50,3 +50,7 @@ export function obtenerPinGuardado() {
 export function guardarPin(pin) {
   localStorage.setItem(CONFIG.STORAGE_AUTH_KEY, pin);
 }
+
+export function cerrarSesionDocente() {
+  localStorage.removeItem(CONFIG.STORAGE_AUTH_KEY);
+}
