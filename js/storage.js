@@ -44,13 +44,13 @@ export function limpiarColaOffline() {
 }
 
 export function obtenerPinGuardado() {
-  return localStorage.getItem(CONFIG.STORAGE_AUTH_KEY) || '';
+  return sessionStorage.getItem(CONFIG.STORAGE_AUTH_KEY) || '';
 }
 
 export function guardarPin(pin) {
-  localStorage.setItem(CONFIG.STORAGE_AUTH_KEY, pin);
+  sessionStorage.setItem(CONFIG.STORAGE_AUTH_KEY, pin);
 }
 
 export function cerrarSesionDocente() {
-  localStorage.removeItem(CONFIG.STORAGE_AUTH_KEY);
+  sessionStorage.removeItem(CONFIG.STORAGE_AUTH_KEY);
 }
