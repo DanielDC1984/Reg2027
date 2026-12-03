@@ -4,6 +4,15 @@ import { enviarConRespaldoOffline } from './api.js';
 
 let onCambioGlobal = null;
 
+const MAPA_GRADOS_SIE = {
+  PRIMERO: '1RO',
+  SEGUNDO: '2DO',
+  TERCERO: '3RO',
+  CUARTO: '4TO',
+  QUINTO: '5TO',
+  SEXTO: '6TO'
+};
+
 export function inicializarModuloAdmin(callbackActualizar) {
   onCambioGlobal = callbackActualizar;
   renderizarChecksDias();
@@ -146,7 +155,7 @@ function renderizarCursosYEstudiantes(db, idColegio) {
 
   selCursoEst.innerHTML = listaCursos.length
     ? listaCursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} (${c.AREA})</option>`).join('')
-    : '<option value="">-- Cree un curso primero --</option>';
+    : '<option value="">-- Se creará automáticamente al subir PDF SIE --</option>';
 
   if (cursoSelActual && listaCursos.some(c => c.ID_CURSO === cursoSelActual)) {
     selCursoEst.value = cursoSelActual;
@@ -185,6 +194,25 @@ function asignarEventosAdmin() {
   document.getElementById('adminSelectColegio').addEventListener('change', renderizarTodoAdmin);
   document.getElementById('selectCursoEstudiantes').addEventListener('change', () => {
     renderizarTablaEstudiantes(obtenerDBLocal(), document.getElementById('selectCursoEstudiantes').value);
+  });
+
+  // Botón Vaciar curso actual (para limpiar listas mezcladas)
+  document.getElementById('btnVaciarCurso').addEventListener('click', async () => {
+    const idCurso = document.getElementById('selectCursoEstudiantes').value;
+    if (!idCurso) return;
+    const db = obtenerDBLocal();
+    const estsCurso = db.estudiantes.filter(e => e.ID_CURSO === idCurso);
+    if (!estsCurso.length) return alert('Este curso ya está vacío.');
+    if (!confirm(`¿Seguro que deseas quitar los ${estsCurso.length} estudiantes de este curso?`)) return;
+
+    db.estudiantes = db.estudiantes.filter(e => e.ID_CURSO !== idCurso);
+    guardarDBLocal(db);
+    renderizarTablaEstudiantes(db, idCurso);
+    if (onCambioGlobal) onCambioGlobal();
+
+    for (const est of estsCurso) {
+      await enviarConRespaldoOffline('eliminarEstudiante', { id: est.ID_EST });
+    }
   });
 
   // Guardar / Editar Colegio
@@ -328,13 +356,13 @@ function asignarEventosAdmin() {
     await enviarConRespaldoOffline('guardarEstudiante', { payload: registro });
   });
 
-  // Importar Estudiantes desde PDF SIE (SOLO ESTADO "EFECTIVO" + RUDE hasta 20 dígitos + letra opcional)
+  // Importar Estudiantes desde PDF SIE (AUTO-CREA O SELECCIONA EL CURSO SEGÚN EL PDF)
   document.getElementById('filePdfSie').addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    const idCurso = document.getElementById('selectCursoEstudiantes').value;
-    if (!file || !idCurso) {
+    const idCol = document.getElementById('adminSelectColegio').value;
+    if (!file || !idCol) {
       e.target.value = '';
-      return alert('Seleccione un curso antes de subir el PDF del SIE.');
+      return alert('Seleccione primero la Unidad Educativa en "Configurando actualmente".');
     }
 
     const mesesMap = {
@@ -363,20 +391,57 @@ function asignarEventosAdmin() {
         });
       }
 
+      // 1. Detectar Grado y Paralelo del encabezado del PDF SIE
       const textoEncabezado = itemsTodos.filter(it => it.pagina === 1).map(it => it.str).join(' ');
       const matchGrado = textoEncabezado.match(/Grado:\s*([A-Za-zÁÉÍÓÚÑ]+)/i);
       const matchParalelo = textoEncabezado.match(/Paralelo:\s*([A-Z0-9]+)/i);
-      const cursoDetectadoPdf = matchGrado
-        ? `${matchGrado[1]} ${matchParalelo ? matchParalelo[1] : ''}`.trim()
-        : 'Curso SIE';
 
-      // Ancla: Código RUDE (11 a 20 dígitos + letra opcional al final)
+      const gradoRaw = matchGrado ? matchGrado[1].toUpperCase() : '';
+      const gradoCorto = MAPA_GRADOS_SIE[gradoRaw] || gradoRaw || 'CURSO';
+      const paralelo = matchParalelo ? matchParalelo[1].toUpperCase() : 'A';
+      const nombreCursoAuto = `${gradoCorto} ${paralelo}`.trim();
+
+      const areaPredeterminada = (document.getElementById('txtAreaCurso').value || 'MATEMÁTICA').trim().toUpperCase();
+      const diasPredeterminados = Array.from(document.querySelectorAll('input[name="chkDiaCurso"]:checked'))
+        .map(chk => chk.value);
+      const diasClaseStr = diasPredeterminados.length ? diasPredeterminados.join(',') : 'LUN,MIE,VIE';
+
+      const db = obtenerDBLocal();
+
+      // Buscar si ya existe ese curso (ej. "1RO A") en el colegio activo
+      let cursoDestino = db.cursos.find(
+        c => c.ID_COLEGIO === idCol && c.CURSO.toUpperCase() === nombreCursoAuto
+      );
+      let cursoCreadoAhora = false;
+
+      if (!cursoDestino) {
+        cursoDestino = {
+          ID_CURSO: generarId('CUR'),
+          ID_COLEGIO: idCol,
+          CURSO: nombreCursoAuto,
+          AREA: areaPredeterminada,
+          DIAS_CLASE: diasClaseStr
+        };
+        db.cursos.push(cursoDestino);
+        cursoCreadoAhora = true;
+      }
+
+      const idCursoDestino = cursoDestino.ID_CURSO;
+
+      // 2. Localizar cada fila usando su Código RUDE (11 a 20 dígitos + letra opcional)
       const anclasRude = itemsTodos
         .filter(it => /^\d{11,20}[A-Z]?$/i.test(it.str))
         .sort((a, b) => (a.pagina - b.pagina) || (b.y - a.y));
 
+      const rudesExistentes = new Set(
+        db.estudiantes
+          .filter(st => st.ID_CURSO === idCursoDestino && st.RUDE)
+          .map(st => String(st.RUDE).toUpperCase())
+      );
+
       const nuevos = [];
       let omitidosNoEfectivos = 0;
+      let omitidosDuplicados = 0;
 
       anclasRude.forEach((ancla, idx) => {
         const siguiente = anclasRude[idx + 1];
@@ -399,8 +464,12 @@ function asignarEventosAdmin() {
         }
 
         const rude = ancla.str.toUpperCase();
+        if (rudesExistentes.has(rude)) {
+          omitidosDuplicados++;
+          return;
+        }
 
-        // Carnet: 5 a 10 dígitos a la derecha del RUDE
+        // Carnet
         const itemCi = celdasFila.find(
           it => it.x > ancla.x + 20 && it.x < ancla.x + 135 && /^\d{5,10}(-[A-Z0-9]{1,2})?$/i.test(it.str)
         );
@@ -410,7 +479,7 @@ function asignarEventosAdmin() {
         const itemGen = celdasFila.find(it => it.x > ancla.x + 120 && (it.str === 'M' || it.str === 'F'));
         const genero = itemGen ? itemGen.str : '';
 
-        // Nombre Completo (entre CI y Género)
+        // Nombre Completo
         const xInicioNombre = itemCi ? itemCi.x + 15 : ancla.x + 70;
         const xFinNombre = itemGen ? itemGen.x - 5 : xInicioNombre + 155;
 
@@ -421,7 +490,7 @@ function asignarEventosAdmin() {
 
         const nombreCompleto = partesNombre.join(' ').replace(/\s+/g, ' ').trim();
 
-        // Fecha de nacimiento: "31 de dic. de 2013" -> "2013-12-31"
+        // Fecha de nacimiento
         let fechaNac = '';
         const matchFecha = textoFila.match(/(\d{1,2})\s+de\s+([a-z]{3})\.?\s+de\s+(\d{4})/i);
         if (matchFecha) {
@@ -432,9 +501,10 @@ function asignarEventosAdmin() {
         }
 
         if (nombreCompleto && nombreCompleto.length >= 4) {
+          rudesExistentes.add(rude);
           nuevos.push({
             ID_EST: generarId('EST'),
-            ID_CURSO: idCurso,
+            ID_CURSO: idCursoDestino,
             RUDE: rude,
             APELLIDOS_NOMBRES: nombreCompleto.toUpperCase(),
             GENERO: genero,
@@ -445,21 +515,29 @@ function asignarEventosAdmin() {
         }
       });
 
-      if (!nuevos.length) {
-        e.target.value = '';
-        return alert(`No se encontraron estudiantes con estado "EFECTIVO" en este PDF (se omitieron ${omitidosNoEfectivos} registros no efectivos).`);
+      if (nuevos.length) {
+        db.estudiantes.push(...nuevos);
       }
-
-      const db = obtenerDBLocal();
-      db.estudiantes.push(...nuevos);
       guardarDBLocal(db);
-      renderizarTablaEstudiantes(db, idCurso);
+      renderizarTodoAdmin();
+      document.getElementById('selectCursoEstudiantes').value = idCursoDestino;
+      renderizarTablaEstudiantes(db, idCursoDestino);
+      if (onCambioGlobal) onCambioGlobal();
       e.target.value = '';
 
-      const selCurso = document.getElementById('selectCursoEstudiantes');
-      const nombreCursoDestino = selCurso.options[selCurso.selectedIndex]?.text || '';
-      alert(`✅ Se importaron ${nuevos.length} estudiantes EFECTIVOS (${cursoDetectadoPdf}) al curso ${nombreCursoDestino}.\n(Omitidos no efectivos: ${omitidosNoEfectivos})`);
-      await enviarConRespaldoOffline('guardarEstudiantesLote', { estudiantes: nuevos });
+      if (cursoCreadoAhora) {
+        await enviarConRespaldoOffline('guardarCurso', { payload: cursoDestino });
+      }
+      if (nuevos.length) {
+        await enviarConRespaldoOffline('guardarEstudiantesLote', { estudiantes: nuevos });
+      }
+
+      alert(
+        `✅ Curso detectado: ${nombreCursoAuto} (${cursoCreadoAhora ? 'Curso creado automáticamente' : 'Curso existente'})\n` +
+        `• Estudiantes EFECTIVOS importados: ${nuevos.length}\n` +
+        `• Omitidos (Retirados/No incorp.): ${omitidosNoEfectivos}\n` +
+        `• Omitidos (Ya existían en el curso): ${omitidosDuplicados}`
+      );
     } catch (err) {
       console.error(err);
       e.target.value = '';
