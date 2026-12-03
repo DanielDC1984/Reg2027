@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reg-calificaciones-v4';
+const CACHE_NAME = 'reg-calificaciones-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const ASSETS = [
   './js/calculos.js',
   './js/sabana.js',
   './js/asistencia.js',
+  './js/comportamiento.js',
+  './js/rendimiento.js',
   './js/exportadores.js',
   './js/admin.js',
   './js/app.js'
