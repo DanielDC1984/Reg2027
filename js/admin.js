@@ -167,16 +167,18 @@ function renderizarTablaEstudiantes(db, idCurso) {
     ? ests.map((e, idx) => `
       <tr class="hover:bg-slate-50">
         <td class="py-1.5 px-2 text-slate-400 font-mono">${idx + 1}</td>
+        <td class="py-1.5 px-2 font-mono text-[11px] text-slate-500">${e.RUDE || '-'}</td>
         <td class="py-1.5 px-2 font-semibold text-slate-800">${e.APELLIDOS_NOMBRES}</td>
+        <td class="py-1.5 px-2 text-center font-bold text-slate-600">${e.GENERO || '-'}</td>
         <td class="py-1.5 px-2 font-mono text-slate-600">${e.CI || '-'}</td>
         <td class="py-1.5 px-2 font-mono text-slate-600">${e.FECHA_NAC || '-'}</td>
-        <td class="py-1.5 px-2 text-right space-x-1">
+        <td class="py-1.5 px-2 text-right space-x-1 whitespace-nowrap">
           <button data-edit-est="${e.ID_EST}" class="text-indigo-600 hover:underline font-bold">Editar</button>
           <button data-del-est="${e.ID_EST}" class="text-rose-600 hover:underline font-bold">Quitar</button>
         </td>
       </tr>
     `).join('')
-    : '<tr><td colspan="5" class="py-4 text-center text-slate-400 italic">Sin estudiantes en este curso.</td></tr>';
+    : '<tr><td colspan="7" class="py-4 text-center text-slate-400 italic">Sin estudiantes en este curso.</td></tr>';
 }
 
 function asignarEventosAdmin() {
@@ -235,7 +237,7 @@ function asignarEventosAdmin() {
     await enviarConRespaldoOffline('guardarPeriodo', { payload: registro });
   });
 
-  // Guardar / Editar Dimensión (con Modo Individual)
+  // Guardar / Editar Dimensión
   document.getElementById('formDimension').addEventListener('submit', async (e) => {
     e.preventDefault();
     const idCol = document.getElementById('adminSelectColegio').value;
@@ -306,7 +308,9 @@ function asignarEventosAdmin() {
     const registro = {
       ID_EST: idEdit || generarId('EST'),
       ID_CURSO: idCurso,
+      RUDE: document.getElementById('txtRudeEst').value.trim().toUpperCase(),
       APELLIDOS_NOMBRES: document.getElementById('txtNombreEst').value.trim().toUpperCase(),
+      GENERO: document.getElementById('selGeneroEst').value,
       CI: document.getElementById('txtCiEst').value.trim(),
       FECHA_NAC: document.getElementById('txtNacEst').value,
       ESTADO: 'EFECTIVO'
@@ -324,7 +328,7 @@ function asignarEventosAdmin() {
     await enviarConRespaldoOffline('guardarEstudiante', { payload: registro });
   });
 
-  // Importar Estudiantes desde PDF SIE
+  // Importar Estudiantes desde PDF SIE (SOLO ESTADO "EFECTIVO" + RUDE hasta 20 dígitos + letra opcional)
   document.getElementById('filePdfSie').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     const idCurso = document.getElementById('selectCursoEstudiantes').value;
@@ -333,51 +337,140 @@ function asignarEventosAdmin() {
       return alert('Seleccione un curso antes de subir el PDF del SIE.');
     }
 
-    const buffer = await file.arrayBuffer();
-    const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
-    let textoCompleto = '';
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const content = await page.getTextContent();
-      textoCompleto += content.items.map(it => it.str).join(' ') + '\n';
-    }
+    const mesesMap = {
+      ene: '01', feb: '02', mar: '03', abr: '04', may: '05', jun: '06',
+      jul: '07', ago: '08', sep: '09', set: '09', oct: '10', nov: '11', dic: '12'
+    };
 
-    const nuevos = [];
-    const regexFila = /\b\d{1,2}\s+([A-ZÁÉÍÓÚÑ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ]{2,}){1,5})/g;
-    let match;
-    while ((match = regexFila.exec(textoCompleto)) !== null) {
-      const nombre = match[1].trim();
-      if (!nombre.includes('UNIDAD EDUCATIVA') && !nombre.includes('APELLIDOS')) {
-        nuevos.push({
-          ID_EST: generarId('EST'),
-          ID_CURSO: idCurso,
-          APELLIDOS_NOMBRES: nombre,
-          CI: '',
-          FECHA_NAC: '',
-          ESTADO: 'EFECTIVO'
+    try {
+      const buffer = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+      const itemsTodos = [];
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        content.items.forEach(it => {
+          const str = it.str.trim();
+          if (str) {
+            itemsTodos.push({
+              pagina: p,
+              x: it.transform[4],
+              y: it.transform[5],
+              str
+            });
+          }
         });
       }
-    }
 
-    if (!nuevos.length) {
+      const textoEncabezado = itemsTodos.filter(it => it.pagina === 1).map(it => it.str).join(' ');
+      const matchGrado = textoEncabezado.match(/Grado:\s*([A-Za-zÁÉÍÓÚÑ]+)/i);
+      const matchParalelo = textoEncabezado.match(/Paralelo:\s*([A-Z0-9]+)/i);
+      const cursoDetectadoPdf = matchGrado
+        ? `${matchGrado[1]} ${matchParalelo ? matchParalelo[1] : ''}`.trim()
+        : 'Curso SIE';
+
+      // Ancla: Código RUDE (11 a 20 dígitos + letra opcional al final)
+      const anclasRude = itemsTodos
+        .filter(it => /^\d{11,20}[A-Z]?$/i.test(it.str))
+        .sort((a, b) => (a.pagina - b.pagina) || (b.y - a.y));
+
+      const nuevos = [];
+      let omitidosNoEfectivos = 0;
+
+      anclasRude.forEach((ancla, idx) => {
+        const siguiente = anclasRude[idx + 1];
+        const yLimiteInf = (siguiente && siguiente.pagina === ancla.pagina)
+          ? (ancla.y + siguiente.y) / 2
+          : ancla.y - 28;
+        const yLimiteSup = ancla.y + 12;
+
+        const celdasFila = itemsTodos
+          .filter(it => it.pagina === ancla.pagina && it.y <= yLimiteSup && it.y >= yLimiteInf)
+          .sort((a, b) => a.x - b.x);
+
+        const textoFila = celdasFila.map(it => it.str).join(' ');
+
+        // FILTRO ESTRICTO: Solo cargar si el estado de matrícula es "EFECTIVO"
+        const esEfectivo = /\bEFECTIVO\b/i.test(textoFila) && !/\b(RETIRADO|ABANDONO|TRASLADO|NO INCORPORADO)\b/i.test(textoFila);
+        if (!esEfectivo) {
+          omitidosNoEfectivos++;
+          return;
+        }
+
+        const rude = ancla.str.toUpperCase();
+
+        // Carnet: 5 a 10 dígitos a la derecha del RUDE
+        const itemCi = celdasFila.find(
+          it => it.x > ancla.x + 20 && it.x < ancla.x + 135 && /^\d{5,10}(-[A-Z0-9]{1,2})?$/i.test(it.str)
+        );
+        const ci = itemCi ? itemCi.str : '';
+
+        // Género (M / F)
+        const itemGen = celdasFila.find(it => it.x > ancla.x + 120 && (it.str === 'M' || it.str === 'F'));
+        const genero = itemGen ? itemGen.str : '';
+
+        // Nombre Completo (entre CI y Género)
+        const xInicioNombre = itemCi ? itemCi.x + 15 : ancla.x + 70;
+        const xFinNombre = itemGen ? itemGen.x - 5 : xInicioNombre + 155;
+
+        const partesNombre = celdasFila
+          .filter(it => it.x >= xInicioNombre && it.x <= xFinNombre && !/^\d+$/.test(it.str))
+          .sort((a, b) => (b.y - a.y) || (a.x - b.x))
+          .map(it => it.str);
+
+        const nombreCompleto = partesNombre.join(' ').replace(/\s+/g, ' ').trim();
+
+        // Fecha de nacimiento: "31 de dic. de 2013" -> "2013-12-31"
+        let fechaNac = '';
+        const matchFecha = textoFila.match(/(\d{1,2})\s+de\s+([a-z]{3})\.?\s+de\s+(\d{4})/i);
+        if (matchFecha) {
+          const dia = matchFecha[1].padStart(2, '0');
+          const mes = mesesMap[matchFecha[2].toLowerCase()] || '01';
+          const anio = matchFecha[3];
+          fechaNac = `${anio}-${mes}-${dia}`;
+        }
+
+        if (nombreCompleto && nombreCompleto.length >= 4) {
+          nuevos.push({
+            ID_EST: generarId('EST'),
+            ID_CURSO: idCurso,
+            RUDE: rude,
+            APELLIDOS_NOMBRES: nombreCompleto.toUpperCase(),
+            GENERO: genero,
+            CI: ci,
+            FECHA_NAC: fechaNac,
+            ESTADO: 'EFECTIVO'
+          });
+        }
+      });
+
+      if (!nuevos.length) {
+        e.target.value = '';
+        return alert(`No se encontraron estudiantes con estado "EFECTIVO" en este PDF (se omitieron ${omitidosNoEfectivos} registros no efectivos).`);
+      }
+
+      const db = obtenerDBLocal();
+      db.estudiantes.push(...nuevos);
+      guardarDBLocal(db);
+      renderizarTablaEstudiantes(db, idCurso);
       e.target.value = '';
-      return alert('No se detectaron nombres automáticamente en el PDF. Puedes agregarlos manualmente.');
-    }
 
-    const db = obtenerDBLocal();
-    db.estudiantes.push(...nuevos);
-    guardarDBLocal(db);
-    renderizarTablaEstudiantes(db, idCurso);
-    e.target.value = '';
-    alert(`Se importaron ${nuevos.length} estudiantes al curso.`);
-    await enviarConRespaldoOffline('guardarEstudiantesLote', { estudiantes: nuevos });
+      const selCurso = document.getElementById('selectCursoEstudiantes');
+      const nombreCursoDestino = selCurso.options[selCurso.selectedIndex]?.text || '';
+      alert(`✅ Se importaron ${nuevos.length} estudiantes EFECTIVOS (${cursoDetectadoPdf}) al curso ${nombreCursoDestino}.\n(Omitidos no efectivos: ${omitidosNoEfectivos})`);
+      await enviarConRespaldoOffline('guardarEstudiantesLote', { estudiantes: nuevos });
+    } catch (err) {
+      console.error(err);
+      e.target.value = '';
+      alert('Error al leer el archivo PDF: ' + err.message);
+    }
   });
 
-  // Delegación global de botones Editar / Eliminar en Módulo 5
+  // Delegación de botones Editar / Eliminar
   document.getElementById('vistaAdmin').addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
 
-    // COLEGIOS
     if (e.target.dataset.editCol) {
       const col = db.colegios.find(x => x.ID_COLEGIO === e.target.dataset.editCol);
       if (col) {
@@ -396,7 +489,6 @@ function asignarEventosAdmin() {
       await enviarConRespaldoOffline('eliminarColegio', { id });
     }
 
-    // PERIODOS
     if (e.target.dataset.editPer) {
       const per = db.periodos.find(x => x.ID_PERIODO === e.target.dataset.editPer);
       if (per) {
@@ -415,7 +507,6 @@ function asignarEventosAdmin() {
       await enviarConRespaldoOffline('eliminarPeriodo', { id });
     }
 
-    // DIMENSIONES
     if (e.target.dataset.editDim) {
       const dim = db.dimensiones.find(x => x.ID_DIM === e.target.dataset.editDim);
       if (dim) {
@@ -436,7 +527,6 @@ function asignarEventosAdmin() {
       await enviarConRespaldoOffline('eliminarDimension', { id });
     }
 
-    // CURSOS
     if (e.target.dataset.editCur) {
       const cur = db.cursos.find(x => x.ID_CURSO === e.target.dataset.editCur);
       if (cur) {
@@ -458,12 +548,13 @@ function asignarEventosAdmin() {
       await enviarConRespaldoOffline('eliminarCurso', { id });
     }
 
-    // ESTUDIANTES
     if (e.target.dataset.editEst) {
       const est = db.estudiantes.find(x => x.ID_EST === e.target.dataset.editEst);
       if (est) {
         document.getElementById('hdnIdEst').value = est.ID_EST;
+        document.getElementById('txtRudeEst').value = est.RUDE || '';
         document.getElementById('txtNombreEst').value = est.APELLIDOS_NOMBRES;
+        document.getElementById('selGeneroEst').value = est.GENERO || 'M';
         document.getElementById('txtCiEst').value = est.CI || '';
         document.getElementById('txtNacEst').value = est.FECHA_NAC || '';
       }
