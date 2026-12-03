@@ -19,9 +19,7 @@
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen antialiased">
 
-  <!-- ===================================================================== -->
-  <!-- PANTALLA 1: LOGIN DUAL (DOCENTE / CONSULTA FAMILIAS)                  -->
-  <!-- ===================================================================== -->
+  <!-- PANTALLA 1: LOGIN DUAL -->
   <div id="pantallaLogin" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900">
     <div id="cardContenedorLogin" class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200 transition-all">
       <div class="bg-indigo-950 text-white p-6 text-center">
@@ -42,7 +40,6 @@
           </button>
         </div>
 
-        <!-- Panel Docente -->
         <div id="panelLoginDocente">
           <form id="formLoginDocente" class="space-y-4">
             <div>
@@ -64,7 +61,6 @@
           </form>
         </div>
 
-        <!-- Panel Consulta Familias -->
         <div id="panelLoginFamilias" class="hidden space-y-4">
           <form id="formLoginFamilias" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
             <div>
@@ -88,9 +84,7 @@
     </div>
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- PANTALLA 2: SISTEMA DOCENTE                                           -->
-  <!-- ===================================================================== -->
+  <!-- PANTALLA 2: SISTEMA DOCENTE -->
   <div id="appDocente" class="hidden min-h-screen flex flex-col">
     <div id="sidebarBackdrop" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40"></div>
 
@@ -281,9 +275,7 @@
         </div>
       </section>
 
-      <!-- ===================================================================== -->
-      <!-- MÓDULO 3: REGISTRO DE COMPORTAMIENTO                                  -->
-      <!-- ===================================================================== -->
+      <!-- MÓDULO 3: REGISTRO DE COMPORTAMIENTO -->
       <section id="vistaComportamiento" class="vista-modulo hidden space-y-4">
         <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-2">
           <select id="compSelectColegio" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
@@ -339,9 +331,7 @@
         </div>
       </section>
 
-      <!-- ===================================================================== -->
-      <!-- MÓDULO 4: RENDIMIENTO Y FICHA INDIVIDUAL                              -->
-      <!-- ===================================================================== -->
+      <!-- MÓDULO 4: RENDIMIENTO Y FICHA INDIVIDUAL -->
       <section id="vistaRendimiento" class="vista-modulo hidden space-y-4">
         <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
           <select id="rendSelectColegio" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
@@ -461,25 +451,33 @@
               </label>
             </div>
 
-            <form id="formEstudianteIndividual" class="grid grid-cols-1 sm:grid-cols-4 gap-1.5">
+            <form id="formEstudianteIndividual" class="grid grid-cols-2 sm:grid-cols-6 gap-1.5">
               <input type="hidden" id="hdnIdEst">
+              <input type="text" id="txtRudeEst" placeholder="Código RUDE"
+                class="col-span-2 sm:col-span-2 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-mono">
               <input type="text" id="txtNombreEst" required placeholder="Apellidos y Nombres"
-                class="sm:col-span-2 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
+                class="col-span-2 sm:col-span-4 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
+              <select id="selGeneroEst" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold">
+                <option value="M">M</option>
+                <option value="F">F</option>
+              </select>
               <input type="text" id="txtCiEst" placeholder="CI (Portal)"
-                class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
+                class="sm:col-span-2 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
               <input type="date" id="txtNacEst" title="Fecha Nacimiento (Portal)"
-                class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs">
-              <button type="submit" class="sm:col-span-4 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-1.5 rounded-xl">
+                class="col-span-2 sm:col-span-3 border border-slate-300 rounded-xl px-2 py-1.5 text-xs">
+              <button type="submit" class="col-span-2 sm:col-span-6 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-1.5 rounded-xl">
                 Guardar Estudiante
               </button>
             </form>
 
-            <div class="overflow-y-auto max-h-64 border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto overflow-y-auto max-h-64 border border-slate-200 rounded-xl">
               <table class="w-full text-xs text-left">
                 <thead class="bg-slate-100 text-slate-600 sticky top-0">
                   <tr>
                     <th class="py-1.5 px-2">#</th>
+                    <th class="py-1.5 px-2">RUDE</th>
                     <th class="py-1.5 px-2">Apellidos y Nombres</th>
+                    <th class="py-1.5 px-2 text-center">Gén.</th>
                     <th class="py-1.5 px-2">CI</th>
                     <th class="py-1.5 px-2">F. Nac.</th>
                     <th class="py-1.5 px-2 text-right">Acción</th>
