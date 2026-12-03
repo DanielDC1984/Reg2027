@@ -9,6 +9,12 @@ import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor } from 
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
 import { inicializarModuloAsistencia, refrescarFiltrosAsistencia } from './asistencia.js';
+import { inicializarModuloComportamiento, refrescarFiltrosComportamiento } from './comportamiento.js';
+import {
+  inicializarModuloRendimiento,
+  refrescarFiltrosRendimiento,
+  generarHtmlBoletinIndividual
+} from './rendimiento.js';
 
 function actualizarEstadoRed() {
   const badge = document.getElementById('badgeConexion');
@@ -57,6 +63,8 @@ function refrescarTodasLasVistas() {
   renderizarTodoAdmin();
   refrescarFiltrosSabana();
   refrescarFiltrosAsistencia();
+  refrescarFiltrosComportamiento();
+  refrescarFiltrosRendimiento();
   actualizarBannerPeriodo();
   actualizarEstadoRed();
 }
@@ -100,6 +108,8 @@ function configurarMenuLateral() {
 
       if (target === 'vistaNotas') refrescarFiltrosSabana();
       if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
+      if (target === 'vistaComportamiento') refrescarFiltrosComportamiento();
+      if (target === 'vistaRendimiento') refrescarFiltrosRendimiento();
       cerrarMenu();
     });
   });
@@ -120,12 +130,15 @@ function configurarLogin() {
   const tabFam = document.getElementById('tabLoginFamilias');
   const panelDoc = document.getElementById('panelLoginDocente');
   const panelFam = document.getElementById('panelLoginFamilias');
+  const cardLogin = document.getElementById('cardContenedorLogin');
 
   tabDoc.addEventListener('click', () => {
     tabDoc.className = 'flex-1 py-2 text-xs font-extrabold rounded-xl bg-indigo-600 text-white';
     tabFam.className = 'flex-1 py-2 text-xs font-bold rounded-xl text-slate-600 hover:bg-slate-100';
     panelDoc.classList.remove('hidden');
     panelFam.classList.add('hidden');
+    cardLogin.classList.remove('max-w-3xl');
+    cardLogin.classList.add('max-w-md');
   });
 
   tabFam.addEventListener('click', () => {
@@ -179,6 +192,7 @@ function configurarLogin() {
     refrescarTodasLasVistas();
   });
 
+  // Consulta Pública Completa para Familias y Estudiantes
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
@@ -187,22 +201,20 @@ function configurarLogin() {
     const btn = document.getElementById('btnConsultarFamilia');
 
     btn.disabled = true;
-    btn.textContent = 'Buscando...';
+    btn.textContent = 'Consultando...';
     resBox.classList.remove('hidden');
-    resBox.innerHTML = '<p class="text-xs text-slate-500 text-center">Consultando datos del estudiante...</p>';
+    resBox.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">Cargando boletín individual...</p>';
 
     try {
       const resp = await llamarServidor('consultarPortalEstudiante', { ci, fechaNac });
       if (!resp.ok) {
-        resBox.innerHTML = `<p class="text-xs text-rose-600 font-bold text-center">${resp.error}</p>`;
+        cardLogin.classList.remove('max-w-3xl');
+        cardLogin.classList.add('max-w-md');
+        resBox.innerHTML = `<p class="text-xs text-rose-600 font-bold text-center bg-rose-50 p-3 rounded-xl border border-rose-200">${resp.error}</p>`;
       } else {
-        resBox.innerHTML = `
-          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs space-y-1">
-            <p class="font-extrabold text-emerald-950">✅ Estudiante verificado:</p>
-            <p class="font-bold text-slate-800">${resp.estudiante.APELLIDOS_NOMBRES}</p>
-            <p class="text-[11px] text-slate-500">El boletín completo se habilitará aquí en la Etapa 3.</p>
-          </div>
-        `;
+        cardLogin.classList.remove('max-w-md');
+        cardLogin.classList.add('max-w-3xl');
+        resBox.innerHTML = generarHtmlBoletinIndividual(resp.ficha);
       }
     } catch {
       resBox.innerHTML = '<p class="text-xs text-rose-600 font-bold text-center">Se requiere conexión a internet para consultar.</p>';
@@ -226,6 +238,8 @@ async function arrancar() {
   inicializarModuloAdmin(refrescarTodasLasVistas);
   inicializarModuloSabana();
   inicializarModuloAsistencia();
+  inicializarModuloComportamiento();
+  inicializarModuloRendimiento();
 
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
