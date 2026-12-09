@@ -21,8 +21,30 @@ const COLORES_ASISTENCIA = {
 };
 
 export function inicializarModuloSabana() {
+  inyectarEstilosHojaCalculo();
   asignarEventosSabana();
   refrescarFiltrosSabana();
+}
+
+function inyectarEstilosHojaCalculo() {
+  if (document.getElementById('estilos-sabana-excel')) return;
+  const style = document.createElement('style');
+  style.id = 'estilos-sabana-excel';
+  style.textContent = `
+    .celda-nota-excel::-webkit-outer-spin-button,
+    .celda-nota-excel::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .celda-nota-excel {
+      -moz-appearance: textfield;
+    }
+    .celda-nota-excel:focus {
+      background-color: #eef2ff;
+      box-shadow: inset 0 0 0 2px #4f46e5;
+    }
+  `;
+  document.head.appendChild(style);
 }
 
 export function refrescarFiltrosSabana() {
@@ -92,7 +114,7 @@ function obtenerFechasSemanaCurso(diasCursoStr, offsetSemanas = 0) {
   });
 }
 
-export function renderizarGrillaSabana() {
+export function renderizarGrillaSabana(focoDestino = null) {
   const db = obtenerDBLocal();
   const idCol = document.getElementById('sabanaSelectColegio').value;
   const idCur = document.getElementById('sabanaSelectCurso').value;
@@ -109,7 +131,6 @@ export function renderizarGrillaSabana() {
   const resumenAnual = calcularResumenAnualCurso(db, idCol, idCur);
   const fechasSemana = obtenerFechasSemanaCurso(curso?.DIAS_CLASE, estadoSabana.offsetSemanas);
 
-  // Actualizar etiqueta de semana
   const lblSem = document.getElementById('lblSemanaSabana');
   if (fechasSemana.length) {
     lblSem.textContent = estadoSabana.offsetSemanas === 0
@@ -117,20 +138,16 @@ export function renderizarGrillaSabana() {
       : `Semana ${estadoSabana.offsetSemanas > 0 ? '+' : ''}${estadoSabana.offsetSemanas} (${fechasSemana[0].fecha.slice(5)} al ${fechasSemana[fechasSemana.length - 1].fecha.slice(5)})`;
   }
 
-  // Mapa asistencia rápida: "ID_EST__FECHA" -> ESTADO
   const mapaAsis = new Map();
   db.asistencia
     .filter(a => a.ID_CURSO === idCur)
     .forEach(a => mapaAsis.set(`${a.ID_EST}__${a.FECHA}`, a.ESTADO));
 
-  // Mapa resumen anual: ID_EST -> objeto resumen
   const mapaAnual = new Map();
   resumenAnual.resumen.forEach(r => mapaAnual.set(r.estudiante.ID_EST, r));
 
-  // Actividades extracurriculares directas del curso/periodo
   const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
 
-  // Construcción de encabezados agrupados
   let thGrupos = `
     <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-2 px-2 text-center w-8 border-r border-slate-700">#</th>
     <th rowspan="2" class="sticky left-8 z-20 bg-slate-900 text-white py-2 px-3 text-left min-w-[200px] border-r border-slate-700">Estudiante</th>
@@ -177,7 +194,7 @@ export function renderizarGrillaSabana() {
     thSubcolumnas += `<th class="bg-indigo-100 text-indigo-950 py-1 px-2 text-center text-[10px] font-black border-r border-slate-300">Sub</th>`;
   });
 
-  // 2.1 Bloque Extracurricular Directo por Curso (siempre disponible para agregar en cualquier momento)
+  // 2.1 Bloque Extracurricular Directo por Curso
   const colSpanExtra = actsExtraCurso.length + 1;
   thGrupos += `
     <th colspan="${colSpanExtra}" class="bg-amber-600 text-white py-1.5 px-2 text-center border-r border-amber-500">
@@ -213,17 +230,17 @@ export function renderizarGrillaSabana() {
     thSubcolumnas += `<th class="bg-slate-900 text-amber-300 py-1 px-2 text-center text-[10px] font-black">ANUAL</th>`;
   }
 
-  // Filtrado por buscador
   const filtroTxt = estadoSabana.busqueda.toLowerCase();
   const filasFiltradas = calculo.resultadosEstudiantes.filter(r =>
     r.estudiante.APELLIDOS_NOMBRES.toLowerCase().includes(filtroTxt)
   );
 
-  const tbodyHtml = filasFiltradas.map((res, idx) => {
+  const tbodyHtml = filasFiltradas.map((res, rowIdx) => {
     const est = res.estudiante;
+    let colIdx = 0;
     let celdas = `
-      <td class="sticky left-0 z-10 bg-white py-1.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200">${idx + 1}</td>
-      <td class="sticky left-8 z-10 bg-white py-1.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap">${est.APELLIDOS_NOMBRES}</td>
+      <td class="sticky left-0 z-10 bg-white py-1 px-2 text-center text-slate-400 font-mono border-r border-slate-200 select-none">${rowIdx + 1}</td>
+      <td class="sticky left-8 z-10 bg-white py-1 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap select-none">${est.APELLIDOS_NOMBRES}</td>
     `;
 
     // Celdas Asistencia Semanal
@@ -232,7 +249,7 @@ export function renderizarGrillaSabana() {
         const estAsis = mapaAsis.get(`${est.ID_EST}__${f.fecha}`) || '';
         const clsColor = COLORES_ASISTENCIA[estAsis] || COLORES_ASISTENCIA[''];
         celdas += `
-          <td class="py-1 px-1 text-center border-r border-slate-200 bg-sky-50/30">
+          <td class="py-0.5 px-1 text-center border-r border-slate-200 bg-sky-50/30">
             <button data-asis-est="${est.ID_EST}" data-asis-fecha="${f.fecha}"
               class="w-8 h-6 rounded border text-[11px] font-black transition ${clsColor}">
               ${estAsis || '·'}
@@ -242,57 +259,61 @@ export function renderizarGrillaSabana() {
       });
     }
 
-    // Celdas Dimensiones + Actividades
+    // Celdas Dimensiones + Actividades (Indexadas por fila y columna para navegación tipo Excel)
     calculo.dimensiones.forEach(dim => {
       const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
       acts.forEach(act => {
         const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
         const maxPermitido = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX;
+        const cActual = colIdx++;
         celdas += `
-          <td class="py-1 px-1 text-center border-r border-slate-200">
+          <td class="p-0 text-center border-r border-slate-200">
             <input type="number" min="0" max="${maxPermitido}" step="1"
               data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
+              data-row="${rowIdx}" data-col="${cActual}" data-max="${maxPermitido}"
               value="${val !== undefined ? val : ''}"
-              class="w-12 text-center border border-slate-200 focus:border-indigo-600 rounded py-0.5 text-xs font-bold outline-none">
+              class="celda-nota-excel w-full min-w-[58px] h-7 text-center bg-transparent text-xs font-bold outline-none">
           </td>
         `;
       });
       const subDim = res.detalleDimensiones[dim.ID_DIM] ?? 0;
-      celdas += `<td class="py-1 px-2 text-center font-black text-indigo-950 bg-indigo-50/60 border-r border-slate-200">${subDim}</td>`;
+      celdas += `<td class="py-1 px-2 text-center font-black text-indigo-950 bg-indigo-50/60 border-r border-slate-200 select-none">${subDim}</td>`;
     });
 
     // Celdas Extracurricular Directo
     actsExtraCurso.forEach(act => {
       const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
+      const cActual = colIdx++;
       celdas += `
-        <td class="py-1 px-1 text-center border-r border-amber-200 bg-amber-50/20">
+        <td class="p-0 text-center border-r border-amber-200 bg-amber-50/20">
           <input type="number" min="0" max="100" step="1"
             data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
+            data-row="${rowIdx}" data-col="${cActual}" data-max="100"
             value="${val !== undefined ? val : ''}"
-            class="w-12 text-center border border-amber-200 focus:border-amber-600 rounded py-0.5 text-xs font-bold outline-none">
+            class="celda-nota-excel w-full min-w-[58px] h-7 text-center bg-transparent text-xs font-bold outline-none">
         </td>
       `;
     });
-    celdas += `<td class="py-1 px-2 text-center font-black text-amber-800 bg-amber-50/60 border-r border-slate-200">${res.sumaExtracurricular}</td>`;
+    celdas += `<td class="py-1 px-2 text-center font-black text-amber-800 bg-amber-50/60 border-r border-slate-200 select-none">${res.sumaExtracurricular}</td>`;
 
     // Nota Periodo
     const aprobado = res.notaFinalPeriodo >= 51;
     const colorFinal = aprobado ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900';
-    celdas += `<td class="py-1.5 px-2 text-center font-black text-sm ${colorFinal} border-r border-slate-200">${res.notaFinalPeriodo}</td>`;
+    celdas += `<td class="py-1 px-2 text-center font-black text-sm ${colorFinal} border-r border-slate-200 select-none">${res.notaFinalPeriodo}</td>`;
 
     // Celdas Resumen Acumulado (Colapsable)
     if (estadoSabana.mostrarResumen) {
       const infoAnual = mapaAnual.get(est.ID_EST);
       resumenAnual.periodos.forEach(p => {
         const nPer = infoAnual?.notasPeriodos[p.ID_PERIODO] ?? 0;
-        celdas += `<td class="py-1.5 px-2 text-center font-bold text-slate-700 bg-slate-50 border-r border-slate-200">${nPer}</td>`;
+        celdas += `<td class="py-1 px-2 text-center font-bold text-slate-700 bg-slate-50 border-r border-slate-200 select-none">${nPer}</td>`;
       });
       const nAnual = infoAnual?.promedioAnual ?? 0;
       const colorAnual = nAnual >= 51 ? 'text-emerald-700' : 'text-rose-600';
-      celdas += `<td class="py-1.5 px-2 text-center font-black text-sm bg-slate-100 ${colorAnual}">${nAnual}</td>`;
+      celdas += `<td class="py-1 px-2 text-center font-black text-sm bg-slate-100 ${colorAnual} select-none">${nAnual}</td>`;
     }
 
-    return `<tr class="hover:bg-slate-50/90 border-b border-slate-100">${celdas}</tr>`;
+    return `<tr class="hover:bg-slate-50/90 border-b border-slate-200">${celdas}</tr>`;
   }).join('');
 
   contenedor.innerHTML = `
@@ -304,19 +325,29 @@ export function renderizarGrillaSabana() {
       <tbody>${tbodyHtml || '<tr><td colspan="12" class="p-6 text-center text-slate-400">Sin estudiantes para mostrar.</td></tr>'}</tbody>
     </table>
   `;
+
+  // Restaurar foco tras recálculo si se estaba navegando con teclado
+  if (focoDestino) {
+    const siguienteInput = contenedor.querySelector(
+      `input.celda-nota-excel[data-row="${focoDestino.row}"][data-col="${focoDestino.col}"]`
+    );
+    if (siguienteInput) {
+      siguienteInput.focus();
+      siguienteInput.select();
+    }
+  }
 }
 
 function asignarEventosSabana() {
   document.getElementById('sabanaSelectColegio').addEventListener('change', actualizarSelectoresDependientesSabana);
-  document.getElementById('sabanaSelectCurso').addEventListener('change', renderizarGrillaSabana);
-  document.getElementById('sabanaSelectPeriodo').addEventListener('change', renderizarGrillaSabana);
+  document.getElementById('sabanaSelectCurso').addEventListener('change', () => renderizarGrillaSabana());
+  document.getElementById('sabanaSelectPeriodo').addEventListener('change', () => renderizarGrillaSabana());
 
   document.getElementById('txtBuscarEstSabana').addEventListener('input', (e) => {
     estadoSabana.busqueda = e.target.value;
     renderizarGrillaSabana();
   });
 
-  // Botones Colapsables y Navegación de Semanas
   document.getElementById('btnToggleAsistenciaSabana').addEventListener('click', () => {
     estadoSabana.mostrarAsistencia = !estadoSabana.mostrarAsistencia;
     renderizarGrillaSabana();
@@ -342,7 +373,6 @@ function asignarEventosSabana() {
     renderizarGrillaSabana();
   });
 
-  // Exportadores Módulo 1 (Solo Calificaciones del Periodo)
   document.getElementById('btnExportSabanaExcel').addEventListener('click', () => {
     const idCol = document.getElementById('sabanaSelectColegio').value;
     const idCur = document.getElementById('sabanaSelectCurso').value;
@@ -357,19 +387,121 @@ function asignarEventosSabana() {
     exportarSabanaPDF(obtenerDBLocal(), idCol, idCur, idPer);
   });
 
-  // Delegación dentro de la grilla (Crear actividad, borrar actividad, clic asistencia, editar nota)
   const contenedor = document.getElementById('contenedorTablaSabana');
 
+  // Seleccionar contenido automáticamente al hacer foco en una celda
+  contenedor.addEventListener('focusin', (e) => {
+    if (e.target.classList.contains('celda-nota-excel')) {
+      e.target.select();
+    }
+  });
+
+  // Navegación tipo hoja de cálculo (Flechas ↑ ↓ ← → y Enter)
+  contenedor.addEventListener('keydown', (e) => {
+    if (!e.target.classList.contains('celda-nota-excel')) return;
+
+    const teclasNav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'];
+    if (!teclasNav.includes(e.key)) return;
+
+    e.preventDefault();
+    const row = Number(e.target.dataset.row);
+    const col = Number(e.target.dataset.col);
+
+    let nextRow = row;
+    let nextCol = col;
+
+    if (e.key === 'ArrowUp') nextRow = row - 1;
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') nextRow = row + 1;
+    else if (e.key === 'ArrowLeft') nextCol = col - 1;
+    else if (e.key === 'ArrowRight') nextCol = col + 1;
+
+    const destino = contenedor.querySelector(
+      `input.celda-nota-excel[data-row="${nextRow}"][data-col="${nextCol}"]`
+    );
+
+    if (destino) {
+      // Disparar guardado si la celda actual cambió antes de mover el foco
+      e.target.dispatchEvent(new Event('change', { bubbles: true }));
+      // Si no hubo re-render pendiente, enfocar directo
+      const destinoActualizado = contenedor.querySelector(
+        `input.celda-nota-excel[data-row="${nextRow}"][data-col="${nextCol}"]`
+      );
+      if (destinoActualizado) {
+        destinoActualizado.focus();
+        destinoActualizado.select();
+      }
+    }
+  });
+
+  // Pegado masivo desde Excel / Google Sheets (Ctrl + V)
+  contenedor.addEventListener('paste', async (e) => {
+    if (!e.target.classList.contains('celda-nota-excel')) return;
+
+    const textoPegado = (e.clipboardData || window.clipboardData).getData('text');
+    if (!textoPegado) return;
+
+    // Si es un solo valor sin saltos de línea ni tabulaciones, dejar el pegado normal
+    if (!textoPegado.includes('\n') && !textoPegado.includes('\t')) return;
+
+    e.preventDefault();
+    const filaInicio = Number(e.target.dataset.row);
+    const colInicio = Number(e.target.dataset.col);
+
+    const filasPegadas = textoPegado
+      .replace(/\r/g, '')
+      .split('\n')
+      .filter((linea, idx, arr) => !(idx === arr.length - 1 && linea.trim() === ''));
+
+    const db = obtenerDBLocal();
+    const loteNotas = [];
+
+    filasPegadas.forEach((linea, offsetFila) => {
+      const columnasPegadas = linea.split('\t');
+      columnasPegadas.forEach((valorRaw, offsetCol) => {
+        const inputCelda = contenedor.querySelector(
+          `input.celda-nota-excel[data-row="${filaInicio + offsetFila}"][data-col="${colInicio + offsetCol}"]`
+        );
+        if (!inputCelda) return;
+
+        const idEst = inputCelda.dataset.notaEst;
+        const idAct = inputCelda.dataset.notaAct;
+        const maxPermitido = Number(inputCelda.dataset.max || 100);
+
+        const limpio = valorRaw.trim().replace(',', '.');
+        let notaVal = '';
+        if (limpio !== '' && !isNaN(Number(limpio))) {
+          notaVal = Math.max(0, Math.min(maxPermitido, Math.round(Number(limpio))));
+        }
+
+        const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
+        if (idx >= 0) {
+          if (notaVal === '') db.calificaciones.splice(idx, 1);
+          else db.calificaciones[idx].NOTA = notaVal;
+        } else if (notaVal !== '') {
+          db.calificaciones.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal });
+        }
+
+        loteNotas.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal });
+      });
+    });
+
+    if (loteNotas.length > 0) {
+      guardarDBLocal(db);
+      renderizarGrillaSabana({ row: filaInicio, col: colInicio });
+      await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteNotas });
+    }
+  });
+
+  // Clics en botones de cabecera y asistencia rápida
   contenedor.addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
     const idCur = document.getElementById('sabanaSelectCurso').value;
     const idPer = document.getElementById('sabanaSelectPeriodo').value;
 
-    // Nueva actividad o nota extracurricular
     if (e.target.dataset.nuevaAct) {
       const idDim = e.target.dataset.nuevaAct;
       const titulo = prompt(idDim === 'EXTRA_CURSO'
-        ? 'Nombre de la actividad extracurricular (ej. Olimpiada Matemática):'
+        ? 'Nombre de la actividad extracurricular (ej. Banda de Música):'
         : 'Título de la actividad evaluativa (ej. Práctica 1, Examen):');
       if (!titulo || !titulo.trim()) return;
 
@@ -387,7 +519,6 @@ function asignarEventosSabana() {
       await enviarConRespaldoOffline('guardarActividad', { payload: nueva });
     }
 
-    // Eliminar actividad
     if (e.target.dataset.delAct) {
       if (!confirm('¿Eliminar esta actividad y sus calificaciones?')) return;
       const idAct = e.target.dataset.delAct;
@@ -398,7 +529,6 @@ function asignarEventosSabana() {
       await enviarConRespaldoOffline('eliminarActividad', { id: idAct });
     }
 
-    // Clic rápido en asistencia semanal (ciclo P -> F -> R -> L -> vacío)
     if (e.target.dataset.asisEst) {
       const idEst = e.target.dataset.asisEst;
       const fecha = e.target.dataset.asisFecha;
@@ -421,13 +551,19 @@ function asignarEventosSabana() {
     }
   });
 
-  // Cambio de calificación en celda
+  // Guardado individual al modificar una celda
   contenedor.addEventListener('change', async (e) => {
     if (e.target.dataset.notaEst) {
       const idEst = e.target.dataset.notaEst;
       const idAct = e.target.dataset.notaAct;
+      const maxPermitido = Number(e.target.dataset.max || 100);
       const rawVal = e.target.value.trim();
-      const notaVal = rawVal === '' ? '' : Math.round(Number(rawVal));
+      const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(maxPermitido, Math.round(Number(rawVal))));
+
+      const focoActual = {
+        row: Number(e.target.dataset.row),
+        col: Number(e.target.dataset.col)
+      };
 
       const db = obtenerDBLocal();
       const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
@@ -439,7 +575,7 @@ function asignarEventosSabana() {
       }
 
       guardarDBLocal(db);
-      renderizarGrillaSabana();
+      renderizarGrillaSabana(focoActual);
       await enviarConRespaldoOffline('guardarCalificacionesLote', {
         notas: [{ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal }]
       });
