@@ -32,6 +32,10 @@ export function guardarDBLocal(db) {
   localStorage.setItem(KEYS_LOCAL.DB, JSON.stringify(db));
 }
 
+export function limpiarDBLocal() {
+  localStorage.removeItem(KEYS_LOCAL.DB);
+}
+
 export function obtenerPinGuardado() {
   return localStorage.getItem(KEYS_LOCAL.PIN) || '';
 }
@@ -67,4 +71,8 @@ export const encolarOperacionOffline = encolarOperacion;
 
 export function guardarColaOffline(cola) {
   localStorage.setItem(KEYS_LOCAL.QUEUE, JSON.stringify(cola));
+}
+
+export function limpiarColaOffline() {
+  localStorage.removeItem(KEYS_LOCAL.QUEUE);
 }
