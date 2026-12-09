@@ -7,6 +7,7 @@ import { exportarSabanaExcel, exportarSabanaPDF } from './exportadores.js';
 let estadoSabana = {
   mostrarAsistencia: true,
   mostrarResumen: false,
+  mostrarAuxiliar: false,
   offsetSemanas: 0,
   busqueda: ''
 };
@@ -47,7 +48,7 @@ function inyectarEstilosHojaCalculo() {
       writing-mode: vertical-rl;
       transform: rotate(180deg);
       max-height: 112px;
-      max-width: 78px; /* Permite 5 a 6 líneas verticales sin cortar frases largas */
+      max-width: 78px;
       line-height: 1.15;
       overflow-y: auto;
       white-space: normal;
@@ -148,6 +149,24 @@ function construirCeldaSubcolumnaActividad(act, esExtra = false, activaBadge = '
   `;
 }
 
+function construirCeldaSubcriterioAux(grupo, sub) {
+  return `
+    <th class="bg-purple-50 text-purple-950 p-1 text-center text-[10px] border-r border-purple-200 min-w-[54px] align-bottom" title="${sub.titulo}">
+      <div class="flex flex-col items-center justify-between h-[136px]">
+        <div class="flex items-center justify-center gap-1 w-full pb-1 border-b border-purple-200">
+          <button data-edit-sub="${grupo.ID_GRUPO}__${sub.id}" title="Editar subcriterio"
+            class="text-purple-700 hover:bg-purple-200/70 rounded px-1 leading-none text-[10px] font-bold">✏️</button>
+          <button data-del-sub="${grupo.ID_GRUPO}__${sub.id}" title="Eliminar subcriterio"
+            class="text-rose-500 hover:bg-rose-100 rounded px-1 leading-none text-[11px] font-black">×</button>
+        </div>
+        <div class="flex-1 flex items-center justify-center w-full overflow-hidden py-0.5 px-0.5">
+          <span class="texto-criterio-vertical font-bold">${sub.titulo}</span>
+        </div>
+      </div>
+    </th>
+  `;
+}
+
 export function renderizarGrillaSabana(focoDestino = null) {
   const db = obtenerDBLocal();
   const idCol = document.getElementById('sabanaSelectColegio').value;
@@ -182,6 +201,22 @@ export function renderizarGrillaSabana(focoDestino = null) {
 
   const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
 
+  // Preparar grupos auxiliares del curso y periodo
+  const auxGrupos = (db.auxGrupos || [])
+    .filter(g => g.ID_CURSO === idCur && g.ID_PERIODO === idPer)
+    .map(g => {
+      let subs = [];
+      try { subs = JSON.parse(g.SUBCRITERIOS_JSON || '[]'); } catch { subs = []; }
+      return { ...g, subcriterios: subs };
+    });
+
+  const mapaAuxNotas = new Map();
+  (db.auxNotas || []).forEach(n => {
+    if (n.NOTA !== '' && n.NOTA !== null && !isNaN(Number(n.NOTA))) {
+      mapaAuxNotas.set(`${n.ID_EST}__${n.ID_SUB}`, Number(n.NOTA));
+    }
+  });
+
   let thGrupos = `
     <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-2 px-2 text-center w-8 border-r border-slate-700">#</th>
     <th rowspan="2" class="sticky left-8 z-20 bg-slate-900 text-white py-2 px-3 text-left min-w-[200px] border-r border-slate-700">Estudiante</th>
@@ -189,7 +224,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
 
   let thSubcolumnas = '';
 
-  // 1. Bloque Asistencia Semanal (Colapsable)
+  // 1. Bloque Asistencia Semanal
   if (estadoSabana.mostrarAsistencia && fechasSemana.length) {
     thGrupos += `<th colspan="${fechasSemana.length}" class="bg-sky-900 text-sky-100 py-1.5 px-2 text-center border-r border-sky-700">Asistencia Semanal</th>`;
     fechasSemana.forEach(f => {
@@ -243,11 +278,60 @@ export function renderizarGrillaSabana(focoDestino = null) {
   // 4. Bloque Resumen Acumulado (Colapsable)
   if (estadoSabana.mostrarResumen) {
     const colsResumen = resumenAnual.periodos.length + 1;
-    thGrupos += `<th colspan="${colsResumen}" class="bg-slate-800 text-amber-300 py-1.5 px-2 text-center">Resumen Acumulado</th>`;
+    thGrupos += `<th colspan="${colsResumen}" class="bg-slate-800 text-amber-300 py-1.5 px-2 text-center border-r border-slate-700">Resumen Acumulado</th>`;
     resumenAnual.periodos.forEach(p => {
       thSubcolumnas += `<th class="bg-slate-700 text-white py-1 px-2 text-center text-[10px] border-r border-slate-600 align-bottom pb-2">${p.NOMBRE}</th>`;
     });
-    thSubcolumnas += `<th class="bg-slate-900 text-amber-300 py-1 px-2 text-center text-[10px] font-black align-bottom pb-2">ANUAL</th>`;
+    thSubcolumnas += `<th class="bg-slate-900 text-amber-300 py-1 px-2 text-center text-[10px] font-black border-r border-slate-700 align-bottom pb-2">ANUAL</th>`;
+  }
+
+  // 5. Bloque Auxiliar / Rúbricas a la derecha (Colapsable)
+  if (estadoSabana.mostrarAuxiliar) {
+    if (!auxGrupos.length) {
+      thGrupos += `
+        <th rowspan="2" class="bg-purple-900 text-white py-2 px-3 text-center">
+          <div class="flex flex-col items-center gap-1">
+            <span>Auxiliar / Rúbricas</span>
+            <button data-nuevo-aux-grupo="1" class="bg-white/20 hover:bg-white/35 text-white px-2 py-0.5 rounded text-[10px] font-black">+ Rúbrica</button>
+          </div>
+        </th>
+      `;
+    } else {
+      auxGrupos.forEach((g, idxG) => {
+        const spanG = g.subcriterios.length + 1;
+        const etiquetaCalc = g.TIPO_CALCULO === 'PROMEDIO' ? 'Prom' : 'Suma';
+        thGrupos += `
+          <th colspan="${spanG}" class="bg-purple-900 text-white py-1.5 px-2 text-center border-r border-purple-700">
+            <div class="flex items-center justify-center gap-1 flex-wrap">
+              <span class="truncate max-w-[130px]" title="${g.TITULO}">${g.TITULO}</span>
+              <button data-toggle-calc-aux="${g.ID_GRUPO}" title="Cambiar fórmula entre Suma y Promedio redondeado"
+                class="bg-purple-700 hover:bg-purple-600 text-amber-200 px-1.5 py-0.5 rounded text-[9px] font-black">${etiquetaCalc}</button>
+              <button data-nuevo-sub="${g.ID_GRUPO}" title="Agregar subcriterio"
+                class="bg-white/20 hover:bg-white/35 text-white px-1.5 py-0.5 rounded text-[10px] font-black">+Sub</button>
+              <button data-del-aux-grupo="${g.ID_GRUPO}" title="Eliminar rúbrica"
+                class="text-rose-300 hover:text-white px-1 text-[11px] font-black">×</button>
+              ${idxG === auxGrupos.length - 1 ? `<button data-nuevo-aux-grupo="1" title="Nueva rúbrica auxiliar" class="bg-emerald-500/80 hover:bg-emerald-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black">+Rúb</button>` : ''}
+            </div>
+          </th>
+        `;
+
+        g.subcriterios.forEach(sub => {
+          thSubcolumnas += construirCeldaSubcriterioAux(g, sub);
+        });
+
+        thSubcolumnas += `
+          <th class="bg-purple-200 text-purple-950 p-1 text-center text-[10px] font-black border-r border-purple-300 min-w-[60px] align-bottom">
+            <div class="flex flex-col items-center justify-between h-[136px]">
+              <button data-transferir-aux="${g.ID_GRUPO}" title="Copiar esta columna hacia un criterio oficial de la sábana"
+                class="bg-purple-800 hover:bg-purple-950 text-white px-1.5 py-1 rounded text-[9px] font-black leading-tight">
+                ⬅ Pasar
+              </button>
+              <span class="pb-1">${g.TIPO_CALCULO === 'PROMEDIO' ? 'PROM' : 'SUMA'}</span>
+            </div>
+          </th>
+        `;
+      });
+    }
   }
 
   const filtroTxt = estadoSabana.busqueda.toLowerCase();
@@ -321,7 +405,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
     const colorFinal = aprobado ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900';
     celdas += `<td class="py-1 px-2 text-center font-black text-sm ${colorFinal} border-r border-slate-200 select-none">${res.notaFinalPeriodo}</td>`;
 
-    // Celdas Resumen Acumulado (Colapsable)
+    // Celdas Resumen Acumulado
     if (estadoSabana.mostrarResumen) {
       const infoAnual = mapaAnual.get(est.ID_EST);
       resumenAnual.periodos.forEach(p => {
@@ -330,7 +414,40 @@ export function renderizarGrillaSabana(focoDestino = null) {
       });
       const nAnual = infoAnual?.promedioAnual ?? 0;
       const colorAnual = nAnual >= 51 ? 'text-emerald-700' : 'text-rose-600';
-      celdas += `<td class="py-1 px-2 text-center font-black text-sm bg-slate-100 ${colorAnual} select-none">${nAnual}</td>`;
+      celdas += `<td class="py-1 px-2 text-center font-black text-sm bg-slate-100 ${colorAnual} border-r border-slate-200 select-none">${nAnual}</td>`;
+    }
+
+    // Celdas Auxiliar / Rúbricas (Colapsable)
+    if (estadoSabana.mostrarAuxiliar) {
+      if (!auxGrupos.length) {
+        celdas += `<td class="py-1 px-2 text-center text-slate-300 bg-purple-50/20 select-none">-</td>`;
+      } else {
+        auxGrupos.forEach(g => {
+          let suma = 0;
+          let count = 0;
+          g.subcriterios.forEach(sub => {
+            const val = mapaAuxNotas.get(`${est.ID_EST}__${sub.id}`);
+            if (val !== undefined) {
+              suma += val;
+              count++;
+            }
+            const cActual = colIdx++;
+            celdas += `
+              <td class="p-0 text-center border-r border-purple-200 bg-purple-50/15 min-w-[54px]">
+                <input type="number" min="0" max="100" step="any"
+                  data-aux-est="${est.ID_EST}" data-aux-sub="${sub.id}"
+                  data-row="${rowIdx}" data-col="${cActual}" data-max="100"
+                  value="${val !== undefined ? val : ''}"
+                  class="celda-nota-excel w-full h-7 text-center bg-transparent text-xs font-bold outline-none">
+              </td>
+            `;
+          });
+          const resultadoAux = count === 0
+            ? ''
+            : (g.TIPO_CALCULO === 'PROMEDIO' ? Math.round(suma / count) : Math.round(suma));
+          celdas += `<td class="py-1 px-2 text-center font-black text-purple-950 bg-purple-100/80 border-r border-purple-300 select-none">${resultadoAux}</td>`;
+        });
+      }
     }
 
     return `<tr class="hover:bg-slate-50/90 border-b border-slate-200">${celdas}</tr>`;
@@ -342,7 +459,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         <tr>${thGrupos}</tr>
         <tr>${thSubcolumnas}</tr>
       </thead>
-      <tbody>${tbodyHtml || '<tr><td colspan="12" class="p-6 text-center text-slate-400">Sin estudiantes para mostrar.</td></tr>'}</tbody>
+      <tbody>${tbodyHtml || '<tr><td colspan="14" class="p-6 text-center text-slate-400">Sin estudiantes para mostrar.</td></tr>'}</tbody>
     </table>
   `;
 
@@ -374,6 +491,11 @@ function asignarEventosSabana() {
 
   document.getElementById('btnToggleResumenSabana').addEventListener('click', () => {
     estadoSabana.mostrarResumen = !estadoSabana.mostrarResumen;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnToggleAuxiliarSabana').addEventListener('click', () => {
+    estadoSabana.mostrarAuxiliar = !estadoSabana.mostrarAuxiliar;
     renderizarGrillaSabana();
   });
 
@@ -449,7 +571,7 @@ function asignarEventosSabana() {
     }
   });
 
-  // Pegado masivo desde Excel / Google Sheets (Ctrl + V)
+  // Pegado masivo desde Excel / Google Sheets (soporta tanto Sábana Principal como Bloque Auxiliar)
   contenedor.addEventListener('paste', async (e) => {
     if (!e.target.classList.contains('celda-nota-excel')) return;
 
@@ -467,7 +589,8 @@ function asignarEventosSabana() {
       .filter((linea, idx, arr) => !(idx === arr.length - 1 && linea.trim() === ''));
 
     const db = obtenerDBLocal();
-    const loteNotas = [];
+    const loteOficial = [];
+    const loteAux = [];
 
     filasPegadas.forEach((linea, offsetFila) => {
       const columnasPegadas = linea.split('\t');
@@ -477,38 +600,57 @@ function asignarEventosSabana() {
         );
         if (!inputCelda) return;
 
-        const idEst = inputCelda.dataset.notaEst;
-        const idAct = inputCelda.dataset.notaAct;
         const maxPermitido = Number(inputCelda.dataset.max || 100);
-
         const limpio = valorRaw.trim().replace(',', '.');
         let notaVal = '';
         if (limpio !== '' && !isNaN(Number(limpio))) {
-          notaVal = Math.max(0, Math.min(maxPermitido, Math.round(Number(limpio))));
+          notaVal = Math.max(0, Math.min(maxPermitido, Number(limpio)));
         }
 
-        const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
-        if (idx >= 0) {
-          if (notaVal === '') db.calificaciones.splice(idx, 1);
-          else db.calificaciones[idx].NOTA = notaVal;
-        } else if (notaVal !== '') {
-          db.calificaciones.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal });
+        if (inputCelda.dataset.notaEst) {
+          const idEst = inputCelda.dataset.notaEst;
+          const idAct = inputCelda.dataset.notaAct;
+          const notaRedondeada = notaVal === '' ? '' : Math.round(notaVal);
+          const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
+          if (idx >= 0) {
+            if (notaRedondeada === '') db.calificaciones.splice(idx, 1);
+            else db.calificaciones[idx].NOTA = notaRedondeada;
+          } else if (notaRedondeada !== '') {
+            db.calificaciones.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaRedondeada });
+          }
+          loteOficial.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaRedondeada });
+        } else if (inputCelda.dataset.auxEst) {
+          const idEst = inputCelda.dataset.auxEst;
+          const idSub = inputCelda.dataset.auxSub;
+          db.auxNotas = db.auxNotas || [];
+          const idx = db.auxNotas.findIndex(c => c.ID_EST === idEst && c.ID_SUB === idSub);
+          if (idx >= 0) {
+            if (notaVal === '') db.auxNotas.splice(idx, 1);
+            else db.auxNotas[idx].NOTA = notaVal;
+          } else if (notaVal !== '') {
+            db.auxNotas.push({ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal });
+          }
+          loteAux.push({ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal });
         }
-
-        loteNotas.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal });
       });
     });
 
-    if (loteNotas.length > 0) {
+    if (loteOficial.length > 0 || loteAux.length > 0) {
       guardarDBLocal(db);
       renderizarGrillaSabana({ row: filaInicio, col: colInicio });
-      await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteNotas });
+      if (loteOficial.length > 0) {
+        await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteOficial });
+      }
+      if (loteAux.length > 0) {
+        await enviarConRespaldoOffline('guardarAuxNotasLote', { notas: loteAux });
+      }
     }
   });
 
-  // Clics en botones de cabecera (+Act, Editar, Eliminar) y asistencia rápida
+  // Clics en botones de cabecera (+Act, Editar, Eliminar, Asistencia y Rúbricas Auxiliares)
   contenedor.addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
+    const idCol = document.getElementById('sabanaSelectColegio').value;
     const idCur = document.getElementById('sabanaSelectCurso').value;
     const idPer = document.getElementById('sabanaSelectPeriodo').value;
 
@@ -563,6 +705,169 @@ function asignarEventosSabana() {
       return;
     }
 
+    // --- EVENTOS DEL BLOQUE AUXILIAR / RÚBRICAS ---
+    if (e.target.closest('[data-nuevo-aux-grupo]')) {
+      const titulo = prompt('Título de la rúbrica auxiliar (ej. Tríptico sobre funciones):');
+      if (!titulo || !titulo.trim()) return;
+      const esProm = confirm('¿Cómo deseas calcular el resultado?\n\n• Aceptar = PROMEDIO redondeado\n• Cancelar = SUMA de subcriterios');
+      const primerSub = prompt('Nombre del 1er subcriterio (ej. Creatividad):', 'Creatividad');
+      if (!primerSub || !primerSub.trim()) return;
+
+      const subs = [{ id: generarId('SUB'), titulo: primerSub.trim() }];
+      const nuevoGrupo = {
+        ID_GRUPO: generarId('AUXG'),
+        ID_CURSO: idCur,
+        ID_PERIODO: idPer,
+        TITULO: titulo.trim(),
+        TIPO_CALCULO: esProm ? 'PROMEDIO' : 'SUMA',
+        SUBCRITERIOS_JSON: JSON.stringify(subs)
+      };
+
+      db.auxGrupos = db.auxGrupos || [];
+      db.auxGrupos.push(nuevoGrupo);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: nuevoGrupo });
+      return;
+    }
+
+    const btnToggleCalc = e.target.closest('[data-toggle-calc-aux]');
+    if (btnToggleCalc) {
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnToggleCalc.dataset.toggleCalcAux);
+      if (!grupo) return;
+      grupo.TIPO_CALCULO = grupo.TIPO_CALCULO === 'PROMEDIO' ? 'SUMA' : 'PROMEDIO';
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnNuevoSub = e.target.closest('[data-nuevo-sub]');
+    if (btnNuevoSub) {
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnNuevoSub.dataset.nuevoSub);
+      if (!grupo) return;
+      const tituloSub = prompt('Nombre del subcriterio (ej. Ortografía y coherencia):');
+      if (!tituloSub || !tituloSub.trim()) return;
+
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+      subs.push({ id: generarId('SUB'), titulo: tituloSub.trim() });
+      grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnEditSub = e.target.closest('[data-edit-sub]');
+    if (btnEditSub) {
+      const [idGrupo, idSub] = btnEditSub.dataset.editSub.split('__');
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      if (!grupo) return;
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+      const sub = subs.find(s => s.id === idSub);
+      if (!sub) return;
+
+      const nuevo = prompt('Editar subcriterio:', sub.titulo);
+      if (!nuevo || !nuevo.trim() || nuevo.trim() === sub.titulo) return;
+      sub.titulo = nuevo.trim();
+      grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnDelSub = e.target.closest('[data-del-sub]');
+    if (btnDelSub) {
+      if (!confirm('¿Eliminar este subcriterio y sus notas auxiliares?')) return;
+      const [idGrupo, idSub] = btnDelSub.dataset.delSub.split('__');
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      if (!grupo) return;
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]').filter(s => s.id !== idSub);
+      grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
+      db.auxNotas = (db.auxNotas || []).filter(n => n.ID_SUB !== idSub);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnDelGrupo = e.target.closest('[data-del-aux-grupo]');
+    if (btnDelGrupo) {
+      if (!confirm('¿Eliminar toda esta rúbrica auxiliar?')) return;
+      const idGrupo = btnDelGrupo.dataset.delAuxGrupo;
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      const subIds = grupo ? JSON.parse(grupo.SUBCRITERIOS_JSON || '[]').map(s => s.id) : [];
+      db.auxGrupos = (db.auxGrupos || []).filter(g => g.ID_GRUPO !== idGrupo);
+      db.auxNotas = (db.auxNotas || []).filter(n => !subIds.includes(n.ID_SUB));
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('eliminarAuxGrupo', { id: idGrupo, subIds });
+      return;
+    }
+
+    // Transferir en 1 clic el resultado auxiliar a una actividad oficial de la sábana
+    const btnTransferir = e.target.closest('[data-transferir-aux]');
+    if (btnTransferir) {
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnTransferir.dataset.transferirAux);
+      if (!grupo) return;
+
+      const actsCursoPer = db.actividades.filter(a => a.ID_CURSO === idCur && a.ID_PERIODO === idPer);
+      if (!actsCursoPer.length) {
+        return alert('Primero crea una actividad (+Act) en la dimensión destino (ej. Hacer o Saber) para transferir estas notas.');
+      }
+
+      const listaOpciones = actsCursoPer.map((a, idx) => {
+        const dim = db.dimensiones.find(d => d.ID_DIM === a.ID_DIM);
+        return `${idx + 1}. [${dim ? dim.NOMBRE : 'Extra'}] ${a.TITULO}`;
+      }).join('\n');
+
+      const eleccion = prompt(`¿A qué actividad oficial deseas pasar los resultados de "${grupo.TITULO}"?\nEscribe el número:\n\n${listaOpciones}`);
+      const indice = Number(eleccion) - 1;
+      if (isNaN(indice) || indice < 0 || indice >= actsCursoPer.length) return;
+
+      const actDestino = actsCursoPer[indice];
+      const dimDestino = db.dimensiones.find(d => d.ID_DIM === actDestino.ID_DIM);
+      const maxDestino = dimDestino
+        ? (dimDestino.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dimDestino.PUNTAJE_MAX))
+        : 100;
+
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+      const estsCurso = db.estudiantes.filter(st => st.ID_CURSO === idCur && st.ESTADO !== 'RETIRADO');
+      const loteTransferido = [];
+
+      estsCurso.forEach(est => {
+        let suma = 0;
+        let count = 0;
+        subs.forEach(sub => {
+          const reg = (db.auxNotas || []).find(n => n.ID_EST === est.ID_EST && n.ID_SUB === sub.id);
+          if (reg && reg.NOTA !== '' && !isNaN(Number(reg.NOTA))) {
+            suma += Number(reg.NOTA);
+            count++;
+          }
+        });
+
+        if (count > 0) {
+          const bruto = grupo.TIPO_CALCULO === 'PROMEDIO' ? Math.round(suma / count) : Math.round(suma);
+          const notaFinal = Math.max(0, Math.min(maxDestino, bruto));
+          const idxNota = db.calificaciones.findIndex(c => c.ID_EST === est.ID_EST && c.ID_ACT === actDestino.ID_ACT);
+          if (idxNota >= 0) db.calificaciones[idxNota].NOTA = notaFinal;
+          else db.calificaciones.push({ ID_EST: est.ID_EST, ID_ACT: actDestino.ID_ACT, NOTA: notaFinal });
+          loteTransferido.push({ ID_EST: est.ID_EST, ID_ACT: actDestino.ID_ACT, NOTA: notaFinal });
+        }
+      });
+
+      if (!loteTransferido.length) {
+        return alert('No hay notas ingresadas en esta rúbrica para transferir.');
+      }
+
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      alert(`✅ Se transfirieron ${loteTransferido.length} notas redondeadas a "${actDestino.TITULO}".`);
+      await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteTransferido });
+      return;
+    }
+
     const btnAsis = e.target.closest('[data-asis-est]');
     if (btnAsis) {
       const idEst = btnAsis.dataset.asisEst;
@@ -586,19 +891,19 @@ function asignarEventosSabana() {
     }
   });
 
-  // Guardado individual al modificar una celda
+  // Guardado individual al modificar una celda (Oficial o Auxiliar)
   contenedor.addEventListener('change', async (e) => {
+    const focoActual = {
+      row: Number(e.target.dataset.row),
+      col: Number(e.target.dataset.col)
+    };
+
     if (e.target.dataset.notaEst) {
       const idEst = e.target.dataset.notaEst;
       const idAct = e.target.dataset.notaAct;
       const maxPermitido = Number(e.target.dataset.max || 100);
       const rawVal = e.target.value.trim();
       const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(maxPermitido, Math.round(Number(rawVal))));
-
-      const focoActual = {
-        row: Number(e.target.dataset.row),
-        col: Number(e.target.dataset.col)
-      };
 
       const db = obtenerDBLocal();
       const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
@@ -613,6 +918,27 @@ function asignarEventosSabana() {
       renderizarGrillaSabana(focoActual);
       await enviarConRespaldoOffline('guardarCalificacionesLote', {
         notas: [{ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal }]
+      });
+    } else if (e.target.dataset.auxEst) {
+      const idEst = e.target.dataset.auxEst;
+      const idSub = e.target.dataset.auxSub;
+      const rawVal = e.target.value.trim();
+      const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(100, Number(rawVal)));
+
+      const db = obtenerDBLocal();
+      db.auxNotas = db.auxNotas || [];
+      const idx = db.auxNotas.findIndex(c => c.ID_EST === idEst && c.ID_SUB === idSub);
+      if (idx >= 0) {
+        if (notaVal === '') db.auxNotas.splice(idx, 1);
+        else db.auxNotas[idx].NOTA = notaVal;
+      } else if (notaVal !== '') {
+        db.auxNotas.push({ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal });
+      }
+
+      guardarDBLocal(db);
+      renderizarGrillaSabana(focoActual);
+      await enviarConRespaldoOffline('guardarAuxNotasLote', {
+        notas: [{ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal }]
       });
     }
   });
