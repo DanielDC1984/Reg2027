@@ -1,4 +1,8 @@
-import { STORAGE_KEYS } from './config.js';
+const KEYS_LOCAL = {
+  DB: 'reg_pedagogico_db_v1',
+  PIN: 'reg_pedagogico_pin_v1',
+  QUEUE: 'reg_pedagogico_cola_v1'
+};
 
 const DB_VACIA = {
   colegios: [],
@@ -16,7 +20,7 @@ const DB_VACIA = {
 
 export function obtenerDBLocal() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.DB);
+    const raw = localStorage.getItem(KEYS_LOCAL.DB);
     if (!raw) return structuredClone(DB_VACIA);
     return { ...structuredClone(DB_VACIA), ...JSON.parse(raw) };
   } catch {
@@ -25,24 +29,24 @@ export function obtenerDBLocal() {
 }
 
 export function guardarDBLocal(db) {
-  localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+  localStorage.setItem(KEYS_LOCAL.DB, JSON.stringify(db));
 }
 
 export function obtenerPinGuardado() {
-  return localStorage.getItem(STORAGE_KEYS.PIN) || '';
+  return localStorage.getItem(KEYS_LOCAL.PIN) || '';
 }
 
 export function guardarPin(pin) {
-  localStorage.setItem(STORAGE_KEYS.PIN, pin);
+  localStorage.setItem(KEYS_LOCAL.PIN, pin);
 }
 
 export function cerrarSesionDocente() {
-  localStorage.removeItem(STORAGE_KEYS.PIN);
+  localStorage.removeItem(KEYS_LOCAL.PIN);
 }
 
 export function obtenerColaOffline() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.QUEUE);
+    const raw = localStorage.getItem(KEYS_LOCAL.QUEUE);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -56,9 +60,9 @@ export function encolarOperacionOffline(operacion) {
     timestamp: new Date().toISOString(),
     ...operacion
   });
-  localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(cola));
+  localStorage.setItem(KEYS_LOCAL.QUEUE, JSON.stringify(cola));
 }
 
 export function guardarColaOffline(cola) {
-  localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(cola));
+  localStorage.setItem(KEYS_LOCAL.QUEUE, JSON.stringify(cola));
 }
