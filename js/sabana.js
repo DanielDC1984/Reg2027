@@ -23,6 +23,7 @@ const COLORES_ASISTENCIA = {
 
 export function inicializarModuloSabana() {
   inyectarEstilosHojaCalculo();
+  inyectarContenedorModalesSabana();
   asignarEventosSabana();
   refrescarFiltrosSabana();
 }
@@ -58,6 +59,256 @@ function inyectarEstilosHojaCalculo() {
     }
   `;
   document.head.appendChild(style);
+}
+
+function inyectarContenedorModalesSabana() {
+  if (document.getElementById('sabanaModalBackdrop')) return;
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = `
+    <div id="sabanaModalBackdrop" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div id="sabanaModalCard" class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"></div>
+    </div>
+    <div id="sabanaToast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center gap-2 transition-all"></div>
+  `;
+  document.body.appendChild(wrapper);
+}
+
+function mostrarToastSabana(mensaje, tipo = 'ok') {
+  const toast = document.getElementById('sabanaToast');
+  if (!toast) return;
+  const icono = tipo === 'error' ? '⚠️' : '✅';
+  toast.innerHTML = `<span>${icono}</span><span>${mensaje}</span>`;
+  toast.classList.remove('hidden');
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toast.classList.add('hidden'), 3200);
+}
+
+function cerrarModalSabana() {
+  const backdrop = document.getElementById('sabanaModalBackdrop');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+function abrirModalTexto({ titulo, subtitulo = '', label, valorInicial = '', placeholder = '', textoBoton = 'Guardar', colorBoton = 'bg-indigo-600 hover:bg-indigo-700' }) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+
+    card.innerHTML = `
+      <div class="bg-indigo-950 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">${titulo}</h3>
+          ${subtitulo ? `<p class="text-[11px] text-indigo-300 mt-0.5">${subtitulo}</p>` : ''}
+        </div>
+        <button type="button" id="btnCerrarModalX" class="text-indigo-300 hover:text-white text-base font-bold px-2">✕</button>
+      </div>
+      <form id="formModalTextoSabana" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">${label}</label>
+          <input type="text" id="inputModalTextoSabana" required placeholder="${placeholder}"
+            class="w-full border-2 border-slate-200 focus:border-indigo-600 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="btnCancelarModalSabana"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="submit"
+            class="${colorBoton} text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${textoBoton}</button>
+        </div>
+      </form>
+    `;
+
+    const input = document.getElementById('inputModalTextoSabana');
+    input.value = valorInicial;
+    backdrop.classList.remove('hidden');
+    setTimeout(() => { input.focus(); input.select(); }, 30);
+
+    const finalizar = (val) => {
+      cerrarModalSabana();
+      resolve(val);
+    };
+
+    document.getElementById('btnCerrarModalX').onclick = () => finalizar(null);
+    document.getElementById('btnCancelarModalSabana').onclick = () => finalizar(null);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(null); };
+    document.getElementById('formModalTextoSabana').onsubmit = (ev) => {
+      ev.preventDefault();
+      finalizar(input.value.trim());
+    };
+  });
+}
+
+function abrirModalConfirmar({ titulo, mensaje, textoConfirmar = 'Eliminar' }) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+
+    card.innerHTML = `
+      <div class="p-5 space-y-4">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0">🗑️</div>
+          <div>
+            <h3 class="text-sm font-extrabold text-slate-900">${titulo}</h3>
+            <p class="text-xs text-slate-600 mt-1 leading-relaxed">${mensaje}</p>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" id="btnConfCancelar"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="button" id="btnConfAceptar"
+            class="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${textoConfirmar}</button>
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('hidden');
+    const finalizar = (ok) => { cerrarModalSabana(); resolve(ok); };
+
+    document.getElementById('btnConfCancelar').onclick = () => finalizar(false);
+    document.getElementById('btnConfAceptar').onclick = () => finalizar(true);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(false); };
+  });
+}
+
+function abrirModalNuevaRubricaAux() {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+    let tipoSeleccionado = 'SUMA';
+
+    card.innerHTML = `
+      <div class="bg-purple-950 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">Nueva Rúbrica / Columna Auxiliar</h3>
+          <p class="text-[11px] text-purple-200 mt-0.5">Evalúa por subcriterios y calcula el total automáticamente</p>
+        </div>
+        <button type="button" id="btnRubX" class="text-purple-200 hover:text-white text-base font-bold px-2">✕</button>
+      </div>
+      <form id="formModalRubrica" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Nombre de la actividad / rúbrica</label>
+          <input type="text" id="rubTitulo" required placeholder="Ej. Tríptico sobre funciones"
+            class="w-full border-2 border-slate-200 focus:border-purple-600 rounded-xl px-3.5 py-2 text-xs font-bold outline-none">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">¿Cómo calcular el resultado final?</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" id="optCalcSuma"
+              class="p-3 rounded-2xl border-2 border-purple-600 bg-purple-50 text-left transition">
+              <div class="text-xs font-extrabold text-purple-950">➕ Sumar puntos</div>
+              <div class="text-[10px] text-purple-700 mt-0.5">Ej. 10 + 15 + 10 = 35</div>
+            </button>
+            <button type="button" id="optCalcProm"
+              class="p-3 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 text-left transition">
+              <div class="text-xs font-extrabold text-slate-800">📊 Promediar</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">Media redondeada (0-100)</div>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Primer subcriterio</label>
+          <input type="text" id="rubPrimerSub" required value="Creatividad" placeholder="Ej. Creatividad, Ortografía..."
+            class="w-full border-2 border-slate-200 focus:border-purple-600 rounded-xl px-3.5 py-2 text-xs font-bold outline-none">
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="btnRubCancelar"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="submit"
+            class="bg-purple-700 hover:bg-purple-800 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">Crear Rúbrica</button>
+        </div>
+      </form>
+    `;
+
+    const btnSuma = document.getElementById('optCalcSuma');
+    const btnProm = document.getElementById('optCalcProm');
+    const actualizarUIModo = () => {
+      if (tipoSeleccionado === 'SUMA') {
+        btnSuma.className = 'p-3 rounded-2xl border-2 border-purple-600 bg-purple-50 text-left transition';
+        btnProm.className = 'p-3 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 text-left transition';
+      } else {
+        btnProm.className = 'p-3 rounded-2xl border-2 border-purple-600 bg-purple-50 text-left transition';
+        btnSuma.className = 'p-3 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 text-left transition';
+      }
+    };
+
+    btnSuma.onclick = () => { tipoSeleccionado = 'SUMA'; actualizarUIModo(); };
+    btnProm.onclick = () => { tipoSeleccionado = 'PROMEDIO'; actualizarUIModo(); };
+
+    backdrop.classList.remove('hidden');
+    const inpTitulo = document.getElementById('rubTitulo');
+    setTimeout(() => inpTitulo.focus(), 30);
+
+    const finalizar = (res) => { cerrarModalSabana(); resolve(res); };
+    document.getElementById('btnRubX').onclick = () => finalizar(null);
+    document.getElementById('btnRubCancelar').onclick = () => finalizar(null);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(null); };
+
+    document.getElementById('formModalRubrica').onsubmit = (ev) => {
+      ev.preventDefault();
+      const titulo = inpTitulo.value.trim();
+      const primerSub = document.getElementById('rubPrimerSub').value.trim();
+      if (!titulo || !primerSub) return;
+      finalizar({ titulo, tipoCalculo: tipoSeleccionado, primerSub });
+    };
+  });
+}
+
+function abrirModalTransferirAux(grupo, actividadesCursoPer, dimensiones) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+
+    const botonesOpciones = actividadesCursoPer.map(act => {
+      const dim = dimensiones.find(d => d.ID_DIM === act.ID_DIM);
+      const nomDim = dim ? dim.NOMBRE : 'Extracurricular';
+      const maxPts = dim ? (dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX) : 100;
+      return `
+        <button type="button" data-pick-act="${act.ID_ACT}"
+          class="w-full text-left p-3 rounded-2xl border border-slate-200 hover:border-purple-500 hover:bg-purple-50/70 transition flex items-center justify-between gap-2">
+          <div>
+            <span class="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800">${nomDim}</span>
+            <div class="text-xs font-extrabold text-slate-800 mt-1">${act.TITULO}</div>
+          </div>
+          <span class="text-[11px] font-bold text-slate-400 shrink-0">Máx ${maxPts} pts →</span>
+        </button>
+      `;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="bg-purple-950 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">Transferir Notas a la Sábana</h3>
+          <p class="text-[11px] text-purple-200 mt-0.5">Origen: "${grupo.TITULO}" (${grupo.TIPO_CALCULO})</p>
+        </div>
+        <button type="button" id="btnTransX" class="text-purple-200 hover:text-white text-base font-bold px-2">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <p class="text-xs text-slate-600">Selecciona la actividad oficial donde deseas volcar las notas redondeadas:</p>
+        <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+          ${botonesOpciones}
+        </div>
+        <div class="flex justify-end pt-2">
+          <button type="button" id="btnTransCancelar"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('hidden');
+    const finalizar = (actObj) => { cerrarModalSabana(); resolve(actObj); };
+
+    document.getElementById('btnTransX').onclick = () => finalizar(null);
+    document.getElementById('btnTransCancelar').onclick = () => finalizar(null);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(null); };
+
+    card.querySelectorAll('[data-pick-act]').forEach(btn => {
+      btn.onclick = () => {
+        const elegida = actividadesCursoPer.find(a => a.ID_ACT === btn.dataset.pickAct);
+        finalizar(elegida || null);
+      };
+    });
+  });
 }
 
 export function refrescarFiltrosSabana() {
@@ -201,7 +452,6 @@ export function renderizarGrillaSabana(focoDestino = null) {
 
   const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
 
-  // Preparar grupos auxiliares del curso y periodo
   const auxGrupos = (db.auxGrupos || [])
     .filter(g => g.ID_CURSO === idCur && g.ID_PERIODO === idPer)
     .map(g => {
@@ -292,7 +542,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         <th rowspan="2" class="bg-purple-900 text-white py-2 px-3 text-center">
           <div class="flex flex-col items-center gap-1">
             <span>Auxiliar / Rúbricas</span>
-            <button data-nuevo-aux-grupo="1" class="bg-white/20 hover:bg-white/35 text-white px-2 py-0.5 rounded text-[10px] font-black">+ Rúbrica</button>
+            <button data-nuevo-aux-grupo="1" class="bg-white/20 hover:bg-white/35 text-white px-2.5 py-1 rounded-lg text-[10px] font-black">+ Rúbrica</button>
           </div>
         </th>
       `;
@@ -571,7 +821,7 @@ function asignarEventosSabana() {
     }
   });
 
-  // Pegado masivo desde Excel / Google Sheets (soporta tanto Sábana Principal como Bloque Auxiliar)
+  // Pegado masivo desde Excel / Google Sheets
   contenedor.addEventListener('paste', async (e) => {
     if (!e.target.classList.contains('celda-nota-excel')) return;
 
@@ -638,6 +888,7 @@ function asignarEventosSabana() {
     if (loteOficial.length > 0 || loteAux.length > 0) {
       guardarDBLocal(db);
       renderizarGrillaSabana({ row: filaInicio, col: colInicio });
+      mostrarToastSabana(`Se pegaron ${loteOficial.length + loteAux.length} calificaciones`);
       if (loteOficial.length > 0) {
         await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteOficial });
       }
@@ -650,24 +901,27 @@ function asignarEventosSabana() {
   // Clics en botones de cabecera (+Act, Editar, Eliminar, Asistencia y Rúbricas Auxiliares)
   contenedor.addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
-    const idCol = document.getElementById('sabanaSelectColegio').value;
     const idCur = document.getElementById('sabanaSelectCurso').value;
     const idPer = document.getElementById('sabanaSelectPeriodo').value;
 
     const btnNueva = e.target.closest('[data-nueva-act]');
     if (btnNueva) {
       const idDim = btnNueva.dataset.nuevaAct;
-      const titulo = prompt(idDim === 'EXTRA_CURSO'
-        ? 'Nombre de la actividad extracurricular (ej. Banda de Música):'
-        : 'Criterio o actividad evaluativa:');
-      if (!titulo || !titulo.trim()) return;
+      const dimObj = db.dimensiones.find(d => d.ID_DIM === idDim);
+      const titulo = await abrirModalTexto({
+        titulo: idDim === 'EXTRA_CURSO' ? 'Nueva Actividad Extracurricular' : `Nuevo Criterio — ${dimObj ? dimObj.NOMBRE : ''}`,
+        subtitulo: 'Se añadirá como columna en el periodo actual',
+        label: 'Descripción del criterio o actividad evaluativa',
+        placeholder: idDim === 'EXTRA_CURSO' ? 'Ej. Banda de Música' : 'Ej. Resolución de ecuaciones lineales'
+      });
+      if (!titulo) return;
 
       const nueva = {
         ID_ACT: generarId('ACT'),
         ID_CURSO: idCur,
         ID_PERIODO: idPer,
         ID_DIM: idDim,
-        TITULO: titulo.trim(),
+        TITULO: titulo,
         FECHA: new Date().toISOString().split('T')[0]
       };
       db.actividades.push(nueva);
@@ -683,10 +937,15 @@ function asignarEventosSabana() {
       const act = db.actividades.find(a => a.ID_ACT === idAct);
       if (!act) return;
 
-      const nuevoTitulo = prompt('Editar criterio de evaluación:', act.TITULO);
-      if (!nuevoTitulo || !nuevoTitulo.trim() || nuevoTitulo.trim() === act.TITULO) return;
+      const nuevoTitulo = await abrirModalTexto({
+        titulo: 'Editar Criterio de Evaluación',
+        label: 'Descripción del criterio',
+        valorInicial: act.TITULO,
+        textoBoton: 'Actualizar'
+      });
+      if (!nuevoTitulo || nuevoTitulo === act.TITULO) return;
 
-      act.TITULO = nuevoTitulo.trim();
+      act.TITULO = nuevoTitulo;
       guardarDBLocal(db);
       renderizarGrillaSabana();
       await enviarConRespaldoOffline('guardarActividad', { payload: act });
@@ -695,8 +954,14 @@ function asignarEventosSabana() {
 
     const btnDel = e.target.closest('[data-del-act]');
     if (btnDel) {
-      if (!confirm('¿Eliminar esta actividad y sus calificaciones?')) return;
       const idAct = btnDel.dataset.delAct;
+      const act = db.actividades.find(a => a.ID_ACT === idAct);
+      const ok = await abrirModalConfirmar({
+        titulo: '¿Eliminar criterio evaluativo?',
+        mensaje: `Se eliminará "${act ? act.TITULO : 'esta actividad'}" junto con todas las notas registradas en su columna.`
+      });
+      if (!ok) return;
+
       db.actividades = db.actividades.filter(a => a.ID_ACT !== idAct);
       db.calificaciones = db.calificaciones.filter(c => c.ID_ACT !== idAct);
       guardarDBLocal(db);
@@ -707,19 +972,16 @@ function asignarEventosSabana() {
 
     // --- EVENTOS DEL BLOQUE AUXILIAR / RÚBRICAS ---
     if (e.target.closest('[data-nuevo-aux-grupo]')) {
-      const titulo = prompt('Título de la rúbrica auxiliar (ej. Tríptico sobre funciones):');
-      if (!titulo || !titulo.trim()) return;
-      const esProm = confirm('¿Cómo deseas calcular el resultado?\n\n• Aceptar = PROMEDIO redondeado\n• Cancelar = SUMA de subcriterios');
-      const primerSub = prompt('Nombre del 1er subcriterio (ej. Creatividad):', 'Creatividad');
-      if (!primerSub || !primerSub.trim()) return;
+      const datos = await abrirModalNuevaRubricaAux();
+      if (!datos) return;
 
-      const subs = [{ id: generarId('SUB'), titulo: primerSub.trim() }];
+      const subs = [{ id: generarId('SUB'), titulo: datos.primerSub }];
       const nuevoGrupo = {
         ID_GRUPO: generarId('AUXG'),
         ID_CURSO: idCur,
         ID_PERIODO: idPer,
-        TITULO: titulo.trim(),
-        TIPO_CALCULO: esProm ? 'PROMEDIO' : 'SUMA',
+        TITULO: datos.titulo,
+        TIPO_CALCULO: datos.tipoCalculo,
         SUBCRITERIOS_JSON: JSON.stringify(subs)
       };
 
@@ -738,6 +1000,7 @@ function asignarEventosSabana() {
       grupo.TIPO_CALCULO = grupo.TIPO_CALCULO === 'PROMEDIO' ? 'SUMA' : 'PROMEDIO';
       guardarDBLocal(db);
       renderizarGrillaSabana();
+      mostrarToastSabana(`Fórmula cambiada a ${grupo.TIPO_CALCULO}`);
       await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
       return;
     }
@@ -746,11 +1009,17 @@ function asignarEventosSabana() {
     if (btnNuevoSub) {
       const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnNuevoSub.dataset.nuevoSub);
       if (!grupo) return;
-      const tituloSub = prompt('Nombre del subcriterio (ej. Ortografía y coherencia):');
-      if (!tituloSub || !tituloSub.trim()) return;
+
+      const tituloSub = await abrirModalTexto({
+        titulo: `Nuevo Subcriterio — ${grupo.TITULO}`,
+        label: 'Nombre del subcriterio de evaluación',
+        placeholder: 'Ej. Organización de la información, Ortografía...',
+        colorBoton: 'bg-purple-700 hover:bg-purple-800'
+      });
+      if (!tituloSub) return;
 
       const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
-      subs.push({ id: generarId('SUB'), titulo: tituloSub.trim() });
+      subs.push({ id: generarId('SUB'), titulo: tituloSub });
       grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
       guardarDBLocal(db);
       renderizarGrillaSabana();
@@ -767,9 +1036,16 @@ function asignarEventosSabana() {
       const sub = subs.find(s => s.id === idSub);
       if (!sub) return;
 
-      const nuevo = prompt('Editar subcriterio:', sub.titulo);
-      if (!nuevo || !nuevo.trim() || nuevo.trim() === sub.titulo) return;
-      sub.titulo = nuevo.trim();
+      const nuevo = await abrirModalTexto({
+        titulo: 'Editar Subcriterio',
+        label: 'Nombre del subcriterio',
+        valorInicial: sub.titulo,
+        textoBoton: 'Actualizar',
+        colorBoton: 'bg-purple-700 hover:bg-purple-800'
+      });
+      if (!nuevo || nuevo === sub.titulo) return;
+
+      sub.titulo = nuevo;
       grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
       guardarDBLocal(db);
       renderizarGrillaSabana();
@@ -779,10 +1055,16 @@ function asignarEventosSabana() {
 
     const btnDelSub = e.target.closest('[data-del-sub]');
     if (btnDelSub) {
-      if (!confirm('¿Eliminar este subcriterio y sus notas auxiliares?')) return;
       const [idGrupo, idSub] = btnDelSub.dataset.delSub.split('__');
       const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
       if (!grupo) return;
+
+      const ok = await abrirModalConfirmar({
+        titulo: '¿Eliminar subcriterio?',
+        mensaje: 'Se quitará esta columna auxiliar y sus notas ingresadas.'
+      });
+      if (!ok) return;
+
       const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]').filter(s => s.id !== idSub);
       grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
       db.auxNotas = (db.auxNotas || []).filter(n => n.ID_SUB !== idSub);
@@ -794,9 +1076,14 @@ function asignarEventosSabana() {
 
     const btnDelGrupo = e.target.closest('[data-del-aux-grupo]');
     if (btnDelGrupo) {
-      if (!confirm('¿Eliminar toda esta rúbrica auxiliar?')) return;
       const idGrupo = btnDelGrupo.dataset.delAuxGrupo;
       const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      const ok = await abrirModalConfirmar({
+        titulo: '¿Eliminar toda la rúbrica auxiliar?',
+        mensaje: `Se eliminará "${grupo ? grupo.TITULO : 'esta rúbrica'}" con todos sus subcriterios.`
+      });
+      if (!ok) return;
+
       const subIds = grupo ? JSON.parse(grupo.SUBCRITERIOS_JSON || '[]').map(s => s.id) : [];
       db.auxGrupos = (db.auxGrupos || []).filter(g => g.ID_GRUPO !== idGrupo);
       db.auxNotas = (db.auxNotas || []).filter(n => !subIds.includes(n.ID_SUB));
@@ -806,7 +1093,6 @@ function asignarEventosSabana() {
       return;
     }
 
-    // Transferir en 1 clic el resultado auxiliar a una actividad oficial de la sábana
     const btnTransferir = e.target.closest('[data-transferir-aux]');
     if (btnTransferir) {
       const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnTransferir.dataset.transferirAux);
@@ -814,19 +1100,13 @@ function asignarEventosSabana() {
 
       const actsCursoPer = db.actividades.filter(a => a.ID_CURSO === idCur && a.ID_PERIODO === idPer);
       if (!actsCursoPer.length) {
-        return alert('Primero crea una actividad (+Act) en la dimensión destino (ej. Hacer o Saber) para transferir estas notas.');
+        mostrarToastSabana('Primero crea una actividad (+Act) en la dimensión destino.', 'error');
+        return;
       }
 
-      const listaOpciones = actsCursoPer.map((a, idx) => {
-        const dim = db.dimensiones.find(d => d.ID_DIM === a.ID_DIM);
-        return `${idx + 1}. [${dim ? dim.NOMBRE : 'Extra'}] ${a.TITULO}`;
-      }).join('\n');
+      const actDestino = await abrirModalTransferirAux(grupo, actsCursoPer, db.dimensiones);
+      if (!actDestino) return;
 
-      const eleccion = prompt(`¿A qué actividad oficial deseas pasar los resultados de "${grupo.TITULO}"?\nEscribe el número:\n\n${listaOpciones}`);
-      const indice = Number(eleccion) - 1;
-      if (isNaN(indice) || indice < 0 || indice >= actsCursoPer.length) return;
-
-      const actDestino = actsCursoPer[indice];
       const dimDestino = db.dimensiones.find(d => d.ID_DIM === actDestino.ID_DIM);
       const maxDestino = dimDestino
         ? (dimDestino.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dimDestino.PUNTAJE_MAX))
@@ -858,12 +1138,13 @@ function asignarEventosSabana() {
       });
 
       if (!loteTransferido.length) {
-        return alert('No hay notas ingresadas en esta rúbrica para transferir.');
+        mostrarToastSabana('No hay notas ingresadas en esta rúbrica para transferir.', 'error');
+        return;
       }
 
       guardarDBLocal(db);
       renderizarGrillaSabana();
-      alert(`✅ Se transfirieron ${loteTransferido.length} notas redondeadas a "${actDestino.TITULO}".`);
+      mostrarToastSabana(`${loteTransferido.length} notas transferidas a "${actDestino.TITULO}"`);
       await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteTransferido });
       return;
     }
