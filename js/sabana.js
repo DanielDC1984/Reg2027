@@ -43,6 +43,18 @@ function inyectarEstilosHojaCalculo() {
       background-color: #eef2ff;
       box-shadow: inset 0 0 0 2px #4f46e5;
     }
+    .texto-criterio-vertical {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      max-height: 112px;
+      max-width: 78px; /* Permite 5 a 6 líneas verticales sin cortar frases largas */
+      line-height: 1.15;
+      overflow-y: auto;
+      white-space: normal;
+      word-break: break-word;
+      display: inline-block;
+      text-align: left;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -114,6 +126,28 @@ function obtenerFechasSemanaCurso(diasCursoStr, offsetSemanas = 0) {
   });
 }
 
+function construirCeldaSubcolumnaActividad(act, esExtra = false, activaBadge = '') {
+  const bgClass = esExtra
+    ? 'bg-amber-50 text-amber-900 border-amber-200'
+    : `bg-slate-100 text-slate-700 border-slate-300 ${activaBadge}`;
+
+  return `
+    <th class="${bgClass} p-1 text-center text-[10px] border-r min-w-[54px] align-bottom" title="${act.TITULO}">
+      <div class="flex flex-col items-center justify-between h-[136px]">
+        <div class="flex items-center justify-center gap-1 w-full pb-1 border-b border-slate-300/60">
+          <button data-edit-act="${act.ID_ACT}" title="Editar criterio"
+            class="text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100/80 rounded px-1 leading-none text-[10px] font-bold">✏️</button>
+          <button data-del-act="${act.ID_ACT}" title="Eliminar criterio"
+            class="text-rose-500 hover:text-rose-700 hover:bg-rose-100/80 rounded px-1 leading-none text-[11px] font-black">×</button>
+        </div>
+        <div class="flex-1 flex items-center justify-center w-full overflow-hidden py-0.5 px-0.5">
+          <span class="texto-criterio-vertical font-bold">${act.TITULO}</span>
+        </div>
+      </div>
+    </th>
+  `;
+}
+
 export function renderizarGrillaSabana(focoDestino = null) {
   const db = obtenerDBLocal();
   const idCol = document.getElementById('sabanaSelectColegio').value;
@@ -159,7 +193,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
   if (estadoSabana.mostrarAsistencia && fechasSemana.length) {
     thGrupos += `<th colspan="${fechasSemana.length}" class="bg-sky-900 text-sky-100 py-1.5 px-2 text-center border-r border-sky-700">Asistencia Semanal</th>`;
     fechasSemana.forEach(f => {
-      thSubcolumnas += `<th class="bg-sky-800 text-white py-1.5 px-1.5 text-center text-[10px] border-r border-sky-700 min-w-[54px]">${f.label}</th>`;
+      thSubcolumnas += `<th class="bg-sky-800 text-white py-1.5 px-1 text-center text-[10px] border-r border-sky-700 min-w-[46px] align-bottom pb-2">${f.label}</th>`;
     });
   }
 
@@ -181,17 +215,10 @@ export function renderizarGrillaSabana(focoDestino = null) {
 
     acts.forEach(act => {
       const activaBadge = calculo.actividadesActivas.has(act.ID_ACT) ? '' : 'opacity-60';
-      thSubcolumnas += `
-        <th class="bg-slate-100 text-slate-700 py-1 px-1.5 text-center text-[10px] border-r border-slate-300 min-w-[68px] ${activaBadge}">
-          <div class="flex items-center justify-between gap-0.5">
-            <span class="truncate max-w-[50px]" title="${act.TITULO}">${act.TITULO}</span>
-            <button data-del-act="${act.ID_ACT}" title="Eliminar actividad" class="text-rose-500 hover:text-rose-700 font-bold">×</button>
-          </div>
-        </th>
-      `;
+      thSubcolumnas += construirCeldaSubcolumnaActividad(act, false, activaBadge);
     });
 
-    thSubcolumnas += `<th class="bg-indigo-100 text-indigo-950 py-1 px-2 text-center text-[10px] font-black border-r border-slate-300">Sub</th>`;
+    thSubcolumnas += `<th class="bg-indigo-100 text-indigo-950 py-1 px-2 text-center text-[10px] font-black border-r border-slate-300 align-bottom pb-2">Sub</th>`;
   });
 
   // 2.1 Bloque Extracurricular Directo por Curso
@@ -206,16 +233,9 @@ export function renderizarGrillaSabana(focoDestino = null) {
     </th>
   `;
   actsExtraCurso.forEach(act => {
-    thSubcolumnas += `
-      <th class="bg-amber-50 text-amber-900 py-1 px-1.5 text-center text-[10px] border-r border-amber-200 min-w-[68px]">
-        <div class="flex items-center justify-between gap-0.5">
-          <span class="truncate max-w-[50px]" title="${act.TITULO}">${act.TITULO}</span>
-          <button data-del-act="${act.ID_ACT}" class="text-rose-600 font-bold">×</button>
-        </div>
-      </th>
-    `;
+    thSubcolumnas += construirCeldaSubcolumnaActividad(act, true);
   });
-  thSubcolumnas += `<th class="bg-amber-100 text-amber-950 py-1 px-2 text-center text-[10px] font-black border-r border-slate-300">+Pts</th>`;
+  thSubcolumnas += `<th class="bg-amber-100 text-amber-950 py-1 px-2 text-center text-[10px] font-black border-r border-slate-300 align-bottom pb-2">+Pts</th>`;
 
   // 3. Nota Final del Periodo
   thGrupos += `<th rowspan="2" class="bg-emerald-900 text-white py-2 px-3 text-center font-black border-r border-emerald-700">NOTA<br>PERIODO</th>`;
@@ -225,9 +245,9 @@ export function renderizarGrillaSabana(focoDestino = null) {
     const colsResumen = resumenAnual.periodos.length + 1;
     thGrupos += `<th colspan="${colsResumen}" class="bg-slate-800 text-amber-300 py-1.5 px-2 text-center">Resumen Acumulado</th>`;
     resumenAnual.periodos.forEach(p => {
-      thSubcolumnas += `<th class="bg-slate-700 text-white py-1 px-2 text-center text-[10px] border-r border-slate-600">${p.NOMBRE}</th>`;
+      thSubcolumnas += `<th class="bg-slate-700 text-white py-1 px-2 text-center text-[10px] border-r border-slate-600 align-bottom pb-2">${p.NOMBRE}</th>`;
     });
-    thSubcolumnas += `<th class="bg-slate-900 text-amber-300 py-1 px-2 text-center text-[10px] font-black">ANUAL</th>`;
+    thSubcolumnas += `<th class="bg-slate-900 text-amber-300 py-1 px-2 text-center text-[10px] font-black align-bottom pb-2">ANUAL</th>`;
   }
 
   const filtroTxt = estadoSabana.busqueda.toLowerCase();
@@ -259,7 +279,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       });
     }
 
-    // Celdas Dimensiones + Actividades (Indexadas por fila y columna para navegación tipo Excel)
+    // Celdas Dimensiones + Actividades
     calculo.dimensiones.forEach(dim => {
       const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
       acts.forEach(act => {
@@ -267,12 +287,12 @@ export function renderizarGrillaSabana(focoDestino = null) {
         const maxPermitido = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX;
         const cActual = colIdx++;
         celdas += `
-          <td class="p-0 text-center border-r border-slate-200">
+          <td class="p-0 text-center border-r border-slate-200 min-w-[54px]">
             <input type="number" min="0" max="${maxPermitido}" step="1"
               data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
               data-row="${rowIdx}" data-col="${cActual}" data-max="${maxPermitido}"
               value="${val !== undefined ? val : ''}"
-              class="celda-nota-excel w-full min-w-[58px] h-7 text-center bg-transparent text-xs font-bold outline-none">
+              class="celda-nota-excel w-full h-7 text-center bg-transparent text-xs font-bold outline-none">
           </td>
         `;
       });
@@ -285,12 +305,12 @@ export function renderizarGrillaSabana(focoDestino = null) {
       const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
       const cActual = colIdx++;
       celdas += `
-        <td class="p-0 text-center border-r border-amber-200 bg-amber-50/20">
+        <td class="p-0 text-center border-r border-amber-200 bg-amber-50/20 min-w-[54px]">
           <input type="number" min="0" max="100" step="1"
             data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
             data-row="${rowIdx}" data-col="${cActual}" data-max="100"
             value="${val !== undefined ? val : ''}"
-            class="celda-nota-excel w-full min-w-[58px] h-7 text-center bg-transparent text-xs font-bold outline-none">
+            class="celda-nota-excel w-full h-7 text-center bg-transparent text-xs font-bold outline-none">
         </td>
       `;
     });
@@ -326,7 +346,6 @@ export function renderizarGrillaSabana(focoDestino = null) {
     </table>
   `;
 
-  // Restaurar foco tras recálculo si se estaba navegando con teclado
   if (focoDestino) {
     const siguienteInput = contenedor.querySelector(
       `input.celda-nota-excel[data-row="${focoDestino.row}"][data-col="${focoDestino.col}"]`
@@ -389,7 +408,6 @@ function asignarEventosSabana() {
 
   const contenedor = document.getElementById('contenedorTablaSabana');
 
-  // Seleccionar contenido automáticamente al hacer foco en una celda
   contenedor.addEventListener('focusin', (e) => {
     if (e.target.classList.contains('celda-nota-excel')) {
       e.target.select();
@@ -420,9 +438,7 @@ function asignarEventosSabana() {
     );
 
     if (destino) {
-      // Disparar guardado si la celda actual cambió antes de mover el foco
       e.target.dispatchEvent(new Event('change', { bubbles: true }));
-      // Si no hubo re-render pendiente, enfocar directo
       const destinoActualizado = contenedor.querySelector(
         `input.celda-nota-excel[data-row="${nextRow}"][data-col="${nextCol}"]`
       );
@@ -439,8 +455,6 @@ function asignarEventosSabana() {
 
     const textoPegado = (e.clipboardData || window.clipboardData).getData('text');
     if (!textoPegado) return;
-
-    // Si es un solo valor sin saltos de línea ni tabulaciones, dejar el pegado normal
     if (!textoPegado.includes('\n') && !textoPegado.includes('\t')) return;
 
     e.preventDefault();
@@ -492,17 +506,18 @@ function asignarEventosSabana() {
     }
   });
 
-  // Clics en botones de cabecera y asistencia rápida
+  // Clics en botones de cabecera (+Act, Editar, Eliminar) y asistencia rápida
   contenedor.addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
     const idCur = document.getElementById('sabanaSelectCurso').value;
     const idPer = document.getElementById('sabanaSelectPeriodo').value;
 
-    if (e.target.dataset.nuevaAct) {
-      const idDim = e.target.dataset.nuevaAct;
+    const btnNueva = e.target.closest('[data-nueva-act]');
+    if (btnNueva) {
+      const idDim = btnNueva.dataset.nuevaAct;
       const titulo = prompt(idDim === 'EXTRA_CURSO'
         ? 'Nombre de la actividad extracurricular (ej. Banda de Música):'
-        : 'Título de la actividad evaluativa (ej. Práctica 1, Examen):');
+        : 'Criterio o actividad evaluativa:');
       if (!titulo || !titulo.trim()) return;
 
       const nueva = {
@@ -517,21 +532,41 @@ function asignarEventosSabana() {
       guardarDBLocal(db);
       renderizarGrillaSabana();
       await enviarConRespaldoOffline('guardarActividad', { payload: nueva });
+      return;
     }
 
-    if (e.target.dataset.delAct) {
+    const btnEdit = e.target.closest('[data-edit-act]');
+    if (btnEdit) {
+      const idAct = btnEdit.dataset.editAct;
+      const act = db.actividades.find(a => a.ID_ACT === idAct);
+      if (!act) return;
+
+      const nuevoTitulo = prompt('Editar criterio de evaluación:', act.TITULO);
+      if (!nuevoTitulo || !nuevoTitulo.trim() || nuevoTitulo.trim() === act.TITULO) return;
+
+      act.TITULO = nuevoTitulo.trim();
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarActividad', { payload: act });
+      return;
+    }
+
+    const btnDel = e.target.closest('[data-del-act]');
+    if (btnDel) {
       if (!confirm('¿Eliminar esta actividad y sus calificaciones?')) return;
-      const idAct = e.target.dataset.delAct;
+      const idAct = btnDel.dataset.delAct;
       db.actividades = db.actividades.filter(a => a.ID_ACT !== idAct);
       db.calificaciones = db.calificaciones.filter(c => c.ID_ACT !== idAct);
       guardarDBLocal(db);
       renderizarGrillaSabana();
       await enviarConRespaldoOffline('eliminarActividad', { id: idAct });
+      return;
     }
 
-    if (e.target.dataset.asisEst) {
-      const idEst = e.target.dataset.asisEst;
-      const fecha = e.target.dataset.asisFecha;
+    const btnAsis = e.target.closest('[data-asis-est]');
+    if (btnAsis) {
+      const idEst = btnAsis.dataset.asisEst;
+      const fecha = btnAsis.dataset.asisFecha;
       const idxExist = db.asistencia.findIndex(
         a => a.ID_EST === idEst && a.ID_CURSO === idCur && a.FECHA === fecha
       );
