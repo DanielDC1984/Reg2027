@@ -1,4 +1,4 @@
-import { CONFIG } from './config.js';
+import { STORAGE_KEYS } from './config.js';
 
 const DB_VACIA = {
   colegios: [],
@@ -9,48 +9,56 @@ const DB_VACIA = {
   actividades: [],
   calificaciones: [],
   asistencia: [],
-  comportamiento: []
+  comportamiento: [],
+  auxGrupos: [],
+  auxNotas: []
 };
 
 export function obtenerDBLocal() {
   try {
-    const raw = localStorage.getItem(CONFIG.STORAGE_DB_KEY);
-    return raw ? { ...DB_VACIA, ...JSON.parse(raw) } : { ...DB_VACIA };
+    const raw = localStorage.getItem(STORAGE_KEYS.DB);
+    if (!raw) return structuredClone(DB_VACIA);
+    return { ...structuredClone(DB_VACIA), ...JSON.parse(raw) };
   } catch {
-    return { ...DB_VACIA };
+    return structuredClone(DB_VACIA);
   }
 }
 
-export function guardarDBLocal(datos) {
-  localStorage.setItem(CONFIG.STORAGE_DB_KEY, JSON.stringify({ ...DB_VACIA, ...datos }));
+export function guardarDBLocal(db) {
+  localStorage.setItem(STORAGE_KEYS.DB, JSON.stringify(db));
+}
+
+export function obtenerPinGuardado() {
+  return localStorage.getItem(STORAGE_KEYS.PIN) || '';
+}
+
+export function guardarPin(pin) {
+  localStorage.setItem(STORAGE_KEYS.PIN, pin);
+}
+
+export function cerrarSesionDocente() {
+  localStorage.removeItem(STORAGE_KEYS.PIN);
 }
 
 export function obtenerColaOffline() {
   try {
-    return JSON.parse(localStorage.getItem(CONFIG.STORAGE_COLA_KEY)) || [];
+    const raw = localStorage.getItem(STORAGE_KEYS.QUEUE);
+    return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
 }
 
-export function encolarOperacion(operacion) {
+export function encolarOperacionOffline(operacion) {
   const cola = obtenerColaOffline();
-  cola.push({ ...operacion, timestamp: Date.now() });
-  localStorage.setItem(CONFIG.STORAGE_COLA_KEY, JSON.stringify(cola));
+  cola.push({
+    idOp: Date.now() + Math.random().toString(36).slice(2, 6),
+    timestamp: new Date().toISOString(),
+    ...operacion
+  });
+  localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(cola));
 }
 
-export function limpiarColaOffline() {
-  localStorage.setItem(CONFIG.STORAGE_COLA_KEY, JSON.stringify([]));
-}
-
-export function obtenerPinGuardado() {
-  return sessionStorage.getItem(CONFIG.STORAGE_AUTH_KEY) || '';
-}
-
-export function guardarPin(pin) {
-  sessionStorage.setItem(CONFIG.STORAGE_AUTH_KEY, pin);
-}
-
-export function cerrarSesionDocente() {
-  sessionStorage.removeItem(CONFIG.STORAGE_AUTH_KEY);
+export function guardarColaOffline(cola) {
+  localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(cola));
 }
