@@ -53,7 +53,7 @@ export function obtenerColaOffline() {
   }
 }
 
-export function encolarOperacionOffline(operacion) {
+export function encolarOperacion(operacion) {
   const cola = obtenerColaOffline();
   cola.push({
     idOp: Date.now() + Math.random().toString(36).slice(2, 6),
@@ -62,6 +62,8 @@ export function encolarOperacionOffline(operacion) {
   });
   localStorage.setItem(KEYS_LOCAL.QUEUE, JSON.stringify(cola));
 }
+
+export const encolarOperacionOffline = encolarOperacion;
 
 export function guardarColaOffline(cola) {
   localStorage.setItem(KEYS_LOCAL.QUEUE, JSON.stringify(cola));
