@@ -2,13 +2,18 @@ import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { exportarAsistenciaExcel, exportarAsistenciaPDF } from './exportadores.js';
 
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function formatearFechaCorta(iso) {
+  if (!iso || iso.length < 10) return iso || '';
+  const dia = Number(iso.slice(8, 10));
+  const mesIdx = Number(iso.slice(5, 7)) - 1;
+  return `${dia}-${MESES_CORTOS[mesIdx] || iso.slice(5, 7)}`;
+}
+
 export function inicializarModuloAsistencia() {
   const hoy = new Date().toISOString().split('T')[0];
   document.getElementById('asisFechaPase').value = hoy;
-
-  const primerDiaMes = hoy.slice(0, 8) + '01';
-  document.getElementById('asisFechaDesde').value = primerDiaMes;
-  document.getElementById('asisFechaHasta').value = hoy;
 
   asignarEventosAsistencia();
   refrescarFiltrosAsistencia();
@@ -26,14 +31,16 @@ export function refrescarFiltrosAsistencia() {
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
     selCol.value = colActual;
   }
-  actualizarCursosAsistencia();
+  actualizarCursosYPeriodosAsistencia();
 }
 
-function actualizarCursosAsistencia() {
+function actualizarCursosYPeriodosAsistencia() {
   const db = obtenerDBLocal();
   const idCol = document.getElementById('asisSelectColegio').value;
   const selCur = document.getElementById('asisSelectCurso');
+  const selPer = document.getElementById('asisSelectPeriodo');
   const curActual = selCur.value;
+  const perActual = selPer.value;
 
   const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
   selCur.innerHTML = cursos.length
@@ -43,17 +50,31 @@ function actualizarCursosAsistencia() {
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) {
     selCur.value = curActual;
   }
+
+  const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
+  selPer.innerHTML = periodos.length
+    ? periodos.map(p => `<option value="${p.ID_PERIODO}">${p.NOMBRE} (${p.FECHA_INICIO} al ${p.FECHA_FIN})</option>`).join('')
+    : '<option value="">-- Sin periodos configurados --</option>';
+
+  if (perActual && periodos.some(p => p.ID_PERIODO === perActual)) {
+    selPer.value = perActual;
+  } else if (periodos.length) {
+    const hoy = new Date().toISOString().split('T')[0];
+    const vigente = periodos.find(p => hoy >= p.FECHA_INICIO && hoy <= p.FECHA_FIN);
+    selPer.value = vigente ? vigente.ID_PERIODO : periodos[0].ID_PERIODO;
+  }
+
   renderizarVistaAsistencia();
 }
 
 export function renderizarVistaAsistencia() {
   const db = obtenerDBLocal();
   const idCur = document.getElementById('asisSelectCurso').value;
+  const idPer = document.getElementById('asisSelectPeriodo').value;
   const fechaPase = document.getElementById('asisFechaPase').value;
-  const desde = document.getElementById('asisFechaDesde').value;
-  const hasta = document.getElementById('asisFechaHasta').value;
 
   const tbodyPase = document.getElementById('tbodyPaseAsistencia');
+  const theadHist = document.getElementById('theadHistorialAsistencia');
   const tbodyHist = document.getElementById('tbodyHistorialAsistencia');
 
   if (!idCur) {
@@ -62,11 +83,15 @@ export function renderizarVistaAsistencia() {
     return;
   }
 
+  const periodo = db.periodos.find(p => p.ID_PERIODO === idPer);
+  const desde = periodo ? periodo.FECHA_INICIO : '0000-01-01';
+  const hasta = periodo ? periodo.FECHA_FIN : '9999-12-31';
+
   const estudiantes = db.estudiantes
     .filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO')
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
-  // 1. Renderizar pase del día seleccionado
+  // 1. Pase del día seleccionado
   tbodyPase.innerHTML = estudiantes.map((est, idx) => {
     const reg = db.asistencia.find(
       a => a.ID_EST === est.ID_EST && a.ID_CURSO === idCur && a.FECHA === fechaPase
@@ -85,7 +110,7 @@ export function renderizarVistaAsistencia() {
       <tr class="hover:bg-slate-50 border-b border-slate-100">
         <td class="py-2 px-3 text-slate-400 font-mono">${idx + 1}</td>
         <td class="py-2 px-3 font-semibold text-slate-800">${est.APELLIDOS_NOMBRES}</td>
-        <td class="py-2 px-3 text-right space-x-1">
+        <td class="py-2 px-3 text-right space-x-1 whitespace-nowrap">
           ${btnEstado('P', 'P', 'bg-emerald-600')}
           ${btnEstado('F', 'F', 'bg-rose-600')}
           ${btnEstado('R', 'R', 'bg-amber-500')}
@@ -95,45 +120,63 @@ export function renderizarVistaAsistencia() {
     `;
   }).join('');
 
-  // 2. Renderizar consolidado histórico filtrado por rango Desde - Hasta
-  const registrosRango = db.asistencia.filter(
+  // 2. Consolidado combinado (Todas las llamadas del trimestre + P F R L %)
+  const registrosTrimestre = db.asistencia.filter(
     a => a.ID_CURSO === idCur && a.FECHA >= desde && a.FECHA <= hasta && a.ESTADO
   );
-  const fechasUnicas = [...new Set(registrosRango.map(r => r.FECHA))].sort();
-  document.getElementById('lblDiasRegistradosRango').textContent = `${fechasUnicas.length} días registrados en el rango`;
+  const fechasUnicas = [...new Set(registrosTrimestre.map(r => r.FECHA))].sort();
+  document.getElementById('lblDiasRegistradosRango').textContent =
+    `${fechasUnicas.length} llamadas de lista en ${periodo ? periodo.NOMBRE : 'el periodo'}`;
+
+  theadHist.innerHTML = `
+    <tr>
+      <th class="py-2 px-2 sticky left-0 bg-slate-100 z-10">#</th>
+      <th class="py-2 px-2 sticky left-6 bg-slate-100 z-10 min-w-[170px]">Estudiante</th>
+      ${fechasUnicas.map(fec => `<th class="py-2 px-1.5 text-center font-mono text-[10px] whitespace-nowrap border-l border-slate-200">${formatearFechaCorta(fec)}</th>`).join('')}
+      <th class="py-2 px-2 text-center text-emerald-700 border-l-2 border-slate-300">P</th>
+      <th class="py-2 px-2 text-center text-rose-600">F</th>
+      <th class="py-2 px-2 text-center text-amber-600">R</th>
+      <th class="py-2 px-2 text-center text-sky-700">L</th>
+      <th class="py-2 px-2 text-right">%</th>
+    </tr>
+  `;
 
   tbodyHist.innerHTML = estudiantes.map((est, idx) => {
     let p = 0, f = 0, r = 0, l = 0;
-    fechasUnicas.forEach(fec => {
-      const reg = registrosRango.find(x => x.ID_EST === est.ID_EST && x.FECHA === fec);
-      if (reg?.ESTADO === 'P') p++;
-      else if (reg?.ESTADO === 'F') f++;
-      else if (reg?.ESTADO === 'R') r++;
-      else if (reg?.ESTADO === 'L') l++;
-    });
+    const celdasDias = fechasUnicas.map(fec => {
+      const reg = registrosTrimestre.find(x => x.ID_EST === est.ID_EST && x.FECHA === fec);
+      const st = reg ? reg.ESTADO : '—';
+      let colorTxt = 'text-slate-300';
+      if (st === 'P') { p++; colorTxt = 'text-emerald-700 font-bold'; }
+      else if (st === 'F') { f++; colorTxt = 'text-rose-600 font-black'; }
+      else if (st === 'R') { r++; colorTxt = 'text-amber-600 font-bold'; }
+      else if (st === 'L') { l++; colorTxt = 'text-sky-700 font-bold'; }
+      return `<td class="py-1.5 px-1.5 text-center text-[11px] border-l border-slate-100 ${colorTxt}">${st}</td>`;
+    }).join('');
+
     const totalDias = fechasUnicas.length;
     const pct = totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100;
 
     return `
       <tr class="hover:bg-slate-50 border-b border-slate-100">
-        <td class="py-1.5 px-2 text-slate-400 font-mono">${idx + 1}</td>
-        <td class="py-1.5 px-2 font-semibold text-slate-800">${est.APELLIDOS_NOMBRES}</td>
-        <td class="py-1.5 px-2 text-center font-bold text-emerald-700">${p}</td>
-        <td class="py-1.5 px-2 text-center font-bold text-rose-600">${f}</td>
-        <td class="py-1.5 px-2 text-center font-bold text-amber-600">${r}</td>
-        <td class="py-1.5 px-2 text-center font-bold text-sky-700">${l}</td>
-        <td class="py-1.5 px-2 text-right font-black text-slate-900">${pct}%</td>
+        <td class="py-1.5 px-2 text-slate-400 font-mono sticky left-0 bg-white">${idx + 1}</td>
+        <td class="py-1.5 px-2 font-semibold text-slate-800 sticky left-6 bg-white whitespace-nowrap">${est.APELLIDOS_NOMBRES}</td>
+        ${celdasDias}
+        <td class="py-1.5 px-2 text-center font-bold text-emerald-700 border-l-2 border-slate-300 bg-slate-50/60">${p}</td>
+        <td class="py-1.5 px-2 text-center font-bold text-rose-600 bg-slate-50/60">${f}</td>
+        <td class="py-1.5 px-2 text-center font-bold text-amber-600 bg-slate-50/60">${r}</td>
+        <td class="py-1.5 px-2 text-center font-bold text-sky-700 bg-slate-50/60">${l}</td>
+        <td class="py-1.5 px-2 text-right font-black text-slate-900 bg-slate-100/70">${pct}%</td>
       </tr>
     `;
   }).join('');
 }
 
 function asignarEventosAsistencia() {
-  document.getElementById('asisSelectColegio').addEventListener('change', actualizarCursosAsistencia);
+  document.getElementById('asisSelectColegio').addEventListener('change', actualizarCursosYPeriodosAsistencia);
   document.getElementById('asisSelectCurso').addEventListener('change', renderizarVistaAsistencia);
+  document.getElementById('asisSelectPeriodo').addEventListener('change', renderizarVistaAsistencia);
   document.getElementById('asisFechaPase').addEventListener('change', renderizarVistaAsistencia);
-  document.getElementById('asisFechaDesde').addEventListener('change', renderizarVistaAsistencia);
-  document.getElementById('asisFechaHasta').addEventListener('change', renderizarVistaAsistencia);
 
   // Marcar todos Presentes
   document.getElementById('btnTodosPresentes').addEventListener('click', async () => {
@@ -181,15 +224,14 @@ function asignarEventosAsistencia() {
     });
   });
 
-  // Exportadores Módulo 2 (Solo días registrados dentro del rango de fechas)
+  // Exportadores Módulo 2 (Filtrados por Periodo / Trimestre)
   document.getElementById('btnExportAsisExcel').addEventListener('click', () => {
     const db = obtenerDBLocal();
     exportarAsistenciaExcel(
       db,
       document.getElementById('asisSelectColegio').value,
       document.getElementById('asisSelectCurso').value,
-      document.getElementById('asisFechaDesde').value,
-      document.getElementById('asisFechaHasta').value
+      document.getElementById('asisSelectPeriodo').value
     );
   });
 
@@ -199,8 +241,7 @@ function asignarEventosAsistencia() {
       db,
       document.getElementById('asisSelectColegio').value,
       document.getElementById('asisSelectCurso').value,
-      document.getElementById('asisFechaDesde').value,
-      document.getElementById('asisFechaHasta').value
+      document.getElementById('asisSelectPeriodo').value
     );
   });
 }
