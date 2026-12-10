@@ -8,6 +8,16 @@ function textoMayus(val) {
   return String(val ?? '').trim().toUpperCase();
 }
 
+function obtenerFechaHoraExportacion() {
+  const ahora = new Date();
+  const dd = String(ahora.getDate()).padStart(2, '0');
+  const mm = String(ahora.getMonth() + 1).padStart(2, '0');
+  const yyyy = ahora.getFullYear();
+  const hh = String(ahora.getHours()).padStart(2, '0');
+  const min = String(ahora.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+}
+
 function construirEstructuraCentral(db, idCol, idCur, idPer) {
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
@@ -48,7 +58,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
-// 1. EXPORTAR PDF — REGISTRO CENTRAL HORIZONTAL, COMPACTO Y LEGIBLE
+// 1. EXPORTAR PDF — REGISTRO CENTRAL CON PAGINACIÓN, FECHA/HORA Y FIRMAS
 // ============================================================================
 export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
@@ -56,10 +66,13 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
 
   const docente = obtenerNombreDocente();
+  const fechaHoraExport = obtenerFechaHoraExportacion();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 7;
+  const marginBottom = 13;
   const anchoUtilTabla = pageWidth - marginX * 2;
 
   // --- ENCABEZADO SUPERIOR COMPACTO BICROMÁTICO ---
@@ -374,7 +387,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   // --- RENDERIZAR TABLA CON LETRA VERTICAL REDUCIDA Y SIN DESBORDES ---
   doc.autoTable({
     startY: 22.8,
-    margin: { left: marginX, right: marginX, bottom: 8 },
+    margin: { left: marginX, right: marginX, bottom: marginBottom },
     tableWidth: anchoUtilTabla,
     head: [filaHead1, filaHead2, filaHead3],
     body: bodyRows,
@@ -428,11 +441,70 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     }
   });
 
+  // --- BLOQUE DE FIRMAS (DOCENTE Y DIRECCIÓN) EN LA ÚLTIMA PÁGINA ---
+  let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 40;
+  const alturaBloqueFirmas = 22;
+
+  if (finalY + alturaBloqueFirmas > pageHeight - marginBottom) {
+    doc.addPage();
+    finalY = 18;
+  }
+
+  const firmaY = finalY + 14;
+  const anchoLineaFirma = 68;
+  const centroIzq = marginX + anchoUtilTabla * 0.28;
+  const centroDer = marginX + anchoUtilTabla * 0.72;
+
+  doc.setDrawColor(51, 65, 85);
+  doc.setLineWidth(0.3);
+
+  // Línea y etiqueta Docente
+  doc.line(centroIzq - anchoLineaFirma / 2, firmaY, centroIzq + anchoLineaFirma / 2, firmaY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text(docente, centroIzq, firmaY + 3.6, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('FIRMA DEL DOCENTE', centroIzq, firmaY + 6.8, { align: 'center' });
+
+  // Línea y etiqueta Dirección
+  doc.line(centroDer - anchoLineaFirma / 2, firmaY, centroDer + anchoLineaFirma / 2, firmaY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('V° B° DIRECCIÓN', centroDer, firmaY + 3.6, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('SELLO Y FIRMA', centroDer, firmaY + 6.8, { align: 'center' });
+
+  // --- PIE DE PÁGINA EN TODAS LAS HOJAS (FECHA/HORA + PAGINACIÓN 1/3) ---
+  const totalPaginas = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPaginas; i++) {
+    doc.setPage(i);
+    const pieY = pageHeight - 5.5;
+
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pieY - 3, pageWidth - marginX, pieY - 3);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Exportado: ${fechaHoraExport}`, marginX, pieY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${i}/${totalPaginas}`, pageWidth - marginX, pieY, { align: 'right' });
+  }
+
   doc.save(`Registro_Central_${curso.CURSO}_${periodo.NOMBRE}.pdf`);
 }
 
 // ============================================================================
-// 2. EXPORTAR EXCEL (.XLSX) — MISMA APARIENCIA BICROMÁTICA QUE EL PDF
+// 2. EXPORTAR EXCEL (.XLSX) — MISMA APARIENCIA BICROMÁTICA, FECHA/HORA Y FIRMAS
 // ============================================================================
 export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   if (!window.XLSX) return alert('Librería SheetJS no disponible.');
@@ -440,6 +512,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
 
   const docente = obtenerNombreDocente();
+  const fechaHoraExport = obtenerFechaHoraExportacion();
   const wb = XLSX.utils.book_new();
   const wsData = [];
   const merges = [];
@@ -459,7 +532,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   };
 
   const estiloMetaBanner = {
-    font: { name: 'Calibri', sz: 9, bold: true, color: { rgb: '1E293B' } },
+    font: { name: 'Calibri', sz: 8.5, bold: true, color: { rgb: '1E293B' } },
     fill: { fgColor: { rgb: 'F8FAFC' } },
     alignment: { horizontal: 'center', vertical: 'center' },
     border: bordeFino
@@ -500,7 +573,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
     `Curso: ${curso.CURSO}`,
     `Materia: ${curso.AREA}`,
     `Periodo: ${periodo.NOMBRE}`,
-    `Gestión: ${colegio.GESTION}`
+    `Gestión: ${colegio.GESTION}  |  Exportado: ${fechaHoraExport}`
   ]);
   wsData.push([]);
 
@@ -602,8 +675,38 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
     wsData.push(fila);
   });
 
+  const idxFinEstudiantes = wsData.length - 1;
+
+  // Filas de Firmas al pie del Excel
+  wsData.push([]);
+  wsData.push([]);
+  const idxFilaLineaFirma = wsData.length;
+  const filaLineaFirma = new Array(totalColumnas).fill('');
+  const filaCargoFirma = new Array(totalColumnas).fill('');
+
+  const colFinIzq = Math.max(2, Math.floor(totalColumnas * 0.42));
+  const colIniDer = Math.min(totalColumnas - 2, Math.floor(totalColumnas * 0.58));
+
+  filaLineaFirma[1] = `_____________________________\n${docente}`;
+  filaCargoFirma[1] = 'FIRMA DEL DOCENTE';
+
+  filaLineaFirma[colIniDer] = '_____________________________\nV° B° DIRECCIÓN';
+  filaCargoFirma[colIniDer] = 'SELLO Y FIRMA';
+
+  wsData.push(filaLineaFirma, filaCargoFirma);
+
+  merges.push({ s: { r: idxFilaLineaFirma, c: 1 }, e: { r: idxFilaLineaFirma, c: colFinIzq } });
+  merges.push({ s: { r: idxFilaLineaFirma + 1, c: 1 }, e: { r: idxFilaLineaFirma + 1, c: colFinIzq } });
+  merges.push({ s: { r: idxFilaLineaFirma, c: colIniDer }, e: { r: idxFilaLineaFirma, c: totalColumnas - 1 } });
+  merges.push({ s: { r: idxFilaLineaFirma + 1, c: colIniDer }, e: { r: idxFilaLineaFirma + 1, c: totalColumnas - 1 } });
+
   const ws = XLSX.utils.aoa_to_sheet(wsData);
   ws['!merges'] = merges;
+
+  // Configurar pie de página de impresión en Excel (Fecha/Hora y Paginación 1/3)
+  ws['!HeaderFooter'] = {
+    oddFooter: `&L&8Exportado: ${fechaHoraExport}&R&8&P/&N`
+  };
 
   const totalFilas = wsData.length;
   for (let r = 0; r < totalFilas; r++) {
@@ -616,7 +719,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
       } else if (r === 1) {
         ws[ref].s = estiloMetaBanner;
       } else if (r === 2) {
-        // Fila separadora sin bordes
+        // Fila separadora
       } else if (r >= 3 && r <= 5) {
         const tipo = tiposColExcel[c];
         if (c === 0 || c === 1 || tipo === 'TOTAL_FINAL' || tipo === 'ESTADO') {
@@ -628,7 +731,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
           else if (r === 4) ws[ref].s = estiloHeadVertical;
           else if (r === 5) ws[ref].s = estiloEscala;
         }
-      } else {
+      } else if (r >= 6 && r <= idxFinEstudiantes) {
         const tipo = tiposColExcel[c];
         const esTotalFinal = tipo === 'TOTAL_FINAL';
         const esSubtotal = tipo === 'SUBTOTAL';
@@ -653,6 +756,16 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
           },
           border: bordeFino
         };
+      } else if (r === idxFilaLineaFirma) {
+        ws[ref].s = {
+          font: { name: 'Calibri', sz: 9, bold: true, color: { rgb: '0F172A' } },
+          alignment: { horizontal: 'center', vertical: 'bottom', wrapText: true }
+        };
+      } else if (r === idxFilaLineaFirma + 1) {
+        ws[ref].s = {
+          font: { name: 'Calibri', sz: 8, bold: false, color: { rgb: '475569' } },
+          alignment: { horizontal: 'center', vertical: 'top' }
+        };
       }
     }
   }
@@ -673,9 +786,10 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
     { hpt: 105 },
     { hpt: 13 }
   ];
-  for (let r = 6; r < totalFilas; r++) {
+  for (let r = 6; r <= idxFinEstudiantes; r++) {
     rowsHeight.push({ hpt: 17 });
   }
+  rowsHeight.push({ hpt: 12 }, { hpt: 12 }, { hpt: 28 }, { hpt: 15 });
   ws['!rows'] = rowsHeight;
 
   XLSX.utils.book_append_sheet(wb, ws, 'Registro Central');
