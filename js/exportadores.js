@@ -58,7 +58,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
-// 1. EXPORTAR PDF — REGISTRO CENTRAL CON UNIDAD EDUCATIVA, PAGINACIÓN Y FIRMAS
+// 1. EXPORTAR PDF — REGISTRO CENTRAL CON U.E. EN CÁPSULA INICIAL, PAGINACIÓN Y FIRMAS
 // ============================================================================
 export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
@@ -76,22 +76,18 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   const marginBottom = 13;
   const anchoUtilTabla = pageWidth - marginX * 2;
 
-  // --- ENCABEZADO SUPERIOR COMPACTO BICROMÁTICO CON UNIDAD EDUCATIVA ---
+  // --- ENCABEZADO SUPERIOR COMPACTO BICROMÁTICO ---
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(100, 116, 139);
-  doc.roundedRect(marginX, 5.5, anchoUtilTabla, 18.2, 1.8, 1.8, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.setTextColor(51, 65, 85);
-  doc.text(`UNIDAD EDUCATIVA: ${nombreColegio}`, pageWidth / 2, 9.6, { align: 'center' });
+  doc.roundedRect(marginX, 6, anchoUtilTabla, 15, 1.8, 1.8, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text('REGISTRO CENTRAL DE CALIFICACIONES', pageWidth / 2, 14.2, { align: 'center' });
+  doc.text('REGISTRO CENTRAL DE CALIFICACIONES', pageWidth / 2, 10.8, { align: 'center' });
 
   const capsulas = [
+    { k: 'U.E.:', v: nombreColegio },
     { k: 'Docente:', v: docente },
     { k: 'Curso:', v: String(curso.CURSO ?? '') },
     { k: 'Materia:', v: String(curso.AREA ?? '') },
@@ -99,15 +95,27 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     { k: 'Gestión:', v: String(colegio.GESTION ?? '') }
   ];
 
-  doc.setFontSize(6.6);
-  const anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 4);
-  const gapCaps = 2;
-  const totalAnchoCaps = anchosCaps.reduce((a, b) => a + b, 0) + gapCaps * (capsulas.length - 1);
+  // Auto-ajustar fuente si la fila de 6 cápsulas excede el ancho disponible
+  let fontCaps = 6.2;
+  doc.setFontSize(fontCaps);
+  let gapCaps = 1.6;
+  let anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 3.2);
+  let totalAnchoCaps = anchosCaps.reduce((a, b) => a + b, 0) + gapCaps * (capsulas.length - 1);
+
+  if (totalAnchoCaps > anchoUtilTabla - 4) {
+    fontCaps = 5.4;
+    gapCaps = 1.2;
+    doc.setFontSize(fontCaps);
+    anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 2.6);
+    totalAnchoCaps = anchosCaps.reduce((a, b) => a + b, 0) + gapCaps * (capsulas.length - 1);
+  }
+
   let cursorX = (pageWidth - totalAnchoCaps) / 2;
-  const capY = 16.8;
+  const capY = 13.6;
 
   capsulas.forEach((cap, idx) => {
     const w = anchosCaps[idx];
+    const padInterno = fontCaps < 6 ? 1.3 : 1.6;
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
     doc.roundedRect(cursorX, capY, w, 4.8, 1.2, 1.2, 'FD');
@@ -115,11 +123,11 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
     const wKey = doc.getTextWidth(cap.k + ' ');
-    doc.text(cap.k, cursorX + 2, capY + 3.3);
+    doc.text(cap.k, cursorX + padInterno, capY + 3.3);
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(30, 41, 59);
-    doc.text(cap.v, cursorX + 2 + wKey, capY + 3.3);
+    doc.text(cap.v, cursorX + padInterno + wKey, capY + 3.3);
 
     cursorX += w + gapCaps;
   });
@@ -392,7 +400,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
   // --- RENDERIZAR TABLA ---
   doc.autoTable({
-    startY: 25.5,
+    startY: 22.8,
     margin: { left: marginX, right: marginX, bottom: marginBottom },
     tableWidth: anchoUtilTabla,
     head: [filaHead1, filaHead2, filaHead3],
@@ -508,7 +516,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
-// 2. EXPORTAR EXCEL (.XLSX) — CON UNIDAD EDUCATIVA, FECHA/HORA Y FIRMAS
+// 2. EXPORTAR EXCEL (.XLSX) — CON U.E. AL INICIO DE LOS METADATOS, FECHA Y FIRMAS
 // ============================================================================
 export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   if (!window.XLSX) return alert('Librería SheetJS no disponible.');
@@ -530,7 +538,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   };
 
   const estiloTituloBanner = {
-    font: { name: 'Calibri', sz: 11.5, bold: true, color: { rgb: '0F172A' } },
+    font: { name: 'Calibri', sz: 12, bold: true, color: { rgb: '0F172A' } },
     fill: { fgColor: { rgb: 'F1F5F9' } },
     alignment: { horizontal: 'center', vertical: 'center' },
     border: bordeFino
@@ -539,7 +547,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   const estiloMetaBanner = {
     font: { name: 'Calibri', sz: 8.5, bold: true, color: { rgb: '1E293B' } },
     fill: { fgColor: { rgb: 'F8FAFC' } },
-    alignment: { horizontal: 'center', vertical: 'center' },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
     border: bordeFino
   };
 
@@ -571,14 +579,9 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
     border: bordeFino
   };
 
-  wsData.push([`UNIDAD EDUCATIVA: ${nombreColegio}  —  REGISTRO CENTRAL DE CALIFICACIONES`]);
+  wsData.push(['REGISTRO CENTRAL DE CALIFICACIONES']);
   wsData.push([
-    `Docente: ${docente}`,
-    '',
-    `Curso: ${curso.CURSO}`,
-    `Materia: ${curso.AREA}`,
-    `Periodo: ${periodo.NOMBRE}`,
-    `Gestión: ${colegio.GESTION}  |  Exportado: ${fechaHoraExport}`
+    `U.E.: ${nombreColegio}  |  Docente: ${docente}  |  Curso: ${curso.CURSO}  |  Materia: ${curso.AREA}  |  Periodo: ${periodo.NOMBRE}  |  Gestión: ${colegio.GESTION}  |  Exportado: ${fechaHoraExport}`
   ]);
   wsData.push([]);
 
@@ -643,10 +646,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
 
   const totalColumnas = colCursor + 2;
   merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: totalColumnas - 1 } });
-  merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 1 } });
-  if (totalColumnas > 6) {
-    merges.push({ s: { r: 1, c: 5 }, e: { r: 1, c: totalColumnas - 1 } });
-  }
+  merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: totalColumnas - 1 } });
 
   while (wsData[0].length < totalColumnas) wsData[0].push('');
   while (wsData[1].length < totalColumnas) wsData[1].push('');
@@ -783,8 +783,8 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   ws['!cols'] = colsWidth;
 
   const rowsHeight = [
-    { hpt: 24 },
-    { hpt: 18 },
+    { hpt: 22 },
+    { hpt: 20 },
     { hpt: 6 },
     { hpt: 15 },
     { hpt: 105 },
