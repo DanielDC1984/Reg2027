@@ -314,7 +314,7 @@
                 </div>
                 <div>
                   <label class="block text-[11px] font-bold text-slate-600 mb-1">Tipo:</label>
-                  <select id="compTipo" class="w-full border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold">
+                  <select id="compTipo" class="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold">
                     <option value="Llamada de atención">Llamada de atención</option>
                     <option value="Incumplimiento">Incumplimiento</option>
                     <option value="Citación a padres">Citación a padres</option>
@@ -356,6 +356,21 @@
 
       <!-- MÓDULO 5: ADMINISTRACIÓN -->
       <section id="vistaAdmin" class="vista-modulo hidden space-y-4">
+        <!-- 5.0 Datos del Docente (Para encabezados de reportes) -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.0 Datos del Docente (Encabezados de Reporte)</h2>
+            <span id="lblDocenteGuardado" class="hidden text-[11px] font-bold text-emerald-700">✅ Guardado</span>
+          </div>
+          <form id="formNombreDocente" class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="txtNombreDocenteAdmin" required placeholder="Apellidos y Nombres del Docente"
+              class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase">
+            <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl">
+              Guardar Nombre
+            </button>
+          </form>
+        </div>
+
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.1 Unidades Educativas y Régimen</h2>
           <form id="formColegio" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
