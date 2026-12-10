@@ -26,7 +26,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
     });
   });
 
-  // Cada actividad extracurricular se agrega como columna individual directa (sin título "EXTRACURRICULAR" ni "TOT EXTRA")
+  // Cada actividad extracurricular se agrega como columna individual directa
   const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
   actsExtraCurso.forEach(act => {
     grupos.push({
@@ -44,7 +44,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
-// 1. EXPORTAR PDF — REGISTRO CENTRAL DE CALIFICACIONES (BICROMÁTICO Y COMPACTO)
+// 1. EXPORTAR PDF — REGISTRO CENTRAL VERTICAL, COMPACTO Y ANCHO COMPLETO
 // ============================================================================
 export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
@@ -53,19 +53,21 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
   const docente = obtenerNombreDocente();
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const marginX = 8;
+  // Orientación VERTICAL (portrait) tamaño Carta
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const pageWidth = doc.internal.pageSize.getWidth(); // ~215.9 mm
+  const marginX = 7;
+  const anchoUtilTabla = pageWidth - marginX * 2; // ~201.9 mm
 
-  // --- ENCABEZADO COMPACTO BICROMÁTICO ---
+  // --- ENCABEZADO SUPERIOR COMPACTO BICROMÁTICO ---
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(100, 116, 139);
-  doc.roundedRect(marginX, 6, pageWidth - marginX * 2, 16.5, 2, 2, 'FD');
+  doc.roundedRect(marginX, 6, anchoUtilTabla, 15.5, 1.8, 1.8, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
+  doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text('REGISTRO CENTRAL DE CALIFICACIONES', pageWidth / 2, 11.5, { align: 'center' });
+  doc.text('REGISTRO CENTRAL DE CALIFICACIONES', pageWidth / 2, 11, { align: 'center' });
 
   const capsulas = [
     { k: 'Docente:', v: docente },
@@ -75,35 +77,35 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     { k: 'Gestión:', v: String(colegio.GESTION) }
   ];
 
-  doc.setFontSize(7);
-  const anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 5);
-  const gapCaps = 2;
+  doc.setFontSize(6.4);
+  const anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 3.6);
+  const gapCaps = 1.5;
   const totalAnchoCaps = anchosCaps.reduce((a, b) => a + b, 0) + gapCaps * (capsulas.length - 1);
   let cursorX = (pageWidth - totalAnchoCaps) / 2;
-  const capY = 14.5;
+  const capY = 14;
 
   capsulas.forEach((cap, idx) => {
     const w = anchosCaps[idx];
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(148, 163, 184);
-    doc.roundedRect(cursorX, capY, w, 5.2, 1.5, 1.5, 'FD');
+    doc.roundedRect(cursorX, capY, w, 4.8, 1.2, 1.2, 'FD');
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
     const wKey = doc.getTextWidth(cap.k + ' ');
-    doc.text(cap.k, cursorX + 2.5, capY + 3.6);
+    doc.text(cap.k, cursorX + 1.8, capY + 3.3);
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(30, 41, 59);
-    doc.text(cap.v, cursorX + 2.5 + wKey, capY + 3.6);
+    doc.text(cap.v, cursorX + 1.8 + wKey, capY + 3.3);
 
     cursorX += w + gapCaps;
   });
 
-  // --- CALCULAR ALTURA ÓPTIMA DE CABECERA SEGÚN EL CRITERIO MÁS EXTENSO ---
+  // --- CALCULAR ALTURA ÓPTIMA DE CABECERA SIN RECORTAR CRITERIOS LARGOS ---
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6);
-  let maxLenTexto = 20;
+  doc.setFontSize(5.5);
+  let maxLenTexto = 18;
   grupos.forEach(g => {
     g.acts.forEach(a => {
       if (a.TITULO.length > maxLenTexto) maxLenTexto = a.TITULO.length;
@@ -112,42 +114,39 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     if (etqTot.length > maxLenTexto) maxLenTexto = etqTot.length;
   });
 
-  // Altura dinámica entre 24mm y 36mm para que los criterios largos entren completos
-  const altoFilaActividad = Math.min(34, Math.max(23, Math.ceil(maxLenTexto * 0.42)));
-  const altoColumnaCompleta = altoFilaActividad + 7.5;
+  // Filas 1 (Dimensión) y 3 (/100) ultra-compactas; fila 2 suficiente para criterios largos
+  const altoFilaDim = 5.2;
+  const altoFilaEscala = 4.4;
+  const altoFilaActividad = Math.min(36, Math.max(25, Math.ceil(maxLenTexto * 0.45)));
+  const altoColumnaCompleta = altoFilaDim + altoFilaActividad + altoFilaEscala;
 
-  // --- CABECERA DE 3 NIVELES (BICROMÁTICA) ---
+  // --- CABECERA DE 3 NIVELES (BICROMÁTICA Y COMPACTA) ---
   const filaHead1 = [
-    { content: 'N°', rowSpan: 3, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
-    { content: 'NOMBRE COMPLETO', rowSpan: 3, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42] } }
+    { content: 'N°', rowSpan: 3, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42], cellPadding: 0.5 } },
+    { content: 'NOMBRE COMPLETO', rowSpan: 3, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42], cellPadding: 0.8 } }
   ];
   const filaHead2 = [];
   const filaHead3 = [];
   const metaCols = [];
-  const columnStyles = {
-    0: { cellWidth: 6.5 },
-    1: { cellWidth: 52 }
-  };
-
-  let colTableIdx = 2;
+  const anchosMinimosCols = []; // Anchos mínimos de las columnas de notas/totales
 
   grupos.forEach(g => {
     if (g.acts.length === 0) {
       const textoCol = `${g.nombre} (${g.puntajeMax})`;
       const lineas = doc.splitTextToSize(textoCol, altoColumnaCompleta - 2);
-      const anchoNecesario = Math.max(8, lineas.length * 2.7 + 2);
+      const anchoNecesario = Math.max(6.2, lineas.length * 2.3 + 1.4);
 
       filaHead1.push({
         content: '',
         rowSpan: 3,
-        styles: { fillColor: [241, 245, 249], minCellHeight: altoColumnaCompleta }
+        styles: { fillColor: [241, 245, 249], minCellHeight: altoColumnaCompleta, cellPadding: 0 }
       });
       metaCols.push({
         tipo: 'UNICA',
         verticalText: textoCol,
         textColor: [15, 23, 42]
       });
-      columnStyles[colTableIdx++] = { cellWidth: anchoNecesario };
+      anchosMinimosCols.push(anchoNecesario);
       return;
     }
 
@@ -161,28 +160,30 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
           fillColor: [226, 232, 240],
           textColor: [15, 23, 42],
           fontStyle: 'bold',
-          fontSize: 6.8
+          fontSize: 6.2,
+          minCellHeight: altoFilaDim,
+          cellPadding: { top: 0.4, bottom: 0.4, left: 0.5, right: 0.5 }
         }
       });
 
       const textoTotalDim = `TOTAL ${g.nombre} (${g.puntajeMax})`;
       const lineasTot = doc.splitTextToSize(textoTotalDim, altoColumnaCompleta - 2);
-      const anchoTot = Math.max(8.5, lineasTot.length * 2.7 + 2);
+      const anchoTot = Math.max(6.8, lineasTot.length * 2.3 + 1.4);
 
       filaHead1.push({
         content: '',
         rowSpan: 3,
-        styles: { fillColor: [241, 245, 249], minCellHeight: altoColumnaCompleta }
+        styles: { fillColor: [241, 245, 249], minCellHeight: altoColumnaCompleta, cellPadding: 0 }
       });
 
       g.acts.forEach(act => {
         const tituloAct = act.TITULO.toUpperCase();
         const lineasAct = doc.splitTextToSize(tituloAct, altoFilaActividad - 2);
-        const anchoAct = Math.max(8, lineasAct.length * 2.6 + 2);
+        const anchoAct = Math.max(6, lineasAct.length * 2.25 + 1.4);
 
         filaHead2.push({
           content: '',
-          styles: { fillColor: [255, 255, 255], minCellHeight: altoFilaActividad }
+          styles: { fillColor: [255, 255, 255], minCellHeight: altoFilaActividad, cellPadding: 0 }
         });
         filaHead3.push({
           content: `/${g.escala}`,
@@ -192,7 +193,9 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
             fillColor: [248, 250, 252],
             textColor: [30, 41, 59],
             fontStyle: 'bold',
-            fontSize: 6
+            fontSize: 5.5,
+            minCellHeight: altoFilaEscala,
+            cellPadding: { top: 0.3, bottom: 0.3, left: 0.2, right: 0.2 }
           }
         });
         metaCols.push({
@@ -200,7 +203,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
           verticalText: tituloAct,
           textColor: [15, 23, 42]
         });
-        columnStyles[colTableIdx++] = { cellWidth: anchoAct };
+        anchosMinimosCols.push(anchoAct);
       });
 
       metaCols.push({
@@ -208,32 +211,31 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
         verticalText: textoTotalDim,
         textColor: [15, 23, 42]
       });
-      columnStyles[colTableIdx++] = { cellWidth: anchoTot };
+      anchosMinimosCols.push(anchoTot);
     } else {
-      // Dimensión de 1 actividad (ej. AUTO) o actividad extracurricular individual
       const actUnica = g.acts[0];
       const tituloCol = g.tipo === 'EXTRA_INDIVIDUAL'
         ? actUnica.TITULO.toUpperCase()
         : `${g.nombre} (${g.puntajeMax})`;
 
       const lineasUnica = doc.splitTextToSize(tituloCol, altoColumnaCompleta - 2);
-      const anchoUnica = Math.max(8.5, lineasUnica.length * 2.7 + 2);
+      const anchoUnica = Math.max(6.5, lineasUnica.length * 2.3 + 1.4);
 
       filaHead1.push({
         content: '',
         rowSpan: 3,
-        styles: { fillColor: [241, 245, 249], minCellHeight: altoColumnaCompleta }
+        styles: { fillColor: [241, 245, 249], minCellHeight: altoColumnaCompleta, cellPadding: 0 }
       });
       metaCols.push({
         tipo: 'UNICA',
         verticalText: tituloCol,
         textColor: [15, 23, 42]
       });
-      columnStyles[colTableIdx++] = { cellWidth: anchoUnica };
+      anchosMinimosCols.push(anchoUnica);
     }
   });
 
-  // Columna Final TOTAL 100
+  // Penúltima columna: TOTAL 100
   filaHead1.push({
     content: 'TOTAL\n100',
     rowSpan: 3,
@@ -243,13 +245,54 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       fillColor: [226, 232, 240],
       textColor: [15, 23, 42],
       fontStyle: 'bold',
-      fontSize: 6.8
+      fontSize: 6.2,
+      cellPadding: 0.4
     }
   });
   metaCols.push({ tipo: 'TOTAL_FINAL' });
-  columnStyles[colTableIdx] = { cellWidth: 9.5 };
+  anchosMinimosCols.push(8.5);
 
-  // --- FILAS DE ESTUDIANTES (BICROMÁTICO) ---
+  // Última columna: ESTADO (APROBADO / REPROBADO)
+  filaHead1.push({
+    content: 'ESTADO',
+    rowSpan: 3,
+    styles: {
+      halign: 'center',
+      valign: 'middle',
+      fillColor: [226, 232, 240],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      fontSize: 6.2,
+      cellPadding: 0.5
+    }
+  });
+  metaCols.push({ tipo: 'ESTADO' });
+  const anchoColEstado = 17.5;
+
+  // --- DISTRIBUCIÓN AUTOMÁTICA EN TODO EL ANCHO DE LA HOJA VERTICAL ---
+  const anchoColNum = 5.8;
+  const numColsNotas = anchosMinimosCols.length;
+  const anchoColNombre = numColsNotas > 14 ? 43 : (numColsNotas > 10 ? 48 : 54);
+  const anchoFijoBase = anchoColNum + anchoColNombre + anchoColEstado;
+  const espacioDisponibleNotas = Math.max(40, anchoUtilTabla - anchoFijoBase);
+  const sumaMinimosNotas = anchosMinimosCols.reduce((a, b) => a + b, 0);
+
+  const columnStyles = {
+    0: { cellWidth: anchoColNum },
+    1: { cellWidth: anchoColNombre }
+  };
+
+  anchosMinimosCols.forEach((wMin, idx) => {
+    // Escala proporcional para llenar exactamente el 100% del ancho de la página
+    const wFinal = sumaMinimosNotas > 0
+      ? (wMin / sumaMinimosNotas) * espacioDisponibleNotas
+      : espacioDisponibleNotas / numColsNotas;
+    columnStyles[idx + 2] = { cellWidth: wFinal };
+  });
+
+  columnStyles[numColsNotas + 2] = { cellWidth: anchoColEstado };
+
+  // --- FILAS DE ESTUDIANTES ---
   const bodyRows = calculo.resultadosEstudiantes.map((res, idx) => {
     const est = res.estudiante;
     const fila = [
@@ -303,6 +346,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       }
     });
 
+    const esAprobado = Number(res.notaFinalPeriodo) >= 51;
     fila.push({
       content: String(res.notaFinalPeriodo),
       styles: {
@@ -313,19 +357,31 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       }
     });
 
+    fila.push({
+      content: esAprobado ? 'APROBADO' : 'REPROBADO',
+      styles: {
+        halign: 'center',
+        fontStyle: 'bold',
+        fontSize: 5.5,
+        fillColor: esAprobado ? [255, 255, 255] : [241, 245, 249],
+        textColor: [15, 23, 42]
+      }
+    });
+
     return fila;
   });
 
-  // --- RENDERIZAR TABLA CON TEXTO VERTICAL COMPLETO (SIN RECORTES) ---
+  // --- RENDERIZAR TABLA CON TEXTO VERTICAL LEGIBLE DE IZQUIERDA A DERECHA ---
   doc.autoTable({
-    startY: 25,
+    startY: 23.5,
     margin: { left: marginX, right: marginX, bottom: 8 },
+    tableWidth: anchoUtilTabla,
     head: [filaHead1, filaHead2, filaHead3],
     body: bodyRows,
     theme: 'grid',
     styles: {
-      fontSize: 6.8,
-      cellPadding: 1,
+      fontSize: 6.3,
+      cellPadding: { top: 0.75, bottom: 0.75, left: 0.4, right: 0.4 },
       lineColor: [71, 85, 105],
       lineWidth: 0.2,
       valign: 'middle'
@@ -346,18 +402,19 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       const cell = data.cell;
       doc.saveGraphicsState();
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6);
+      doc.setFontSize(5.5);
       doc.setTextColor(...meta.textColor);
 
-      const maxAltoTexto = cell.height - 2;
-      // Sin recorte: dibuja todas las líneas necesarias centradas en la celda
+      const maxAltoTexto = cell.height - 2.2;
       const lineas = doc.splitTextToSize(meta.verticalText, maxAltoTexto);
-      const lineSpacing = 2.5;
-      const startX = cell.x + (cell.width / 2) + ((lineas.length - 1) * lineSpacing) / 2 + 0.7;
-      const startY = cell.y + cell.height - 1.2;
+      const lineSpacing = 2.3;
+      const anchoBloque = (lineas.length - 1) * lineSpacing;
+      // Orden natural: línea 0 a la izquierda, siguientes avanzan hacia la derecha
+      const firstLineX = cell.x + (cell.width / 2) - (anchoBloque / 2) + 0.75;
+      const startY = cell.y + cell.height - 1.3;
 
       lineas.forEach((linea, idxLinea) => {
-        doc.text(linea, startX - idxLinea * lineSpacing, startY, { angle: 90 });
+        doc.text(linea, firstLineX + idxLinea * lineSpacing, startY, { angle: 90 });
       });
 
       doc.restoreGraphicsState();
@@ -438,12 +495,13 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
     }
   });
 
-  rowDim.push('TOTAL 100');
-  rowAct.push('');
-  rowEsc.push('/100');
+  rowDim.push('TOTAL 100', 'ESTADO');
+  rowAct.push('', '');
+  rowEsc.push('/100', '');
   merges.push({ s: { r: 3, c: colCursor }, e: { r: 5, c: colCursor } });
+  merges.push({ s: { r: 3, c: colCursor + 1 }, e: { r: 5, c: colCursor + 1 } });
 
-  const totalColumnas = colCursor + 1;
+  const totalColumnas = colCursor + 2;
   merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: totalColumnas - 1 } });
 
   wsData.push(rowDim, rowAct, rowEsc);
@@ -470,7 +528,8 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
       }
     });
 
-    fila.push(res.notaFinalPeriodo);
+    const esAprobado = Number(res.notaFinalPeriodo) >= 51;
+    fila.push(res.notaFinalPeriodo, esAprobado ? 'APROBADO' : 'REPROBADO');
     wsData.push(fila);
   });
 
@@ -478,9 +537,10 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   ws['!merges'] = merges;
 
   const colsWidth = [{ wch: 5 }, { wch: 38 }];
-  for (let c = 2; c < totalColumnas; c++) {
+  for (let c = 2; c < totalColumnas - 1; c++) {
     colsWidth.push({ wch: 15 });
   }
+  colsWidth.push({ wch: 14 });
   ws['!cols'] = colsWidth;
   ws['!rows'] = [{ hpt: 22 }, { hpt: 18 }, { hpt: 8 }, { hpt: 22 }, { hpt: 48 }, { hpt: 16 }];
 
