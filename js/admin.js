@@ -3,6 +3,8 @@ import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 
 let onCambioGlobal = null;
+const KEY_DOCENTE = 'reg_pedagogico_nombre_docente';
+const DOCENTE_DEFECTO = 'DANIEL MAURICIO DELGADO CAMARGO';
 
 const MAPA_GRADOS_SIE = {
   PRIMERO: '1RO',
@@ -15,9 +17,16 @@ const MAPA_GRADOS_SIE = {
 
 export function inicializarModuloAdmin(callbackActualizar) {
   onCambioGlobal = callbackActualizar;
+  cargarNombreDocenteAdmin();
   renderizarChecksDias();
   asignarEventosAdmin();
   renderizarTodoAdmin();
+}
+
+function cargarNombreDocenteAdmin() {
+  const input = document.getElementById('txtNombreDocenteAdmin');
+  if (!input) return;
+  input.value = localStorage.getItem(KEY_DOCENTE) || DOCENTE_DEFECTO;
 }
 
 function renderizarChecksDias() {
@@ -31,6 +40,7 @@ function renderizarChecksDias() {
 }
 
 export function renderizarTodoAdmin() {
+  cargarNombreDocenteAdmin();
   const db = obtenerDBLocal();
   const selCol = document.getElementById('adminSelectColegio');
   const colActual = selCol.value;
@@ -191,6 +201,23 @@ function renderizarTablaEstudiantes(db, idCurso) {
 }
 
 function asignarEventosAdmin() {
+  // Guardar Nombre del Docente
+  const formDoc = document.getElementById('formNombreDocente');
+  if (formDoc) {
+    formDoc.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = document.getElementById('txtNombreDocenteAdmin').value.trim().toUpperCase();
+      if (!val) return;
+      localStorage.setItem(KEY_DOCENTE, val);
+      document.getElementById('txtNombreDocenteAdmin').value = val;
+      const lbl = document.getElementById('lblDocenteGuardado');
+      if (lbl) {
+        lbl.classList.remove('hidden');
+        setTimeout(() => lbl.classList.add('hidden'), 2500);
+      }
+    });
+  }
+
   document.getElementById('adminSelectColegio').addEventListener('change', renderizarTodoAdmin);
   document.getElementById('selectCursoEstudiantes').addEventListener('change', () => {
     renderizarTablaEstudiantes(obtenerDBLocal(), document.getElementById('selectCursoEstudiantes').value);
@@ -356,7 +383,7 @@ function asignarEventosAdmin() {
     await enviarConRespaldoOffline('guardarEstudiante', { payload: registro });
   });
 
-  // Importar Estudiantes desde PDF SIE (AUTO-CREA O SELECCIONA EL CURSO SEGÚN EL PDF)
+  // Importar Estudiantes desde PDF SIE
   document.getElementById('filePdfSie').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     const idCol = document.getElementById('adminSelectColegio').value;
@@ -391,7 +418,6 @@ function asignarEventosAdmin() {
         });
       }
 
-      // 1. Detectar Grado y Paralelo del encabezado del PDF SIE
       const textoEncabezado = itemsTodos.filter(it => it.pagina === 1).map(it => it.str).join(' ');
       const matchGrado = textoEncabezado.match(/Grado:\s*([A-Za-zÁÉÍÓÚÑ]+)/i);
       const matchParalelo = textoEncabezado.match(/Paralelo:\s*([A-Z0-9]+)/i);
@@ -408,7 +434,6 @@ function asignarEventosAdmin() {
 
       const db = obtenerDBLocal();
 
-      // Buscar si ya existe ese curso (ej. "1RO A") en el colegio activo
       let cursoDestino = db.cursos.find(
         c => c.ID_COLEGIO === idCol && c.CURSO.toUpperCase() === nombreCursoAuto
       );
@@ -428,7 +453,6 @@ function asignarEventosAdmin() {
 
       const idCursoDestino = cursoDestino.ID_CURSO;
 
-      // 2. Localizar cada fila usando su Código RUDE (11 a 20 dígitos + letra opcional)
       const anclasRude = itemsTodos
         .filter(it => /^\d{11,20}[A-Z]?$/i.test(it.str))
         .sort((a, b) => (a.pagina - b.pagina) || (b.y - a.y));
@@ -456,7 +480,6 @@ function asignarEventosAdmin() {
 
         const textoFila = celdasFila.map(it => it.str).join(' ');
 
-        // FILTRO ESTRICTO: Solo cargar si el estado de matrícula es "EFECTIVO"
         const esEfectivo = /\bEFECTIVO\b/i.test(textoFila) && !/\b(RETIRADO|ABANDONO|TRASLADO|NO INCORPORADO)\b/i.test(textoFila);
         if (!esEfectivo) {
           omitidosNoEfectivos++;
@@ -469,17 +492,14 @@ function asignarEventosAdmin() {
           return;
         }
 
-        // Carnet
         const itemCi = celdasFila.find(
           it => it.x > ancla.x + 20 && it.x < ancla.x + 135 && /^\d{5,10}(-[A-Z0-9]{1,2})?$/i.test(it.str)
         );
         const ci = itemCi ? itemCi.str : '';
 
-        // Género (M / F)
         const itemGen = celdasFila.find(it => it.x > ancla.x + 120 && (it.str === 'M' || it.str === 'F'));
         const genero = itemGen ? itemGen.str : '';
 
-        // Nombre Completo
         const xInicioNombre = itemCi ? itemCi.x + 15 : ancla.x + 70;
         const xFinNombre = itemGen ? itemGen.x - 5 : xInicioNombre + 155;
 
@@ -490,7 +510,6 @@ function asignarEventosAdmin() {
 
         const nombreCompleto = partesNombre.join(' ').replace(/\s+/g, ' ').trim();
 
-        // Fecha de nacimiento
         let fechaNac = '';
         const matchFecha = textoFila.match(/(\d{1,2})\s+de\s+([a-z]{3})\.?\s+de\s+(\d{4})/i);
         if (matchFecha) {
