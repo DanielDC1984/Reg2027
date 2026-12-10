@@ -1,11 +1,20 @@
 import { calcularRendimientoPeriodo } from './calculos.js';
 
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
 function obtenerNombreDocente() {
   return localStorage.getItem('reg_pedagogico_nombre_docente') || 'DANIEL MAURICIO DELGADO CAMARGO';
 }
 
 function textoMayus(val) {
   return String(val ?? '').trim().toUpperCase();
+}
+
+function formatearFechaCortaAsis(iso) {
+  if (!iso || iso.length < 10) return String(iso ?? '');
+  const dia = Number(iso.slice(8, 10));
+  const mesIdx = Number(iso.slice(5, 7)) - 1;
+  return `${dia}-${MESES_CORTOS[mesIdx] || iso.slice(5, 7)}`;
 }
 
 function obtenerFechaHoraExportacion() {
@@ -18,65 +27,10 @@ function obtenerFechaHoraExportacion() {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
-function construirEstructuraCentral(db, idCol, idCur, idPer) {
-  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
-  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
-  const periodo = db.periodos.find(p => p.ID_PERIODO === idPer);
-  const calculo = calcularRendimientoPeriodo(db, idCol, idCur, idPer);
-
-  const grupos = [];
-  calculo.dimensiones.forEach(dim => {
-    const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
-    const escala = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dim.PUNTAJE_MAX);
-
-    grupos.push({
-      tipo: 'DIMENSION',
-      dim,
-      nombre: textoMayus(dim.NOMBRE),
-      puntajeMax: Number(dim.PUNTAJE_MAX),
-      escala,
-      acts,
-      tieneSubtotal: acts.length > 1 || dim.MODO_EVALUACION === 'PONDERADO_100'
-    });
-  });
-
-  // Cada actividad extracurricular se agrega como columna individual directa
-  const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
-  actsExtraCurso.forEach(act => {
-    grupos.push({
-      tipo: 'EXTRA_INDIVIDUAL',
-      dim: { ID_DIM: 'EXTRA_CURSO', NOMBRE: String(act.TITULO ?? ''), PUNTAJE_MAX: 10 },
-      nombre: textoMayus(act.TITULO),
-      puntajeMax: 10,
-      escala: 100,
-      acts: [act],
-      tieneSubtotal: false
-    });
-  });
-
-  return { colegio, curso, periodo, calculo, grupos };
-}
-
-// ============================================================================
-// 1. EXPORTAR PDF — REGISTRO CENTRAL CON U.E. EN CÁPSULA INICIAL, PAGINACIÓN Y FIRMAS
-// ============================================================================
-export function exportarSabanaPDF(db, idCol, idCur, idPer) {
-  if (!window.jspdf) return alert('Librería jsPDF no disponible.');
-  const { colegio, curso, periodo, calculo, grupos } = construirEstructuraCentral(db, idCol, idCur, idPer);
-  if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
-
-  const docente = obtenerNombreDocente();
-  const nombreColegio = textoMayus(colegio.NOMBRE);
-  const fechaHoraExport = obtenerFechaHoraExportacion();
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+function dibujarBannerInstitucionalPDF(doc, tituloReporte, colegio, curso, periodo, docente, marginX, anchoUtilTabla) {
   const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 7;
-  const marginBottom = 13;
-  const anchoUtilTabla = pageWidth - marginX * 2;
+  const nombreColegio = textoMayus(colegio.NOMBRE);
 
-  // --- ENCABEZADO SUPERIOR COMPACTO BICROMÁTICO ---
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(100, 116, 139);
   doc.roundedRect(marginX, 6, anchoUtilTabla, 15, 1.8, 1.8, 'FD');
@@ -84,7 +38,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text('REGISTRO CENTRAL DE CALIFICACIONES', pageWidth / 2, 10.8, { align: 'center' });
+  doc.text(tituloReporte, pageWidth / 2, 10.8, { align: 'center' });
 
   const capsulas = [
     { k: 'U.E.:', v: nombreColegio },
@@ -95,7 +49,6 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     { k: 'Gestión:', v: String(colegio.GESTION ?? '') }
   ];
 
-  // Auto-ajustar fuente si la fila de 6 cápsulas excede el ancho disponible
   let fontCaps = 6.2;
   doc.setFontSize(fontCaps);
   let gapCaps = 1.6;
@@ -131,8 +84,134 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
     cursorX += w + gapCaps;
   });
+}
 
-  // --- CALCULAR ALTURA DE CABECERA Y LETRA VERTICAL REDUCIDA ---
+function dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+
+  let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 40;
+  const alturaBloqueFirmas = 22;
+
+  if (finalY + alturaBloqueFirmas > pageHeight - marginBottom) {
+    doc.addPage();
+    finalY = 18;
+  }
+
+  const firmaY = finalY + 14;
+  const anchoLineaFirma = 68;
+  const centroIzq = marginX + anchoUtilTabla * 0.28;
+  const centroDer = marginX + anchoUtilTabla * 0.72;
+
+  doc.setDrawColor(51, 65, 85);
+  doc.setLineWidth(0.3);
+
+  doc.line(centroIzq - anchoLineaFirma / 2, firmaY, centroIzq + anchoLineaFirma / 2, firmaY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text(docente, centroIzq, firmaY + 3.6, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('FIRMA DEL DOCENTE', centroIzq, firmaY + 6.8, { align: 'center' });
+
+  doc.line(centroDer - anchoLineaFirma / 2, firmaY, centroDer + anchoLineaFirma / 2, firmaY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('V° B° DIRECCIÓN', centroDer, firmaY + 3.6, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('SELLO Y FIRMA', centroDer, firmaY + 6.8, { align: 'center' });
+
+  const totalPaginas = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPaginas; i++) {
+    doc.setPage(i);
+    const pieY = pageHeight - 5.5;
+
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pieY - 3, pageWidth - marginX, pieY - 3);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Exportado: ${fechaHoraExport}`, marginX, pieY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${i}/${totalPaginas}`, pageWidth - marginX, pieY, { align: 'right' });
+  }
+}
+
+function construirEstructuraCentral(db, idCol, idCur, idPer) {
+  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
+  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
+  const periodo = db.periodos.find(p => p.ID_PERIODO === idPer);
+  const calculo = calcularRendimientoPeriodo(db, idCol, idCur, idPer);
+
+  const grupos = [];
+  calculo.dimensiones.forEach(dim => {
+    const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
+    const escala = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dim.PUNTAJE_MAX);
+
+    grupos.push({
+      tipo: 'DIMENSION',
+      dim,
+      nombre: textoMayus(dim.NOMBRE),
+      puntajeMax: Number(dim.PUNTAJE_MAX),
+      escala,
+      acts,
+      tieneSubtotal: acts.length > 1 || dim.MODO_EVALUACION === 'PONDERADO_100'
+    });
+  });
+
+  const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
+  actsExtraCurso.forEach(act => {
+    grupos.push({
+      tipo: 'EXTRA_INDIVIDUAL',
+      dim: { ID_DIM: 'EXTRA_CURSO', NOMBRE: String(act.TITULO ?? ''), PUNTAJE_MAX: 10 },
+      nombre: textoMayus(act.TITULO),
+      puntajeMax: 10,
+      escala: 100,
+      acts: [act],
+      tieneSubtotal: false
+    });
+  });
+
+  return { colegio, curso, periodo, calculo, grupos };
+}
+
+// ============================================================================
+// 1. EXPORTAR PDF — REGISTRO CENTRAL DE CALIFICACIONES
+// ============================================================================
+export function exportarSabanaPDF(db, idCol, idCur, idPer) {
+  if (!window.jspdf) return alert('Librería jsPDF no disponible.');
+  const { colegio, curso, periodo, calculo, grupos } = construirEstructuraCentral(db, idCol, idCur, idPer);
+  if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
+
+  const docente = obtenerNombreDocente();
+  const fechaHoraExport = obtenerFechaHoraExportacion();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 7;
+  const marginBottom = 13;
+  const anchoUtilTabla = pageWidth - marginX * 2;
+
+  dibujarBannerInstitucionalPDF(
+    doc,
+    'REGISTRO CENTRAL DE CALIFICACIONES',
+    colegio,
+    curso,
+    periodo,
+    docente,
+    marginX,
+    anchoUtilTabla
+  );
+
   const fontSizeVertical = 4.6;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(fontSizeVertical);
@@ -152,7 +231,6 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   const altoFilaActividad = Math.min(34, Math.max(22, Math.ceil(maxLenTexto * 0.38)));
   const altoColumnaCompleta = altoFilaDim + altoFilaActividad + altoFilaEscala;
 
-  // --- CABECERA DE 3 NIVELES ---
   const filaHead1 = [
     { content: 'N°', rowSpan: 3, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42], cellPadding: 0.4 } },
     { content: 'NOMBRE COMPLETO', rowSpan: 3, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42], cellPadding: 0.6 } }
@@ -168,16 +246,8 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       const lineas = doc.splitTextToSize(textoCol, altoColumnaCompleta - 2);
       const anchoNecesario = Math.max(6.2, lineas.length * 1.9 + 1.2);
 
-      filaHead1.push({
-        content: '',
-        rowSpan: 3,
-        styles: { fillColor: [241, 245, 249], cellPadding: 0 }
-      });
-      metaCols.push({
-        tipo: 'UNICA',
-        verticalText: textoCol,
-        textColor: [15, 23, 42]
-      });
+      filaHead1.push({ content: '', rowSpan: 3, styles: { fillColor: [241, 245, 249], cellPadding: 0 } });
+      metaCols.push({ tipo: 'UNICA', verticalText: textoCol, textColor: [15, 23, 42] });
       anchosMinimosCols.push(anchoNecesario);
       return;
     }
@@ -201,21 +271,14 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       const lineasTot = doc.splitTextToSize(textoTotalDim, altoColumnaCompleta - 2);
       const anchoTot = Math.max(6.8, lineasTot.length * 1.9 + 1.2);
 
-      filaHead1.push({
-        content: '',
-        rowSpan: 3,
-        styles: { fillColor: [241, 245, 249], cellPadding: 0 }
-      });
+      filaHead1.push({ content: '', rowSpan: 3, styles: { fillColor: [241, 245, 249], cellPadding: 0 } });
 
       g.acts.forEach(act => {
         const tituloAct = textoMayus(act.TITULO);
         const lineasAct = doc.splitTextToSize(tituloAct, altoFilaActividad - 2);
         const anchoAct = Math.max(6, lineasAct.length * 1.85 + 1.2);
 
-        filaHead2.push({
-          content: '',
-          styles: { fillColor: [255, 255, 255], cellPadding: 0 }
-        });
+        filaHead2.push({ content: '', styles: { fillColor: [255, 255, 255], cellPadding: 0 } });
         filaHead3.push({
           content: `/${g.escala}`,
           styles: {
@@ -228,19 +291,11 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
             cellPadding: { top: 0.15, bottom: 0.15, left: 0.2, right: 0.2 }
           }
         });
-        metaCols.push({
-          tipo: 'ACTIVIDAD',
-          verticalText: tituloAct,
-          textColor: [15, 23, 42]
-        });
+        metaCols.push({ tipo: 'ACTIVIDAD', verticalText: tituloAct, textColor: [15, 23, 42] });
         anchosMinimosCols.push(anchoAct);
       });
 
-      metaCols.push({
-        tipo: 'SUBTOTAL',
-        verticalText: textoTotalDim,
-        textColor: [15, 23, 42]
-      });
+      metaCols.push({ tipo: 'SUBTOTAL', verticalText: textoTotalDim, textColor: [15, 23, 42] });
       anchosMinimosCols.push(anchoTot);
     } else {
       const actUnica = g.acts[0];
@@ -251,16 +306,8 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       const lineasUnica = doc.splitTextToSize(tituloCol, altoColumnaCompleta - 2);
       const anchoUnica = Math.max(6.5, lineasUnica.length * 1.9 + 1.2);
 
-      filaHead1.push({
-        content: '',
-        rowSpan: 3,
-        styles: { fillColor: [241, 245, 249], cellPadding: 0 }
-      });
-      metaCols.push({
-        tipo: 'UNICA',
-        verticalText: tituloCol,
-        textColor: [15, 23, 42]
-      });
+      filaHead1.push({ content: '', rowSpan: 3, styles: { fillColor: [241, 245, 249], cellPadding: 0 } });
+      metaCols.push({ tipo: 'UNICA', verticalText: tituloCol, textColor: [15, 23, 42] });
       anchosMinimosCols.push(anchoUnica);
     }
   });
@@ -297,7 +344,6 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   metaCols.push({ tipo: 'ESTADO' });
   const anchoColEstado = 19;
 
-  // --- DISTRIBUCIÓN AUTOMÁTICA EN TODO EL ANCHO DE LA HOJA HORIZONTAL ---
   const anchoColNum = 6.5;
   const numColsNotas = anchosMinimosCols.length;
   const anchoColNombre = numColsNotas > 18 ? 52 : (numColsNotas > 12 ? 58 : 64);
@@ -319,7 +365,6 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
   columnStyles[numColsNotas + 2] = { cellWidth: anchoColEstado };
 
-  // --- FILAS DE ESTUDIANTES ---
   const bodyRows = calculo.resultadosEstudiantes.map((res, idx) => {
     const est = res.estudiante;
     const fila = [
@@ -330,10 +375,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     grupos.forEach(g => {
       if (g.acts.length === 0) {
         const subVal = res.detalleDimensiones[g.dim.ID_DIM] ?? 0;
-        fila.push({
-          content: String(subVal),
-          styles: { halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42] }
-        });
+        fila.push({ content: String(subVal), styles: { halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42] } });
         return;
       }
 
@@ -342,33 +384,21 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
           const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
           fila.push({
             content: val !== undefined ? String(val) : '—',
-            styles: {
-              halign: 'center',
-              textColor: val !== undefined ? [15, 23, 42] : [148, 163, 184]
-            }
+            styles: { halign: 'center', textColor: val !== undefined ? [15, 23, 42] : [148, 163, 184] }
           });
         });
 
         const subVal = res.detalleDimensiones[g.dim.ID_DIM] ?? 0;
         fila.push({
           content: String(subVal),
-          styles: {
-            halign: 'center',
-            fontStyle: 'bold',
-            textColor: [15, 23, 42],
-            fillColor: [248, 250, 252]
-          }
+          styles: { halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42], fillColor: [248, 250, 252] }
         });
       } else {
         const actUnica = g.acts[0];
         const val = calculo.mapaNotas.get(`${est.ID_EST}__${actUnica.ID_ACT}`);
         fila.push({
           content: val !== undefined ? String(val) : '—',
-          styles: {
-            halign: 'center',
-            fontStyle: 'bold',
-            textColor: val !== undefined ? [15, 23, 42] : [148, 163, 184]
-          }
+          styles: { halign: 'center', fontStyle: 'bold', textColor: val !== undefined ? [15, 23, 42] : [148, 163, 184] }
         });
       }
     });
@@ -376,12 +406,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     const esAprobado = Number(res.notaFinalPeriodo) >= 51;
     fila.push({
       content: String(res.notaFinalPeriodo),
-      styles: {
-        halign: 'center',
-        fontStyle: 'bold',
-        fillColor: [226, 232, 240],
-        textColor: [15, 23, 42]
-      }
+      styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] }
     });
 
     fila.push({
@@ -398,7 +423,6 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     return fila;
   });
 
-  // --- RENDERIZAR TABLA ---
   doc.autoTable({
     startY: 22.8,
     margin: { left: marginX, right: marginX, bottom: marginBottom },
@@ -455,68 +479,12 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     }
   });
 
-  // --- BLOQUE DE FIRMAS (DOCENTE Y DIRECCIÓN) EN LA ÚLTIMA PÁGINA ---
-  let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 40;
-  const alturaBloqueFirmas = 22;
-
-  if (finalY + alturaBloqueFirmas > pageHeight - marginBottom) {
-    doc.addPage();
-    finalY = 18;
-  }
-
-  const firmaY = finalY + 14;
-  const anchoLineaFirma = 68;
-  const centroIzq = marginX + anchoUtilTabla * 0.28;
-  const centroDer = marginX + anchoUtilTabla * 0.72;
-
-  doc.setDrawColor(51, 65, 85);
-  doc.setLineWidth(0.3);
-
-  doc.line(centroIzq - anchoLineaFirma / 2, firmaY, centroIzq + anchoLineaFirma / 2, firmaY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(15, 23, 42);
-  doc.text(docente, centroIzq, firmaY + 3.6, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text('FIRMA DEL DOCENTE', centroIzq, firmaY + 6.8, { align: 'center' });
-
-  doc.line(centroDer - anchoLineaFirma / 2, firmaY, centroDer + anchoLineaFirma / 2, firmaY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(15, 23, 42);
-  doc.text('V° B° DIRECCIÓN', centroDer, firmaY + 3.6, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text('SELLO Y FIRMA', centroDer, firmaY + 6.8, { align: 'center' });
-
-  // --- PIE DE PÁGINA EN TODAS LAS HOJAS (FECHA/HORA + PAGINACIÓN 1/3) ---
-  const totalPaginas = doc.internal.getNumberOfPages();
-  for (let i = 1; i <= totalPaginas; i++) {
-    doc.setPage(i);
-    const pieY = pageHeight - 5.5;
-
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, pieY - 3, pageWidth - marginX, pieY - 3);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Exportado: ${fechaHoraExport}`, marginX, pieY);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text(`${i}/${totalPaginas}`, pageWidth - marginX, pieY, { align: 'right' });
-  }
-
+  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla);
   doc.save(`Registro_Central_${curso.CURSO}_${periodo.NOMBRE}.pdf`);
 }
 
 // ============================================================================
-// 2. EXPORTAR EXCEL (.XLSX) — CON U.E. AL INICIO DE LOS METADATOS, FECHA Y FIRMAS
+// 2. EXPORTAR EXCEL (.XLSX) — REGISTRO CENTRAL DE CALIFICACIONES
 // ============================================================================
 export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   if (!window.XLSX) return alert('Librería SheetJS no disponible.');
@@ -682,7 +650,6 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
 
   const idxFinEstudiantes = wsData.length - 1;
 
-  // Filas de Firmas al pie del Excel
   wsData.push([]);
   wsData.push([]);
   const idxFilaLineaFirma = wsData.length;
@@ -707,10 +674,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
 
   const ws = XLSX.utils.aoa_to_sheet(wsData);
   ws['!merges'] = merges;
-
-  ws['!HeaderFooter'] = {
-    oddFooter: `&L&8Exportado: ${fechaHoraExport}&R&8&P/&N`
-  };
+  ws['!HeaderFooter'] = { oddFooter: `&L&8Exportado: ${fechaHoraExport}&R&8&P/&N` };
 
   const totalFilas = wsData.length;
   for (let r = 0; r < totalFilas; r++) {
@@ -718,19 +682,13 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
       const ref = XLSX.utils.encode_cell({ r, c });
       if (!ws[ref]) ws[ref] = { t: 's', v: '' };
 
-      if (r === 0) {
-        ws[ref].s = estiloTituloBanner;
-      } else if (r === 1) {
-        ws[ref].s = estiloMetaBanner;
-      } else if (r === 2) {
-        // Fila separadora
-      } else if (r >= 3 && r <= 5) {
+      if (r === 0) ws[ref].s = estiloTituloBanner;
+      else if (r === 1) ws[ref].s = estiloMetaBanner;
+      else if (r >= 3 && r <= 5) {
         const tipo = tiposColExcel[c];
-        if (c === 0 || c === 1 || tipo === 'TOTAL_FINAL' || tipo === 'ESTADO') {
-          ws[ref].s = estiloHeadGrisOscuro;
-        } else if (tipo === 'SUBTOTAL' || tipo === 'UNICA') {
-          ws[ref].s = estiloHeadVerticalGris;
-        } else if (tipo === 'ACTIVIDAD') {
+        if (c === 0 || c === 1 || tipo === 'TOTAL_FINAL' || tipo === 'ESTADO') ws[ref].s = estiloHeadGrisOscuro;
+        else if (tipo === 'SUBTOTAL' || tipo === 'UNICA') ws[ref].s = estiloHeadVerticalGris;
+        else if (tipo === 'ACTIVIDAD') {
           if (r === 3) ws[ref].s = estiloHeadGrisOscuro;
           else if (r === 4) ws[ref].s = estiloHeadVertical;
           else if (r === 5) ws[ref].s = estiloEscala;
@@ -749,15 +707,8 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
             bold: c === 0 || esSubtotal || esTotalFinal || esEstado,
             color: { rgb: ws[ref].v === '—' ? '94A3B8' : '0F172A' }
           },
-          fill: {
-            fgColor: {
-              rgb: esTotalFinal ? 'E2E8F0' : (esSubtotal || esReprobado ? 'F1F5F9' : 'FFFFFF')
-            }
-          },
-          alignment: {
-            horizontal: c === 1 ? 'left' : 'center',
-            vertical: 'center'
-          },
+          fill: { fgColor: { rgb: esTotalFinal ? 'E2E8F0' : (esSubtotal || esReprobado ? 'F1F5F9' : 'FFFFFF') } },
+          alignment: { horizontal: c === 1 ? 'left' : 'center', vertical: 'center' },
           border: bordeFino
         };
       } else if (r === idxFilaLineaFirma) {
@@ -782,17 +733,8 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   colsWidth.push({ wch: 13 });
   ws['!cols'] = colsWidth;
 
-  const rowsHeight = [
-    { hpt: 22 },
-    { hpt: 20 },
-    { hpt: 6 },
-    { hpt: 15 },
-    { hpt: 105 },
-    { hpt: 13 }
-  ];
-  for (let r = 6; r <= idxFinEstudiantes; r++) {
-    rowsHeight.push({ hpt: 17 });
-  }
+  const rowsHeight = [{ hpt: 22 }, { hpt: 20 }, { hpt: 6 }, { hpt: 15 }, { hpt: 105 }, { hpt: 13 }];
+  for (let r = 6; r <= idxFinEstudiantes; r++) rowsHeight.push({ hpt: 17 });
   rowsHeight.push({ hpt: 12 }, { hpt: 12 }, { hpt: 28 }, { hpt: 15 });
   ws['!rows'] = rowsHeight;
 
@@ -801,99 +743,423 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
-// 3. EXPORTACIONES DE ASISTENCIA Y FICHA INDIVIDUAL
+// 3. EXPORTAR PDF — REGISTRO DE ASISTENCIA POR TRIMESTRE (COMBINADO)
 // ============================================================================
-export function exportarAsistenciaExcel(db, idCol, idCur, fechaDesde, fechaHasta) {
-  if (!window.XLSX) return alert('Librería SheetJS no disponible.');
+export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
+  if (!window.jspdf) return alert('Librería jsPDF no disponible.');
+  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
-  if (!curso) return;
+  const periodo = db.periodos.find(p => p.ID_PERIODO === idPer);
+  if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
 
   const docente = obtenerNombreDocente();
+  const fechaHoraExport = obtenerFechaHoraExportacion();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 7;
+  const marginBottom = 13;
+  const anchoUtilTabla = pageWidth - marginX * 2;
+
+  dibujarBannerInstitucionalPDF(
+    doc,
+    'REGISTRO CENTRAL DE ASISTENCIA',
+    colegio,
+    curso,
+    periodo,
+    docente,
+    marginX,
+    anchoUtilTabla
+  );
+
   const ests = db.estudiantes
     .filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO')
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
-  const asisCurso = db.asistencia.filter(a =>
-    a.ID_CURSO === idCur && a.FECHA >= fechaDesde && a.FECHA <= fechaHasta && a.ESTADO
+  const asisPeriodo = db.asistencia.filter(a =>
+    a.ID_CURSO === idCur && a.FECHA >= periodo.FECHA_INICIO && a.FECHA <= periodo.FECHA_FIN && a.ESTADO
   );
-  const fechasUnicas = [...new Set(asisCurso.map(a => a.FECHA))].sort();
+  const fechasUnicas = [...new Set(asisPeriodo.map(a => a.FECHA))].sort();
+  const etiquetasFechas = fechasUnicas.map(f => formatearFechaCortaAsis(f));
 
-  const header = ['N°', 'APELLIDOS Y NOMBRES', ...fechasUnicas, 'P', 'F', 'R', 'L', '% ASIST.'];
-  const rows = ests.map((est, idx) => {
+  const altoFilaGrupo = 4.2;
+  const altoFilaFechas = 13.5;
+
+  const filaHead1 = [
+    { content: 'N°', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42], cellPadding: 0.4 } },
+    { content: 'ESTUDIANTE', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [226, 232, 240], textColor: [15, 23, 42], cellPadding: 0.6 } }
+  ];
+  const filaHead2 = [];
+
+  if (fechasUnicas.length > 0) {
+    filaHead1.push({
+      content: 'ASISTENCIA',
+      colSpan: fechasUnicas.length,
+      styles: {
+        halign: 'center',
+        valign: 'middle',
+        fillColor: [226, 232, 240],
+        textColor: [15, 23, 42],
+        fontStyle: 'bold',
+        fontSize: 6.4,
+        cellPadding: { top: 0.25, bottom: 0.25 }
+      }
+    });
+    etiquetasFechas.forEach(() => {
+      filaHead2.push({ content: '', styles: { fillColor: [255, 255, 255], cellPadding: 0 } });
+    });
+  }
+
+  filaHead1.push({
+    content: 'RESUMEN',
+    colSpan: 5,
+    styles: {
+      halign: 'center',
+      valign: 'middle',
+      fillColor: [226, 232, 240],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      fontSize: 6.4,
+      cellPadding: { top: 0.25, bottom: 0.25 }
+    }
+  });
+
+  ['P', 'F', 'R', 'L', '%'].forEach(etq => {
+    filaHead2.push({
+      content: etq,
+      styles: {
+        halign: 'center',
+        valign: 'middle',
+        fillColor: [241, 245, 249],
+        textColor: [15, 23, 42],
+        fontStyle: 'bold',
+        fontSize: 6.5,
+        cellPadding: 0.3
+      }
+    });
+  });
+
+  // Distribución automática al 100% del ancho de la hoja horizontal
+  const numFechas = fechasUnicas.length;
+  const anchoColNum = 6.5;
+  const anchoColNombre = numFechas > 24 ? 50 : (numFechas > 16 ? 56 : 64);
+  const anchoResumenTotal = 36; // P, F, R, L, %
+  const espacioFechas = Math.max(20, anchoUtilTabla - anchoColNum - anchoColNombre - anchoResumenTotal);
+  const anchoCadaFecha = numFechas > 0 ? espacioFechas / numFechas : 0;
+
+  const columnStyles = {
+    0: { cellWidth: anchoColNum },
+    1: { cellWidth: anchoColNombre }
+  };
+  for (let i = 0; i < numFechas; i++) {
+    columnStyles[2 + i] = { cellWidth: anchoCadaFecha };
+  }
+  const inicioResumenIdx = 2 + numFechas;
+  columnStyles[inicioResumenIdx] = { cellWidth: 6.5 };
+  columnStyles[inicioResumenIdx + 1] = { cellWidth: 6.5 };
+  columnStyles[inicioResumenIdx + 2] = { cellWidth: 6.5 };
+  columnStyles[inicioResumenIdx + 3] = { cellWidth: 6.5 };
+  columnStyles[inicioResumenIdx + 4] = { cellWidth: 10 };
+
+  const bodyRows = ests.map((est, idx) => {
     let p = 0, f = 0, r = 0, l = 0;
     const celdasFecha = fechasUnicas.map(fec => {
-      const reg = asisCurso.find(a => a.ID_EST === est.ID_EST && a.FECHA === fec);
-      const st = reg ? reg.ESTADO : '';
+      const reg = asisPeriodo.find(a => a.ID_EST === est.ID_EST && a.FECHA === fec);
+      const st = reg ? reg.ESTADO : '—';
+      if (st === 'P') p++;
+      else if (st === 'F') f++;
+      else if (st === 'R') r++;
+      else if (st === 'L') l++;
+
+      return {
+        content: st,
+        styles: {
+          halign: 'center',
+          fontStyle: st === 'F' ? 'bold' : 'normal',
+          fillColor: st === 'F' ? [241, 245, 249] : [255, 255, 255],
+          textColor: st === '—' ? [148, 163, 184] : [15, 23, 42]
+        }
+      };
+    });
+
+    const tot = fechasUnicas.length;
+    const pct = tot > 0 ? Math.round(((p + r + l) / tot) * 100) : 100;
+
+    return [
+      { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold', textColor: [30, 41, 59] } },
+      { content: String(est.APELLIDOS_NOMBRES ?? ''), styles: { halign: 'left', textColor: [15, 23, 42] } },
+      ...celdasFecha,
+      { content: String(p), styles: { halign: 'center', fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [15, 23, 42] } },
+      { content: String(f), styles: { halign: 'center', fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [15, 23, 42] } },
+      { content: String(r), styles: { halign: 'center', fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [15, 23, 42] } },
+      { content: String(l), styles: { halign: 'center', fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [15, 23, 42] } },
+      { content: `${pct}%`, styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } }
+    ];
+  });
+
+  doc.autoTable({
+    startY: 22.8,
+    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    tableWidth: anchoUtilTabla,
+    head: [filaHead1, filaHead2],
+    body: bodyRows,
+    theme: 'grid',
+    styles: {
+      fontSize: 6.5,
+      cellPadding: { top: 0.75, bottom: 0.75, left: 0.3, right: 0.3 },
+      lineColor: [71, 85, 105],
+      lineWidth: 0.2,
+      valign: 'middle'
+    },
+    columnStyles,
+    didParseCell: (data) => {
+      if (data.section === 'head') {
+        if (data.row.index === 0) data.row.height = altoFilaGrupo;
+        else if (data.row.index === 1) data.row.height = altoFilaFechas;
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'head' || data.row.index !== 1) return;
+      const idxFecha = data.column.index - 2;
+      if (idxFecha < 0 || idxFecha >= etiquetasFechas.length) return;
+
+      const textoFecha = etiquetasFechas[idxFecha];
+      const cell = data.cell;
+
+      doc.saveGraphicsState();
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.4);
+      doc.setTextColor(15, 23, 42);
+
+      const xPos = cell.x + cell.width / 2 + 0.8;
+      const yPos = cell.y + cell.height - 1.3;
+      doc.text(textoFecha, xPos, yPos, { angle: 90 });
+      doc.restoreGraphicsState();
+    }
+  });
+
+  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla);
+  doc.save(`Asistencia_${curso.CURSO}_${periodo.NOMBRE}.pdf`);
+}
+
+// ============================================================================
+// 4. EXPORTAR EXCEL (.XLSX) — REGISTRO DE ASISTENCIA POR TRIMESTRE (COMBINADO)
+// ============================================================================
+export function exportarAsistenciaExcel(db, idCol, idCur, idPer) {
+  if (!window.XLSX) return alert('Librería SheetJS no disponible.');
+  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
+  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
+  const periodo = db.periodos.find(p => p.ID_PERIODO === idPer);
+  if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
+
+  const docente = obtenerNombreDocente();
+  const nombreColegio = textoMayus(colegio.NOMBRE);
+  const fechaHoraExport = obtenerFechaHoraExportacion();
+
+  const ests = db.estudiantes
+    .filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO')
+    .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
+
+  const asisPeriodo = db.asistencia.filter(a =>
+    a.ID_CURSO === idCur && a.FECHA >= periodo.FECHA_INICIO && a.FECHA <= periodo.FECHA_FIN && a.ESTADO
+  );
+  const fechasUnicas = [...new Set(asisPeriodo.map(a => a.FECHA))].sort();
+  const etiquetasFechas = fechasUnicas.map(f => formatearFechaCortaAsis(f));
+
+  const wb = XLSX.utils.book_new();
+  const wsData = [];
+  const merges = [];
+
+  const bordeFino = {
+    top: { style: 'thin', color: { rgb: '475569' } },
+    bottom: { style: 'thin', color: { rgb: '475569' } },
+    left: { style: 'thin', color: { rgb: '475569' } },
+    right: { style: 'thin', color: { rgb: '475569' } }
+  };
+
+  const estiloTituloBanner = {
+    font: { name: 'Calibri', sz: 12, bold: true, color: { rgb: '0F172A' } },
+    fill: { fgColor: { rgb: 'F1F5F9' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: bordeFino
+  };
+
+  const estiloMetaBanner = {
+    font: { name: 'Calibri', sz: 8.5, bold: true, color: { rgb: '1E293B' } },
+    fill: { fgColor: { rgb: 'F8FAFC' } },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+    border: bordeFino
+  };
+
+  const estiloHeadGrisOscuro = {
+    font: { name: 'Calibri', sz: 9, bold: true, color: { rgb: '0F172A' } },
+    fill: { fgColor: { rgb: 'E2E8F0' } },
+    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+    border: bordeFino
+  };
+
+  const estiloHeadFechaVertical = {
+    font: { name: 'Calibri', sz: 8, bold: true, color: { rgb: '0F172A' } },
+    fill: { fgColor: { rgb: 'FFFFFF' } },
+    alignment: { horizontal: 'center', vertical: 'bottom', textRotation: 90 },
+    border: bordeFino
+  };
+
+  const estiloHeadResumen = {
+    font: { name: 'Calibri', sz: 8.5, bold: true, color: { rgb: '0F172A' } },
+    fill: { fgColor: { rgb: 'F1F5F9' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: bordeFino
+  };
+
+  const numFechas = fechasUnicas.length;
+  const totalColumnas = 2 + numFechas + 5;
+
+  wsData.push(['REGISTRO CENTRAL DE ASISTENCIA']);
+  wsData.push([
+    `U.E.: ${nombreColegio}  |  Docente: ${docente}  |  Curso: ${curso.CURSO}  |  Materia: ${curso.AREA}  |  Periodo: ${periodo.NOMBRE}  |  Gestión: ${colegio.GESTION}  |  Exportado: ${fechaHoraExport}`
+  ]);
+  wsData.push([]);
+
+  while (wsData[0].length < totalColumnas) wsData[0].push('');
+  while (wsData[1].length < totalColumnas) wsData[1].push('');
+
+  merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: totalColumnas - 1 } });
+  merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: totalColumnas - 1 } });
+
+  // Fila 3 y Fila 4: Cabecera de tabla
+  const rowGrupo = ['N°', 'ESTUDIANTE'];
+  const rowSub = ['', ''];
+
+  merges.push({ s: { r: 3, c: 0 }, e: { r: 4, c: 0 } });
+  merges.push({ s: { r: 3, c: 1 }, e: { r: 4, c: 1 } });
+
+  if (numFechas > 0) {
+    etiquetasFechas.forEach((etq, i) => {
+      rowGrupo.push(i === 0 ? 'ASISTENCIA' : '');
+      rowSub.push(etq);
+    });
+    if (numFechas > 1) {
+      merges.push({ s: { r: 3, c: 2 }, e: { r: 3, c: 1 + numFechas } });
+    }
+  }
+
+  const colIniRes = 2 + numFechas;
+  rowGrupo.push('RESUMEN', '', '', '', '');
+  rowSub.push('P', 'F', 'R', 'L', '%');
+  merges.push({ s: { r: 3, c: colIniRes }, e: { r: 3, c: totalColumnas - 1 } });
+
+  wsData.push(rowGrupo, rowSub);
+
+  ests.forEach((est, idx) => {
+    let p = 0, f = 0, r = 0, l = 0;
+    const celdasFecha = fechasUnicas.map(fec => {
+      const reg = asisPeriodo.find(a => a.ID_EST === est.ID_EST && a.FECHA === fec);
+      const st = reg ? reg.ESTADO : '—';
       if (st === 'P') p++;
       else if (st === 'F') f++;
       else if (st === 'R') r++;
       else if (st === 'L') l++;
       return st;
     });
-    const total = p + f + r + l;
-    const pct = total > 0 ? Math.round(((p + r + l) / total) * 100) : 100;
-    return [idx + 1, String(est.APELLIDOS_NOMBRES ?? ''), ...celdasFecha, p, f, r, l, `${pct}%`];
-  });
-
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([
-    [`CONTROL DE ASISTENCIA — ${curso.CURSO} (${curso.AREA})`],
-    [`Docente: ${docente} | Periodo: ${fechaDesde} al ${fechaHasta}`],
-    [],
-    header,
-    ...rows
-  ]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Asistencia');
-  XLSX.writeFile(wb, `Asistencia_${curso.CURSO}_${fechaDesde}_al_${fechaHasta}.xlsx`);
-}
-
-export function exportarAsistenciaPDF(db, idCol, idCur, fechaDesde, fechaHasta) {
-  if (!window.jspdf) return alert('Librería jsPDF no disponible.');
-  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
-  if (!curso) return;
-
-  const docente = obtenerNombreDocente();
-  const ests = db.estudiantes
-    .filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO')
-    .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
-
-  const asisCurso = db.asistencia.filter(a =>
-    a.ID_CURSO === idCur && a.FECHA >= fechaDesde && a.FECHA <= fechaHasta && a.ESTADO
-  );
-
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text(`CONSOLIDADO DE ASISTENCIA — ${curso.CURSO} (${curso.AREA})`, 14, 15);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(`Docente: ${docente}   |   Rango: ${fechaDesde} al ${fechaHasta}`, 14, 21);
-
-  const body = ests.map((est, idx) => {
-    const regs = asisCurso.filter(a => a.ID_EST === est.ID_EST);
-    const p = regs.filter(x => x.ESTADO === 'P').length;
-    const f = regs.filter(x => x.ESTADO === 'F').length;
-    const r = regs.filter(x => x.ESTADO === 'R').length;
-    const l = regs.filter(x => x.ESTADO === 'L').length;
-    const tot = p + f + r + l;
+    const tot = fechasUnicas.length;
     const pct = tot > 0 ? Math.round(((p + r + l) / tot) * 100) : 100;
-    return [idx + 1, String(est.APELLIDOS_NOMBRES ?? ''), p, f, r, l, `${pct}%`];
+    wsData.push([idx + 1, String(est.APELLIDOS_NOMBRES ?? ''), ...celdasFecha, p, f, r, l, `${pct}%`]);
   });
 
-  doc.autoTable({
-    startY: 26,
-    head: [['N°', 'Estudiante', 'Presente', 'Falta', 'Retraso', 'Licencia', '% Asist.']],
-    body,
-    theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 1.5 },
-    headStyles: { fillColor: [30, 41, 59] }
-  });
+  const idxFinEstudiantes = wsData.length - 1;
 
-  doc.save(`Asistencia_${curso.CURSO}_${fechaDesde}_al_${fechaHasta}.pdf`);
+  // Firmas al pie del Excel
+  wsData.push([]);
+  wsData.push([]);
+  const idxFilaLineaFirma = wsData.length;
+  const filaLineaFirma = new Array(totalColumnas).fill('');
+  const filaCargoFirma = new Array(totalColumnas).fill('');
+
+  const colFinIzq = Math.max(2, Math.floor(totalColumnas * 0.42));
+  const colIniDer = Math.min(totalColumnas - 2, Math.floor(totalColumnas * 0.58));
+
+  filaLineaFirma[1] = `_____________________________\n${docente}`;
+  filaCargoFirma[1] = 'FIRMA DEL DOCENTE';
+
+  filaLineaFirma[colIniDer] = '_____________________________\nV° B° DIRECCIÓN';
+  filaCargoFirma[colIniDer] = 'SELLO Y FIRMA';
+
+  wsData.push(filaLineaFirma, filaCargoFirma);
+
+  merges.push({ s: { r: idxFilaLineaFirma, c: 1 }, e: { r: idxFilaLineaFirma, c: colFinIzq } });
+  merges.push({ s: { r: idxFilaLineaFirma + 1, c: 1 }, e: { r: idxFilaLineaFirma + 1, c: colFinIzq } });
+  merges.push({ s: { r: idxFilaLineaFirma, c: colIniDer }, e: { r: idxFilaLineaFirma, c: totalColumnas - 1 } });
+  merges.push({ s: { r: idxFilaLineaFirma + 1, c: colIniDer }, e: { r: idxFilaLineaFirma + 1, c: totalColumnas - 1 } });
+
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  ws['!merges'] = merges;
+  ws['!HeaderFooter'] = { oddFooter: `&L&8Exportado: ${fechaHoraExport}&R&8&P/&N` };
+
+  const totalFilas = wsData.length;
+  for (let r = 0; r < totalFilas; r++) {
+    for (let c = 0; c < totalColumnas; c++) {
+      const ref = XLSX.utils.encode_cell({ r, c });
+      if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+
+      if (r === 0) ws[ref].s = estiloTituloBanner;
+      else if (r === 1) ws[ref].s = estiloMetaBanner;
+      else if (r === 3 || r === 4) {
+        if (c === 0 || c === 1 || r === 3) ws[ref].s = estiloHeadGrisOscuro;
+        else if (c >= 2 && c < colIniRes) ws[ref].s = estiloHeadFechaVertical;
+        else ws[ref].s = estiloHeadResumen;
+      } else if (r >= 5 && r <= idxFinEstudiantes) {
+        const val = ws[ref].v;
+        const esResumen = c >= colIniRes;
+        const esPct = c === totalColumnas - 1;
+        const esFalta = c >= 2 && c < colIniRes && val === 'F';
+
+        ws[ref].s = {
+          font: {
+            name: 'Calibri',
+            sz: 9.5,
+            bold: c === 0 || esResumen || esFalta,
+            color: { rgb: val === '—' ? '94A3B8' : '0F172A' }
+          },
+          fill: {
+            fgColor: {
+              rgb: esPct ? 'E2E8F0' : (esResumen || esFalta ? 'F1F5F9' : 'FFFFFF')
+            }
+          },
+          alignment: { horizontal: c === 1 ? 'left' : 'center', vertical: 'center' },
+          border: bordeFino
+        };
+      } else if (r === idxFilaLineaFirma) {
+        ws[ref].s = {
+          font: { name: 'Calibri', sz: 9, bold: true, color: { rgb: '0F172A' } },
+          alignment: { horizontal: 'center', vertical: 'bottom', wrapText: true }
+        };
+      } else if (r === idxFilaLineaFirma + 1) {
+        ws[ref].s = {
+          font: { name: 'Calibri', sz: 8, bold: false, color: { rgb: '475569' } },
+          alignment: { horizontal: 'center', vertical: 'top' }
+        };
+      }
+    }
+  }
+
+  const colsWidth = [{ wch: 4.5 }, { wch: 36 }];
+  for (let i = 0; i < numFechas; i++) colsWidth.push({ wch: 4.2 });
+  colsWidth.push({ wch: 5 }, { wch: 5 }, { wch: 5 }, { wch: 5 }, { wch: 7.5 });
+  ws['!cols'] = colsWidth;
+
+  const rowsHeight = [{ hpt: 22 }, { hpt: 20 }, { hpt: 6 }, { hpt: 15 }, { hpt: 44 }];
+  for (let r = 5; r <= idxFinEstudiantes; r++) rowsHeight.push({ hpt: 17 });
+  rowsHeight.push({ hpt: 12 }, { hpt: 12 }, { hpt: 28 }, { hpt: 15 });
+  ws['!rows'] = rowsHeight;
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Asistencia');
+  XLSX.writeFile(wb, `Asistencia_${curso.CURSO}_${periodo.NOMBRE}.xlsx`);
 }
 
+// ============================================================================
+// 5. EXPORTAR FICHA INDIVIDUAL PDF
+// ============================================================================
 export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
