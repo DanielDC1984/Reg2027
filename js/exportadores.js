@@ -4,6 +4,10 @@ function obtenerNombreDocente() {
   return localStorage.getItem('reg_pedagogico_nombre_docente') || 'DANIEL MAURICIO DELGADO CAMARGO';
 }
 
+function textoMayus(val) {
+  return String(val ?? '').trim().toUpperCase();
+}
+
 function construirEstructuraCentral(db, idCol, idCur, idPer) {
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
@@ -18,7 +22,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
     grupos.push({
       tipo: 'DIMENSION',
       dim,
-      nombre: dim.NOMBRE.toUpperCase(),
+      nombre: textoMayus(dim.NOMBRE),
       puntajeMax: Number(dim.PUNTAJE_MAX),
       escala,
       acts,
@@ -31,8 +35,8 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
   actsExtraCurso.forEach(act => {
     grupos.push({
       tipo: 'EXTRA_INDIVIDUAL',
-      dim: { ID_DIM: 'EXTRA_CURSO', NOMBRE: act.TITULO, PUNTAJE_MAX: 10 },
-      nombre: act.TITULO.toUpperCase(),
+      dim: { ID_DIM: 'EXTRA_CURSO', NOMBRE: String(act.TITULO ?? ''), PUNTAJE_MAX: 10 },
+      nombre: textoMayus(act.TITULO),
       puntajeMax: 10,
       escala: 100,
       acts: [act],
@@ -53,11 +57,10 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
   const docente = obtenerNombreDocente();
   const { jsPDF } = window.jspdf;
-  // Orientación HORIZONTAL (landscape) tamaño Carta
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
-  const pageWidth = doc.internal.pageSize.getWidth(); // ~279.4 mm
+  const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 7;
-  const anchoUtilTabla = pageWidth - marginX * 2; // ~265.4 mm
+  const anchoUtilTabla = pageWidth - marginX * 2;
 
   // --- ENCABEZADO SUPERIOR COMPACTO BICROMÁTICO ---
   doc.setFillColor(241, 245, 249);
@@ -71,10 +74,10 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
   const capsulas = [
     { k: 'Docente:', v: docente },
-    { k: 'Curso:', v: curso.CURSO },
-    { k: 'Materia:', v: curso.AREA },
-    { k: 'Periodo:', v: periodo.NOMBRE },
-    { k: 'Gestión:', v: String(colegio.GESTION) }
+    { k: 'Curso:', v: String(curso.CURSO ?? '') },
+    { k: 'Materia:', v: String(curso.AREA ?? '') },
+    { k: 'Periodo:', v: String(periodo.NOMBRE ?? '') },
+    { k: 'Gestión:', v: String(colegio.GESTION ?? '') }
   ];
 
   doc.setFontSize(6.6);
@@ -110,14 +113,15 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   let maxLenTexto = 18;
   grupos.forEach(g => {
     g.acts.forEach(a => {
-      if (a.TITULO.length > maxLenTexto) maxLenTexto = a.TITULO.length;
+      const lenAct = textoMayus(a.TITULO).length;
+      if (lenAct > maxLenTexto) maxLenTexto = lenAct;
     });
     const etqTot = `TOTAL ${g.nombre} (${g.puntajeMax})`;
     if (etqTot.length > maxLenTexto) maxLenTexto = etqTot.length;
   });
 
-  const altoFilaDim = 4.2;     // Ultra compacta para SER / SABER / HACER
-  const altoFilaEscala = 3.5;  // Ultra compacta para /10 / /100 / /40
+  const altoFilaDim = 4.2;
+  const altoFilaEscala = 3.5;
   const altoFilaActividad = Math.min(34, Math.max(22, Math.ceil(maxLenTexto * 0.38)));
   const altoColumnaCompleta = altoFilaDim + altoFilaActividad + altoFilaEscala;
 
@@ -177,7 +181,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       });
 
       g.acts.forEach(act => {
-        const tituloAct = act.TITULO.toUpperCase();
+        const tituloAct = textoMayus(act.TITULO);
         const lineasAct = doc.splitTextToSize(tituloAct, altoFilaActividad - 2);
         const anchoAct = Math.max(6, lineasAct.length * 1.85 + 1.2);
 
@@ -214,7 +218,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     } else {
       const actUnica = g.acts[0];
       const tituloCol = g.tipo === 'EXTRA_INDIVIDUAL'
-        ? actUnica.TITULO.toUpperCase()
+        ? textoMayus(actUnica.TITULO)
         : `${g.nombre} (${g.puntajeMax})`;
 
       const lineasUnica = doc.splitTextToSize(tituloCol, altoColumnaCompleta - 2);
@@ -293,7 +297,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     const est = res.estudiante;
     const fila = [
       { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold', textColor: [30, 41, 59] } },
-      { content: est.APELLIDOS_NOMBRES, styles: { halign: 'left', textColor: [15, 23, 42] } }
+      { content: String(est.APELLIDOS_NOMBRES ?? ''), styles: { halign: 'left', textColor: [15, 23, 42] } }
     ];
 
     grupos.forEach(g => {
@@ -524,7 +528,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
       const startC = colCursor;
       g.acts.forEach((act, idxA) => {
         rowDim.push(idxA === 0 ? g.nombre : '');
-        rowAct.push(act.TITULO.toUpperCase());
+        rowAct.push(textoMayus(act.TITULO));
         rowEsc.push(`/${g.escala}`);
         tiposColExcel.push('ACTIVIDAD');
         colCursor++;
@@ -541,7 +545,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
       colCursor++;
     } else {
       const tituloCol = g.tipo === 'EXTRA_INDIVIDUAL'
-        ? g.acts[0].TITULO.toUpperCase()
+        ? textoMayus(g.acts[0].TITULO)
         : `${g.nombre} (${g.puntajeMax})`;
       rowDim.push(tituloCol);
       rowAct.push('');
@@ -573,7 +577,7 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
 
   calculo.resultadosEstudiantes.forEach((res, idx) => {
     const est = res.estudiante;
-    const fila = [idx + 1, est.APELLIDOS_NOMBRES];
+    const fila = [idx + 1, String(est.APELLIDOS_NOMBRES ?? '')];
 
     grupos.forEach(g => {
       if (g.acts.length === 0) {
@@ -662,12 +666,12 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   ws['!cols'] = colsWidth;
 
   const rowsHeight = [
-    { hpt: 22 },  // Título
-    { hpt: 18 },  // Metadatos
-    { hpt: 6 },   // Espacio
-    { hpt: 15 },  // Fila 3: SER / SABER / HACER
-    { hpt: 105 }, // Fila 4: Criterios rotados a 90° con letra reducida
-    { hpt: 13 }   // Fila 5: /10, /100, /40
+    { hpt: 22 },
+    { hpt: 18 },
+    { hpt: 6 },
+    { hpt: 15 },
+    { hpt: 105 },
+    { hpt: 13 }
   ];
   for (let r = 6; r < totalFilas; r++) {
     rowsHeight.push({ hpt: 17 });
@@ -689,7 +693,7 @@ export function exportarAsistenciaExcel(db, idCol, idCur, fechaDesde, fechaHasta
   const docente = obtenerNombreDocente();
   const ests = db.estudiantes
     .filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO')
-    .sort((a, b) => a.APELLIDOS_NOMBRES.localeCompare(b.APELLIDOS_NOMBRES));
+    .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
   const asisCurso = db.asistencia.filter(a =>
     a.ID_CURSO === idCur && a.FECHA >= fechaDesde && a.FECHA <= fechaHasta && a.ESTADO
@@ -710,7 +714,7 @@ export function exportarAsistenciaExcel(db, idCol, idCur, fechaDesde, fechaHasta
     });
     const total = p + f + r + l;
     const pct = total > 0 ? Math.round(((p + r + l) / total) * 100) : 100;
-    return [idx + 1, est.APELLIDOS_NOMBRES, ...celdasFecha, p, f, r, l, `${pct}%`];
+    return [idx + 1, String(est.APELLIDOS_NOMBRES ?? ''), ...celdasFecha, p, f, r, l, `${pct}%`];
   });
 
   const wb = XLSX.utils.book_new();
@@ -733,7 +737,7 @@ export function exportarAsistenciaPDF(db, idCol, idCur, fechaDesde, fechaHasta) 
   const docente = obtenerNombreDocente();
   const ests = db.estudiantes
     .filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO')
-    .sort((a, b) => a.APELLIDOS_NOMBRES.localeCompare(b.APELLIDOS_NOMBRES));
+    .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
   const asisCurso = db.asistencia.filter(a =>
     a.ID_CURSO === idCur && a.FECHA >= fechaDesde && a.FECHA <= fechaHasta && a.ESTADO
@@ -757,7 +761,7 @@ export function exportarAsistenciaPDF(db, idCol, idCur, fechaDesde, fechaHasta) 
     const l = regs.filter(x => x.ESTADO === 'L').length;
     const tot = p + f + r + l;
     const pct = tot > 0 ? Math.round(((p + r + l) / tot) * 100) : 100;
-    return [idx + 1, est.APELLIDOS_NOMBRES, p, f, r, l, `${pct}%`];
+    return [idx + 1, String(est.APELLIDOS_NOMBRES ?? ''), p, f, r, l, `${pct}%`];
   });
 
   doc.autoTable({
@@ -812,5 +816,5 @@ export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
     headStyles: { fillColor: [30, 41, 59] }
   });
 
-  doc.save(`Ficha_${est.APELLIDOS_NOMBRES.replace(/\s+/g, '_')}.pdf`);
+  doc.save(`Ficha_${String(est.APELLIDOS_NOMBRES ?? '').replace(/\s+/g, '_')}.pdf`);
 }
