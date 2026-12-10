@@ -61,6 +61,41 @@ function inyectarEstilosHojaCalculo() {
   document.head.appendChild(style);
 }
 
+function asegurarCeldaVisible(inputEl) {
+  const contenedor = document.getElementById('contenedorTablaSabana');
+  if (!contenedor || !inputEl) return;
+
+  const celda = inputEl.closest('td') || inputEl;
+  const thead = contenedor.querySelector('thead');
+  const colNum = contenedor.querySelector('th:nth-child(1)');
+  const colEst = contenedor.querySelector('th:nth-child(2)');
+
+  const altoCabecera = thead ? thead.offsetHeight : 0;
+  const anchoFijoIzq = (colNum ? colNum.offsetWidth : 0) + (colEst ? colEst.offsetWidth : 0);
+
+  const celdaTop = celda.offsetTop;
+  const celdaBottom = celdaTop + celda.offsetHeight;
+  const limiteSuperiorVisible = contenedor.scrollTop + altoCabecera;
+  const limiteInferiorVisible = contenedor.scrollTop + contenedor.clientHeight;
+
+  if (celdaTop < limiteSuperiorVisible) {
+    contenedor.scrollTop = Math.max(0, celdaTop - altoCabecera - 2);
+  } else if (celdaBottom > limiteInferiorVisible) {
+    contenedor.scrollTop = celdaBottom - contenedor.clientHeight + 2;
+  }
+
+  const celdaLeft = celda.offsetLeft;
+  const celdaRight = celdaLeft + celda.offsetWidth;
+  const limiteIzqVisible = contenedor.scrollLeft + anchoFijoIzq;
+  const limiteDerVisible = contenedor.scrollLeft + contenedor.clientWidth;
+
+  if (celdaLeft < limiteIzqVisible) {
+    contenedor.scrollLeft = Math.max(0, celdaLeft - anchoFijoIzq - 2);
+  } else if (celdaRight > limiteDerVisible) {
+    contenedor.scrollLeft = celdaRight - contenedor.clientWidth + 2;
+  }
+}
+
 function inyectarContenedorModalesSabana() {
   if (document.getElementById('sabanaModalBackdrop')) return;
   const wrapper = document.createElement('div');
@@ -720,6 +755,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
     if (siguienteInput) {
       siguienteInput.focus();
       siguienteInput.select();
+      asegurarCeldaVisible(siguienteInput);
     }
   }
 }
@@ -783,10 +819,11 @@ function asignarEventosSabana() {
   contenedor.addEventListener('focusin', (e) => {
     if (e.target.classList.contains('celda-nota-excel')) {
       e.target.select();
+      asegurarCeldaVisible(e.target);
     }
   });
 
-  // Navegación tipo hoja de cálculo (Flechas ↑ ↓ ← → y Enter)
+  // Navegación tipo hoja de cálculo (Flechas ↑ ↓ ← → y Enter) con desplazamiento automático
   contenedor.addEventListener('keydown', (e) => {
     if (!e.target.classList.contains('celda-nota-excel')) return;
 
@@ -817,6 +854,7 @@ function asignarEventosSabana() {
       if (destinoActualizado) {
         destinoActualizado.focus();
         destinoActualizado.select();
+        asegurarCeldaVisible(destinoActualizado);
       }
     }
   });
