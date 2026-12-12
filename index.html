@@ -12,12 +12,20 @@
   <script>
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   </script>
-  <!-- SheetJS con soporte de estilos (.xlsx) y jsPDF + AutoTable -->
+  <!-- SheetJS con soporte de estilos (.xlsx), jsPDF + AutoTable y Generador QR -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen antialiased">
+
+  <!-- ===================================================================== -->
+  <!-- PANTALLA 0: VERIFICACIÓN DE AUTENTICIDAD QR (FICHA INDIVIDUAL)        -->
+  <!-- ===================================================================== -->
+  <div id="pantallaVerificacionQR" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
+    <div id="cardVerificacionQR" class="w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200"></div>
+  </div>
 
   <!-- ===================================================================== -->
   <!-- PANTALLA 1: LOGIN DUAL (DOCENTE / CONSULTA FAMILIAS)                  -->
