@@ -1,536 +1,1416 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#1e1b4b">
-  <title>Registro Pedagógico Personal</title>
-  <link rel="manifest" href="./manifest.json">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- PDF.js (Importador SIE) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script>
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  </script>
-  <!-- SheetJS con soporte de estilos (.xlsx) y jsPDF + AutoTable -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-</head>
-<body class="bg-slate-100 text-slate-800 min-h-screen antialiased">
+import { generarId, DIAS_SEMANA } from './config.js';
+import { obtenerDBLocal, guardarDBLocal } from './storage.js';
+import { enviarConRespaldoOffline } from './api.js';
+import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
+import { exportarSabanaExcel, exportarSabanaPDF } from './exportadores.js';
 
-  <!-- ===================================================================== -->
-  <!-- PANTALLA 1: LOGIN DUAL (DOCENTE / CONSULTA FAMILIAS)                  -->
-  <!-- ===================================================================== -->
-  <div id="pantallaLogin" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-indigo-950 via-slate-900 to-indigo-900">
-    <div id="cardContenedorLogin" class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200 transition-all">
-      <div class="bg-indigo-950 text-white p-6 text-center">
-        <div class="w-12 h-12 mx-auto mb-2 rounded-2xl bg-indigo-600/40 border border-indigo-400/30 flex items-center justify-center text-2xl">
-          📘
-        </div>
-        <h1 class="text-lg font-extrabold tracking-tight">Cuaderno Pedagógico Digital</h1>
-        <p class="text-xs text-indigo-200 mt-0.5">Gestión de Calificaciones, Asistencia y Seguimiento</p>
-      </div>
+let estadoSabana = {
+  mostrarAsistencia: true,
+  mostrarExtra: true,
+  mostrarResumen: false,
+  mostrarAuxiliar: false,
+  expandido: false,
+  offsetSemanas: 0,
+  busqueda: ''
+};
 
-      <div class="p-6 space-y-5">
-        <div class="flex gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200">
-          <button type="button" id="tabLoginDocente" class="flex-1 py-2 text-xs font-extrabold rounded-xl bg-indigo-600 text-white">
-            👨‍🏫 Acceso Docente
-          </button>
-          <button type="button" id="tabLoginFamilias" class="flex-1 py-2 text-xs font-bold rounded-xl text-slate-600 hover:bg-slate-100">
-            👨‍👩‍👧 Consulta Familias
-          </button>
-        </div>
+const CICLO_ASISTENCIA = ['', 'P', 'F', 'R', 'L'];
+const COLORES_ASISTENCIA = {
+  '': 'bg-white text-slate-400 border-slate-200',
+  'P': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  'F': 'bg-rose-100 text-rose-800 border-rose-300',
+  'R': 'bg-amber-100 text-amber-800 border-amber-300',
+  'L': 'bg-sky-100 text-sky-800 border-sky-300'
+};
 
-        <!-- Panel Docente -->
-        <div id="panelLoginDocente">
-          <form id="formLoginDocente" class="space-y-4">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">PIN de Acceso Docente</label>
-              <div class="relative">
-                <input type="password" id="loginPinDocente" required placeholder="Ingrese su PIN maestro"
-                  class="w-full border-2 border-slate-200 focus:border-indigo-600 rounded-xl px-3.5 py-2.5 text-sm font-bold outline-none pr-10">
-                <button type="button" id="btnTogglePin" title="Mostrar/Ocultar PIN"
-                  class="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 text-sm">
-                  👁️
-                </button>
-              </div>
-            </div>
-            <p id="msgLoginDocente" class="hidden text-xs text-rose-600 font-bold text-center bg-rose-50 p-2 rounded-xl border border-rose-200"></p>
-            <button type="submit" id="btnEntrarDocente"
-              class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs py-3 rounded-xl shadow-md transition">
-              Ingresar al Sistema
-            </button>
-          </form>
-        </div>
+function mayus(val) {
+  return String(val ?? '').trim().toUpperCase();
+}
 
-        <!-- Panel Consulta Familias -->
-        <div id="panelLoginFamilias" class="hidden space-y-4">
-          <form id="formLoginFamilias" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Cédula de Identidad (CI)</label>
-              <input type="text" id="famCi" required placeholder="Ej. 12345678"
-                class="w-full border-2 border-slate-200 focus:border-emerald-600 rounded-xl px-3 py-2 text-xs font-bold outline-none">
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">Fecha de Nacimiento</label>
-              <input type="date" id="famFechaNac" required
-                class="w-full border-2 border-slate-200 focus:border-emerald-600 rounded-xl px-3 py-2 text-xs font-bold outline-none">
-            </div>
-            <button type="submit" id="btnConsultarFamilia"
-              class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 rounded-xl shadow-md transition">
-              Consultar Boletín
-            </button>
-          </form>
-          <div id="resultadoConsultaFamilia" class="hidden pt-2 border-t border-slate-200"></div>
-        </div>
-      </div>
+function abreviarDimensionSabana(nombre) {
+  const n = mayus(nombre);
+  if (n.startsWith('AUTOEV')) return 'AE';
+  return n;
+}
+
+export function inicializarModuloSabana() {
+  inyectarEstilosHojaCalculo();
+  inyectarContenedorModalesSabana();
+  asignarEventosSabana();
+  refrescarFiltrosSabana();
+}
+
+function inyectarEstilosHojaCalculo() {
+  if (document.getElementById('estilos-sabana-excel')) return;
+  const style = document.createElement('style');
+  style.id = 'estilos-sabana-excel';
+  style.textContent = `
+    .celda-nota-excel::-webkit-outer-spin-button,
+    .celda-nota-excel::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .celda-nota-excel {
+      -moz-appearance: textfield;
+    }
+    .celda-nota-excel:focus {
+      background-color: #eef2ff;
+      box-shadow: inset 0 0 0 2px #4f46e5;
+    }
+    .texto-criterio-vertical {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      max-height: 68px;
+      max-width: 88px;
+      font-size: 9px;
+      line-height: 1.08;
+      text-transform: uppercase;
+      overflow: hidden;
+      white-space: normal;
+      word-break: break-word;
+      display: inline-block;
+      text-align: left;
+    }
+    .texto-vertical-fijo {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      max-height: 82px;
+      font-size: 9.5px;
+      line-height: 1.08;
+      text-transform: uppercase;
+      white-space: nowrap;
+      display: inline-block;
+      letter-spacing: 0.02em;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function asegurarCeldaVisible(inputEl) {
+  if (!inputEl) return;
+  const celda = inputEl.closest('td') || inputEl;
+  celda.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function inyectarContenedorModalesSabana() {
+  if (document.getElementById('sabanaModalBackdrop')) return;
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = `
+    <div id="sabanaModalBackdrop" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div id="sabanaModalCard" class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"></div>
     </div>
-  </div>
+    <div id="sabanaToast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center gap-2 transition-all"></div>
+  `;
+  document.body.appendChild(wrapper);
+}
 
-  <!-- ===================================================================== -->
-  <!-- PANTALLA 2: SISTEMA DOCENTE                                           -->
-  <!-- ===================================================================== -->
-  <div id="appDocente" class="hidden min-h-screen flex flex-col">
-    <div id="sidebarBackdrop" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40"></div>
+function mostrarToastSabana(mensaje, tipo = 'ok') {
+  const toast = document.getElementById('sabanaToast');
+  if (!toast) return;
+  const icono = tipo === 'error' ? '⚠️' : '✅';
+  toast.innerHTML = `<span>${icono}</span><span>${mensaje}</span>`;
+  toast.classList.remove('hidden');
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => toast.classList.add('hidden'), 3200);
+}
 
-    <aside id="sidebarMenu"
-      class="fixed top-0 left-0 h-full w-72 bg-white shadow-2xl z-50 transform -translate-x-full transition-transform duration-200 ease-out flex flex-col justify-between border-r border-slate-200">
-      <div>
-        <div class="bg-indigo-950 text-white p-4 flex items-center justify-between">
+function cerrarModalSabana() {
+  const backdrop = document.getElementById('sabanaModalBackdrop');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+function abrirModalTexto({ titulo, subtitulo = '', label, valorInicial = '', placeholder = '', textoBoton = 'Guardar', colorBoton = 'bg-indigo-600 hover:bg-indigo-700' }) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+
+    card.innerHTML = `
+      <div class="bg-indigo-950 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">${titulo}</h3>
+          ${subtitulo ? `<p class="text-[11px] text-indigo-300 mt-0.5">${subtitulo}</p>` : ''}
+        </div>
+        <button type="button" id="btnCerrarModalX" class="text-indigo-300 hover:text-white text-base font-bold px-2">✕</button>
+      </div>
+      <form id="formModalTextoSabana" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">${label}</label>
+          <input type="text" id="inputModalTextoSabana" required placeholder="${placeholder}"
+            class="w-full border-2 border-slate-200 focus:border-indigo-600 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none uppercase">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="btnCancelarModalSabana"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="submit"
+            class="${colorBoton} text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${textoBoton}</button>
+        </div>
+      </form>
+    `;
+
+    const input = document.getElementById('inputModalTextoSabana');
+    input.value = valorInicial;
+    backdrop.classList.remove('hidden');
+    setTimeout(() => { input.focus(); input.select(); }, 30);
+
+    const finalizar = (val) => {
+      cerrarModalSabana();
+      resolve(val ? val.toUpperCase() : null);
+    };
+
+    document.getElementById('btnCerrarModalX').onclick = () => finalizar(null);
+    document.getElementById('btnCancelarModalSabana').onclick = () => finalizar(null);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(null); };
+    document.getElementById('formModalTextoSabana').onsubmit = (ev) => {
+      ev.preventDefault();
+      finalizar(input.value.trim());
+    };
+  });
+}
+
+function abrirModalConfirmar({ titulo, mensaje, textoConfirmar = 'Eliminar' }) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+
+    card.innerHTML = `
+      <div class="p-5 space-y-4">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0">🗑️</div>
           <div>
-            <h2 class="text-sm font-extrabold">Cuaderno Pedagógico</h2>
-            <p class="text-[11px] text-indigo-300">Menú de Módulos</p>
+            <h3 class="text-sm font-extrabold text-slate-900">${titulo}</h3>
+            <p class="text-xs text-slate-600 mt-1 leading-relaxed">${mensaje}</p>
           </div>
-          <button id="btnCerrarSidebar" class="text-indigo-200 hover:text-white text-lg font-bold px-2 py-1 rounded-lg">✕</button>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" id="btnConfCancelar"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="button" id="btnConfAceptar"
+            class="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${textoConfirmar}</button>
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('hidden');
+    const finalizar = (ok) => { cerrarModalSabana(); resolve(ok); };
+
+    document.getElementById('btnConfCancelar').onclick = () => finalizar(false);
+    document.getElementById('btnConfAceptar').onclick = () => finalizar(true);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(false); };
+  });
+}
+
+function abrirModalNuevaRubricaAux() {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+    let tipoSeleccionado = 'SUMA';
+
+    card.innerHTML = `
+      <div class="bg-purple-950 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">Nueva Rúbrica / Columna Auxiliar</h3>
+          <p class="text-[11px] text-purple-200 mt-0.5">Evalúa por subcriterios y calcula el total automáticamente</p>
+        </div>
+        <button type="button" id="btnRubX" class="text-purple-200 hover:text-white text-base font-bold px-2">✕</button>
+      </div>
+      <form id="formModalRubrica" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Nombre de la actividad / rúbrica</label>
+          <input type="text" id="rubTitulo" required placeholder="Ej. TRÍPTICO SOBRE FUNCIONES"
+            class="w-full border-2 border-slate-200 focus:border-purple-600 rounded-xl px-3.5 py-2 text-xs font-bold outline-none uppercase">
         </div>
 
-        <nav class="p-3 space-y-1.5">
-          <button data-tab="vistaNotas" data-titulo="1. Sábana de Calificaciones"
-            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow-sm flex items-center gap-2.5 transition">
-            <span>📊</span> <span>1. Calificaciones</span>
-          </button>
-          <button data-tab="vistaAsistencia" data-titulo="2. Control de Asistencia"
-            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 transition">
-            <span>🗓️</span> <span>2. Asistencia</span>
-          </button>
-          <button data-tab="vistaComportamiento" data-titulo="3. Registro de Comportamiento"
-            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 transition">
-            <span>📝</span> <span>3. Comportamiento</span>
-          </button>
-          <button data-tab="vistaRendimiento" data-titulo="4. Rendimiento y Ficha Individual"
-            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 transition">
-            <span>🎓</span> <span>4. Rendimiento</span>
-          </button>
-          <button data-tab="vistaAdmin" data-titulo="5. Administración y Configuración"
-            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 transition">
-            <span>⚙️</span> <span>5. Administración</span>
-          </button>
-        </nav>
-      </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">¿Cómo calcular el resultado final?</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" id="optCalcSuma"
+              class="p-3 rounded-2xl border-2 border-purple-600 bg-purple-50 text-left transition">
+              <div class="text-xs font-extrabold text-purple-950">➕ Sumar puntos</div>
+              <div class="text-[10px] text-purple-700 mt-0.5">Ej. 10 + 15 + 10 = 35</div>
+            </button>
+            <button type="button" id="optCalcProm"
+              class="p-3 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 text-left transition">
+              <div class="text-xs font-extrabold text-slate-800">📊 Promediar</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">Media redondeada (0-100)</div>
+            </button>
+          </div>
+        </div>
 
-      <div class="p-3 border-t border-slate-200">
-        <button id="btnCerrarSesion"
-          class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition">
-          <span>🚪</span> <span>Cerrar Sesión</span>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Primer subcriterio</label>
+          <input type="text" id="rubPrimerSub" required value="CREATIVIDAD" placeholder="Ej. CREATIVIDAD, ORTOGRAFÍA..."
+            class="w-full border-2 border-slate-200 focus:border-purple-600 rounded-xl px-3.5 py-2 text-xs font-bold outline-none uppercase">
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="btnRubCancelar"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="submit"
+            class="bg-purple-700 hover:bg-purple-800 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">Crear Rúbrica</button>
+        </div>
+      </form>
+    `;
+
+    const btnSuma = document.getElementById('optCalcSuma');
+    const btnProm = document.getElementById('optCalcProm');
+    const actualizarUIModo = () => {
+      if (tipoSeleccionado === 'SUMA') {
+        btnSuma.className = 'p-3 rounded-2xl border-2 border-purple-600 bg-purple-50 text-left transition';
+        btnProm.className = 'p-3 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 text-left transition';
+      } else {
+        btnProm.className = 'p-3 rounded-2xl border-2 border-purple-600 bg-purple-50 text-left transition';
+        btnSuma.className = 'p-3 rounded-2xl border-2 border-slate-200 bg-white hover:bg-slate-50 text-left transition';
+      }
+    };
+
+    btnSuma.onclick = () => { tipoSeleccionado = 'SUMA'; actualizarUIModo(); };
+    btnProm.onclick = () => { tipoSeleccionado = 'PROMEDIO'; actualizarUIModo(); };
+
+    backdrop.classList.remove('hidden');
+    const inpTitulo = document.getElementById('rubTitulo');
+    setTimeout(() => inpTitulo.focus(), 30);
+
+    const finalizar = (res) => { cerrarModalSabana(); resolve(res); };
+    document.getElementById('btnRubX').onclick = () => finalizar(null);
+    document.getElementById('btnRubCancelar').onclick = () => finalizar(null);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(null); };
+
+    document.getElementById('formModalRubrica').onsubmit = (ev) => {
+      ev.preventDefault();
+      const titulo = inpTitulo.value.trim().toUpperCase();
+      const primerSub = document.getElementById('rubPrimerSub').value.trim().toUpperCase();
+      if (!titulo || !primerSub) return;
+      finalizar({ titulo, tipoCalculo: tipoSeleccionado, primerSub });
+    };
+  });
+}
+
+function abrirModalTransferirAux(grupo, actividadesCursoPer, dimensiones) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('sabanaModalBackdrop');
+    const card = document.getElementById('sabanaModalCard');
+
+    const botonesOpciones = actividadesCursoPer.map(act => {
+      const dim = dimensiones.find(d => d.ID_DIM === act.ID_DIM);
+      const nomDim = dim ? abreviarDimensionSabana(dim.NOMBRE) : 'EXTRA';
+      const maxPts = dim ? (dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX) : 100;
+      return `
+        <button type="button" data-pick-act="${act.ID_ACT}"
+          class="w-full text-left p-3 rounded-2xl border border-slate-200 hover:border-purple-500 hover:bg-purple-50/70 transition flex items-center justify-between gap-2">
+          <div>
+            <span class="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800">${nomDim}</span>
+            <div class="text-xs font-extrabold text-slate-800 mt-1 uppercase">${mayus(act.TITULO)}</div>
+          </div>
+          <span class="text-[11px] font-bold text-slate-400 shrink-0">Máx ${maxPts} pts →</span>
         </button>
-      </div>
-    </aside>
+      `;
+    }).join('');
 
-    <header id="headerPrincipalDocente" class="bg-indigo-950 text-white sticky top-0 z-30 shadow-md">
-      <div class="max-w-full mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
-          <button id="btnMenuHamburguesa" aria-label="Abrir menú"
-            class="p-1.5 rounded-xl bg-indigo-900 hover:bg-indigo-800 border border-indigo-700/70 text-white active:scale-95 transition">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
-            </svg>
-          </button>
-          <div>
-            <h1 id="tituloModuloActivo" class="text-sm sm:text-base font-extrabold tracking-tight">1. Sábana de Calificaciones</h1>
-            <p class="text-[10px] text-indigo-300 hidden sm:block">Cuaderno Pedagógico Personal • Offline-First</p>
-          </div>
+    card.innerHTML = `
+      <div class="bg-purple-950 text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold">Transferir Notas a la Sábana</h3>
+          <p class="text-[11px] text-purple-200 mt-0.5">Origen: "${mayus(grupo.TITULO)}" (${grupo.TIPO_CALCULO})</p>
         </div>
-
-        <div class="flex items-center gap-2">
-          <button id="btnSincronizarManual" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
-            🔄 Sincronizar
-          </button>
-          <span id="badgeConexion" class="bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full">
-            🟢 Sincronizado
-          </span>
+        <button type="button" id="btnTransX" class="text-purple-200 hover:text-white text-base font-bold px-2">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <p class="text-xs text-slate-600">Selecciona la actividad oficial donde deseas volcar las notas redondeadas:</p>
+        <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+          ${botonesOpciones}
+        </div>
+        <div class="flex justify-end pt-2">
+          <button type="button" id="btnTransCancelar"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
         </div>
       </div>
-    </header>
+    `;
 
-    <main id="mainContenedorDocente" class="max-w-full w-full mx-auto px-2 sm:px-4 pt-2 pb-2 space-y-2 flex-1">
-      <div id="bannerAlertaPeriodo" class="hidden"></div>
+    backdrop.classList.remove('hidden');
+    const finalizar = (actObj) => { cerrarModalSabana(); resolve(actObj); };
 
-      <!-- MÓDULO 1: SÁBANA DE CALIFICACIONES -->
-      <section id="vistaNotas" class="vista-modulo space-y-1.5">
-        <div id="barraFiltrosSabana" class="bg-white p-2 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-1.5">
-          <select id="sabanaSelectColegio" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
-          <select id="sabanaSelectCurso" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
-          <select id="sabanaSelectPeriodo" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
-          <input type="text" id="txtBuscarEstSabana" placeholder="🔍 Filtrar estudiante..."
-            class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs">
+    document.getElementById('btnTransX').onclick = () => finalizar(null);
+    document.getElementById('btnTransCancelar').onclick = () => finalizar(null);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) finalizar(null); };
+
+    card.querySelectorAll('[data-pick-act]').forEach(btn => {
+      btn.onclick = () => {
+        const elegida = actividadesCursoPer.find(a => a.ID_ACT === btn.dataset.pickAct);
+        finalizar(elegida || null);
+      };
+    });
+  });
+}
+
+export function refrescarFiltrosSabana() {
+  const db = obtenerDBLocal();
+  const selCol = document.getElementById('sabanaSelectColegio');
+  const colActual = selCol.value;
+
+  selCol.innerHTML = db.colegios.length
+    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${c.NOMBRE} (${c.GESTION})</option>`).join('')
+    : '<option value="">-- Sin colegios --</option>';
+
+  if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
+    selCol.value = colActual;
+  }
+
+  actualizarSelectoresDependientesSabana();
+}
+
+function actualizarSelectoresDependientesSabana() {
+  const db = obtenerDBLocal();
+  const idCol = document.getElementById('sabanaSelectColegio').value;
+  const selCur = document.getElementById('sabanaSelectCurso');
+  const selPer = document.getElementById('sabanaSelectPeriodo');
+
+  const curActual = selCur.value;
+  const perActual = selPer.value;
+
+  const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
+  const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
+
+  selCur.innerHTML = cursos.length
+    ? cursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} — ${c.AREA}</option>`).join('')
+    : '<option value="">-- Sin cursos --</option>';
+
+  selPer.innerHTML = periodos.length
+    ? periodos.map(p => `<option value="${p.ID_PERIODO}">${p.NOMBRE}</option>`).join('')
+    : '<option value="">-- Sin periodos --</option>';
+
+  if (curActual && cursos.some(c => c.ID_CURSO === curActual)) selCur.value = curActual;
+  if (perActual && periodos.some(p => p.ID_PERIODO === perActual)) selPer.value = perActual;
+
+  renderizarGrillaSabana();
+}
+
+function obtenerFechasSemanaCurso(diasCursoStr, offsetSemanas = 0) {
+  const mapaIndice = { LUN: 1, MAR: 2, MIE: 3, JUE: 4, VIE: 5, SAB: 6 };
+  const diasPermitidos = String(diasCursoStr || 'LUN,MIE,VIE')
+    .split(',')
+    .map(d => d.trim())
+    .filter(d => mapaIndice[d]);
+
+  const hoy = new Date();
+  const diaActual = hoy.getDay() === 0 ? 7 : hoy.getDay();
+  const lunesBase = new Date(hoy);
+  lunesBase.setDate(hoy.getDate() - (diaActual - 1) + (offsetSemanas * 7));
+
+  return diasPermitidos.map(cod => {
+    const fecha = new Date(lunesBase);
+    fecha.setDate(lunesBase.getDate() + (mapaIndice[cod] - 1));
+    const iso = fecha.toISOString().split('T')[0];
+    const infoDia = DIAS_SEMANA.find(x => x.id === cod);
+    return {
+      codigo: cod,
+      label: mayus(`${infoDia ? infoDia.label : cod} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`),
+      fecha: iso
+    };
+  });
+}
+
+function construirCeldaSubcolumnaActividad(act, esExtra = false, activaBadge = '') {
+  const tituloMayus = mayus(act.TITULO);
+  const bgClass = esExtra
+    ? 'bg-amber-50 text-amber-900 border-amber-200'
+    : `bg-slate-100 text-slate-700 border-slate-300 ${activaBadge}`;
+
+  return `
+    <th class="${bgClass} p-1 text-center text-[10px] border-r min-w-[54px] align-bottom" title="${tituloMayus}">
+      <div class="flex flex-col items-center justify-between h-[88px]">
+        <div class="flex items-center justify-center gap-1 w-full pb-0.5 border-b border-slate-300/60">
+          <button data-edit-act="${act.ID_ACT}" title="Editar criterio"
+            class="text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100/80 rounded px-1 leading-none text-[10px] font-bold">✏️</button>
+          <button data-del-act="${act.ID_ACT}" title="Eliminar criterio"
+            class="text-rose-500 hover:text-rose-700 hover:bg-rose-100/80 rounded px-1 leading-none text-[11px] font-black">×</button>
         </div>
+        <div class="flex-1 flex items-center justify-center w-full overflow-hidden py-0.5 px-0.5">
+          <span class="texto-criterio-vertical font-bold">${tituloMayus}</span>
+        </div>
+      </div>
+    </th>
+  `;
+}
 
-        <div class="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnToggleAsistenciaSabana" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-xs font-bold px-2.5 py-1 rounded-lg">
-              👁️ Asistencia Semanal
+function construirCeldaSubcriterioAux(grupo, sub) {
+  const subMayus = mayus(sub.titulo);
+  return `
+    <th class="bg-purple-50 text-purple-950 p-1 text-center text-[10px] border-r border-purple-200 min-w-[54px] align-bottom" title="${subMayus}">
+      <div class="flex flex-col items-center justify-between h-[88px]">
+        <div class="flex items-center justify-center gap-1 w-full pb-0.5 border-b border-purple-200">
+          <button data-edit-sub="${grupo.ID_GRUPO}__${sub.id}" title="Editar subcriterio"
+            class="text-purple-700 hover:bg-purple-200/70 rounded px-1 leading-none text-[10px] font-bold">✏️</button>
+          <button data-del-sub="${grupo.ID_GRUPO}__${sub.id}" title="Eliminar subcriterio"
+            class="text-rose-500 hover:bg-rose-100 rounded px-1 leading-none text-[11px] font-black">×</button>
+        </div>
+        <div class="flex-1 flex items-center justify-center w-full overflow-hidden py-0.5 px-0.5">
+          <span class="texto-criterio-vertical font-bold">${subMayus}</span>
+        </div>
+      </div>
+    </th>
+  `;
+}
+
+function actualizarTotalesFilaEnDOM(idEst) {
+  const contenedor = document.getElementById('contenedorTablaSabana');
+  const tr = contenedor?.querySelector(`tr[data-est-row="${idEst}"]`);
+  if (!tr) return;
+
+  const db = obtenerDBLocal();
+  const idCol = document.getElementById('sabanaSelectColegio').value;
+  const idCur = document.getElementById('sabanaSelectCurso').value;
+  const idPer = document.getElementById('sabanaSelectPeriodo').value;
+
+  const calculo = calcularRendimientoPeriodo(db, idCol, idCur, idPer);
+  const res = calculo.resultadosEstudiantes.find(r => r.estudiante.ID_EST === idEst);
+  if (!res) return;
+
+  calculo.dimensiones.forEach(dim => {
+    const tdSub = tr.querySelector(`[data-sub-dim="${dim.ID_DIM}"]`);
+    if (tdSub) tdSub.textContent = res.detalleDimensiones[dim.ID_DIM] ?? 0;
+  });
+
+  const tdExtra = tr.querySelector('[data-sub-extra="1"]');
+  if (tdExtra) tdExtra.textContent = res.sumaExtracurricular;
+
+  const tdFinal = tr.querySelector('[data-nota-final="1"]');
+  if (tdFinal) {
+    tdFinal.textContent = res.notaFinalPeriodo;
+    const aprobado = res.notaFinalPeriodo >= 51;
+    tdFinal.className = `py-0.5 px-1.5 text-center font-black text-sm ${aprobado ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'} border-r border-slate-200 select-none`;
+  }
+
+  if (estadoSabana.mostrarResumen) {
+    const resumenAnual = calcularResumenAnualCurso(db, idCol, idCur);
+    const infoAnual = resumenAnual.resumen.find(r => r.estudiante.ID_EST === idEst);
+    if (infoAnual) {
+      resumenAnual.periodos.forEach(p => {
+        const tdPer = tr.querySelector(`[data-res-per="${p.ID_PERIODO}"]`);
+        if (tdPer) tdPer.textContent = infoAnual.notasPeriodos[p.ID_PERIODO] ?? 0;
+      });
+      const tdAnual = tr.querySelector('[data-res-anual="1"]');
+      if (tdAnual) {
+        const nAnual = infoAnual.promedioAnual ?? 0;
+        tdAnual.textContent = nAnual;
+        tdAnual.className = `py-0.5 px-2 text-center font-black text-sm bg-slate-100 ${nAnual >= 51 ? 'text-emerald-700' : 'text-rose-600'} border-r border-slate-200 select-none`;
+      }
+    }
+  }
+
+  if (estadoSabana.mostrarAuxiliar) {
+    const auxGrupos = (db.auxGrupos || []).filter(g => g.ID_CURSO === idCur && g.ID_PERIODO === idPer);
+    auxGrupos.forEach(g => {
+      const tdAux = tr.querySelector(`[data-aux-res="${g.ID_GRUPO}"]`);
+      if (!tdAux) return;
+      let subs = [];
+      try { subs = JSON.parse(g.SUBCRITERIOS_JSON || '[]'); } catch { subs = []; }
+      let suma = 0;
+      let count = 0;
+      subs.forEach(sub => {
+        const reg = (db.auxNotas || []).find(n => n.ID_EST === idEst && n.ID_SUB === sub.id);
+        if (reg && reg.NOTA !== '' && reg.NOTA !== null && !isNaN(Number(reg.NOTA))) {
+          suma += Number(reg.NOTA);
+          count++;
+        }
+      });
+      tdAux.textContent = count === 0 ? '' : (g.TIPO_CALCULO === 'PROMEDIO' ? Math.round(suma / count) : Math.round(suma));
+    });
+  }
+}
+
+export function renderizarGrillaSabana(focoDestino = null) {
+  const db = obtenerDBLocal();
+  const idCol = document.getElementById('sabanaSelectColegio').value;
+  const idCur = document.getElementById('sabanaSelectCurso').value;
+  const idPer = document.getElementById('sabanaSelectPeriodo').value;
+  const contenedor = document.getElementById('contenedorTablaSabana');
+
+  if (!idCol || !idCur || !idPer) {
+    contenedor.innerHTML = '<p class="p-8 text-center text-xs text-slate-400">Seleccione Unidad Educativa, Curso y Periodo.</p>';
+    return;
+  }
+
+  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
+  const calculo = calcularRendimientoPeriodo(db, idCol, idCur, idPer);
+  const resumenAnual = estadoSabana.mostrarResumen ? calcularResumenAnualCurso(db, idCol, idCur) : null;
+  const fechasSemana = obtenerFechasSemanaCurso(curso?.DIAS_CLASE, estadoSabana.offsetSemanas);
+
+  const lblSem = document.getElementById('lblSemanaSabana');
+  if (fechasSemana.length) {
+    lblSem.textContent = estadoSabana.offsetSemanas === 0
+      ? `Semana actual (${fechasSemana[0].fecha.slice(5)} al ${fechasSemana[fechasSemana.length - 1].fecha.slice(5)})`
+      : `Semana ${estadoSabana.offsetSemanas > 0 ? '+' : ''}${estadoSabana.offsetSemanas} (${fechasSemana[0].fecha.slice(5)} al ${fechasSemana[fechasSemana.length - 1].fecha.slice(5)})`;
+  }
+
+  const mapaAsis = new Map();
+  if (estadoSabana.mostrarAsistencia) {
+    db.asistencia
+      .filter(a => a.ID_CURSO === idCur)
+      .forEach(a => mapaAsis.set(`${a.ID_EST}__${a.FECHA}`, a.ESTADO));
+  }
+
+  const mapaAnual = new Map();
+  if (resumenAnual) {
+    resumenAnual.resumen.forEach(r => mapaAnual.set(r.estudiante.ID_EST, r));
+  }
+
+  const actsExtraCurso = calculo.actividadesPeriodo.filter(a => a.ID_DIM === 'EXTRA_CURSO');
+
+  const auxGrupos = estadoSabana.mostrarAuxiliar
+    ? (db.auxGrupos || [])
+        .filter(g => g.ID_CURSO === idCur && g.ID_PERIODO === idPer)
+        .map(g => {
+          let subs = [];
+          try { subs = JSON.parse(g.SUBCRITERIOS_JSON || '[]'); } catch { subs = []; }
+          return { ...g, subcriterios: subs };
+        })
+    : [];
+
+  const mapaAuxNotas = new Map();
+  if (estadoSabana.mostrarAuxiliar) {
+    (db.auxNotas || []).forEach(n => {
+      if (n.NOTA !== '' && n.NOTA !== null && !isNaN(Number(n.NOTA))) {
+        mapaAuxNotas.set(`${n.ID_EST}__${n.ID_SUB}`, Number(n.NOTA));
+      }
+    });
+  }
+
+  let thGrupos = `
+    <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center w-8 border-r border-slate-700 uppercase">#</th>
+    <th rowspan="2" class="sticky left-8 z-20 bg-slate-900 text-white py-1.5 px-3 text-left min-w-[200px] border-r border-slate-700 uppercase">ESTUDIANTE</th>
+  `;
+
+  let thSubcolumnas = '';
+
+  // 1. Bloque Asistencia Semanal con botón ✓P por cada fecha
+  if (estadoSabana.mostrarAsistencia && fechasSemana.length) {
+    thGrupos += `<th colspan="${fechasSemana.length}" class="bg-sky-900 text-sky-100 py-1 px-2 text-center border-r border-sky-700 uppercase">ASISTENCIA SEMANAL</th>`;
+    fechasSemana.forEach(f => {
+      thSubcolumnas += `
+        <th class="bg-sky-800 text-white py-1 px-1 text-center text-[10px] border-r border-sky-700 min-w-[52px] align-bottom pb-1.5 uppercase">
+          <div class="flex flex-col items-center justify-between h-[82px]">
+            <button data-asis-todos-fecha="${f.fecha}" title="Marcar todos Presentes en ${f.label}"
+              class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[9px] leading-none shadow-xs">
+              ✓P
             </button>
-            <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg overflow-hidden">
-              <button id="btnSemanaAnterior" title="Semana anterior" class="px-2 py-1 hover:bg-slate-200 text-xs font-black">◀</button>
-              <span id="lblSemanaSabana" class="px-2 py-1 text-[11px] font-bold text-slate-700">Semana actual</span>
-              <button id="btnSemanaSiguiente" title="Semana siguiente" class="px-2 py-1 hover:bg-slate-200 text-xs font-black">▶</button>
+            <span class="leading-tight">${f.label}</span>
+          </div>
+        </th>
+      `;
+    });
+  }
+
+  // 2. Bloque Dimensiones + Actividades (AUTOEV. abreviado a AE)
+  calculo.dimensiones.forEach(dim => {
+    const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
+    const colspan = acts.length + 1;
+    const dimNombreCorto = abreviarDimensionSabana(dim.NOMBRE);
+    const bgHeader = dim.ES_EXTRACURRICULAR === 'SI' ? 'bg-amber-700 text-white' : 'bg-indigo-900 text-white';
+
+    thGrupos += `
+      <th colspan="${colspan}" class="${bgHeader} py-1 px-2 text-center border-r border-indigo-700 uppercase">
+        <div class="flex items-center justify-center gap-1.5">
+          <span title="${mayus(dim.NOMBRE)}">${dimNombreCorto} (${dim.PUNTAJE_MAX})</span>
+          <button data-nueva-act="${dim.ID_DIM}" title="Agregar actividad en ${mayus(dim.NOMBRE)}"
+            class="bg-white/20 hover:bg-white/30 text-white px-1.5 py-0.5 rounded text-[11px] font-black leading-none">+</button>
+        </div>
+      </th>
+    `;
+
+    acts.forEach(act => {
+      const activaBadge = calculo.actividadesActivas.has(act.ID_ACT) ? '' : 'opacity-60';
+      thSubcolumnas += construirCeldaSubcolumnaActividad(act, false, activaBadge);
+    });
+
+    thSubcolumnas += `
+      <th class="bg-indigo-100 text-indigo-950 py-1 px-1 text-center font-black border-r border-slate-300 min-w-[30px] align-middle">
+        <div class="flex items-center justify-center h-[88px]">
+          <span class="texto-vertical-fijo font-black">TOTAL ${dimNombreCorto}</span>
+        </div>
+      </th>
+    `;
+  });
+
+  // 2.1 Bloque Extracurricular Directo por Curso (Colapsable)
+  if (estadoSabana.mostrarExtra) {
+    const colSpanExtra = actsExtraCurso.length + 1;
+    thGrupos += `
+      <th colspan="${colSpanExtra}" class="bg-amber-600 text-white py-1 px-2 text-center border-r border-amber-500 uppercase">
+        <div class="flex items-center justify-center gap-1">
+          <span>EXTRA</span>
+          <button data-nueva-act="EXTRA_CURSO" title="Agregar nota extracurricular"
+            class="bg-white/25 hover:bg-white/40 text-white px-1.5 py-0.5 rounded text-[11px] font-black leading-none">+</button>
+        </div>
+      </th>
+    `;
+    actsExtraCurso.forEach(act => {
+      thSubcolumnas += construirCeldaSubcolumnaActividad(act, true);
+    });
+    thSubcolumnas += `
+      <th class="bg-amber-100 text-amber-950 py-1 px-1 text-center font-black border-r border-slate-300 min-w-[30px] align-middle">
+        <div class="flex items-center justify-center h-[88px]">
+          <span class="texto-vertical-fijo font-black">+PTS</span>
+        </div>
+      </th>
+    `;
+  }
+
+  // 3. Nota Final del Periodo
+  thGrupos += `
+    <th rowspan="2" class="bg-emerald-900 text-white py-1 px-1.5 text-center font-black border-r border-emerald-700 min-w-[34px] align-middle">
+      <div class="flex items-center justify-center h-[112px]">
+        <span class="texto-vertical-fijo font-black text-white">NOTA PERIODO</span>
+      </div>
+    </th>
+  `;
+
+  // 4. Bloque Resumen Acumulado (Colapsable)
+  if (estadoSabana.mostrarResumen && resumenAnual) {
+    const colsResumen = resumenAnual.periodos.length + 1;
+    thGrupos += `<th colspan="${colsResumen}" class="bg-slate-800 text-amber-300 py-1 px-2 text-center border-r border-slate-700 uppercase">RESUMEN ACUMULADO</th>`;
+    resumenAnual.periodos.forEach((p, idxP) => {
+      thSubcolumnas += `<th title="${mayus(p.NOMBRE)}" class="bg-slate-700 text-white py-1 px-2 text-center text-[11px] font-extrabold border-r border-slate-600 align-bottom pb-2 uppercase">${idxP + 1}T</th>`;
+    });
+    thSubcolumnas += `<th title="PROMEDIO ANUAL" class="bg-slate-900 text-amber-300 py-1 px-2.5 text-center text-[11px] font-black border-r border-slate-700 align-bottom pb-2 uppercase">A</th>`;
+  }
+
+  // 5. Bloque Auxiliar / Rúbricas (Colapsable)
+  if (estadoSabana.mostrarAuxiliar) {
+    if (!auxGrupos.length) {
+      thGrupos += `
+        <th rowspan="2" class="bg-purple-900 text-white py-1.5 px-3 text-center uppercase">
+          <div class="flex flex-col items-center gap-1">
+            <span>AUXILIAR / RÚBRICAS</span>
+            <button data-nuevo-aux-grupo="1" class="bg-white/20 hover:bg-white/35 text-white px-2.5 py-1 rounded-lg text-[10px] font-black uppercase">+ RÚBRICA</button>
+          </div>
+        </th>
+      `;
+    } else {
+      auxGrupos.forEach((g, idxG) => {
+        const spanG = g.subcriterios.length + 1;
+        const etiquetaCalc = g.TIPO_CALCULO === 'PROMEDIO' ? 'PROM' : 'SUMA';
+        const tituloGrupoMayus = mayus(g.TITULO);
+        thGrupos += `
+          <th colspan="${spanG}" class="bg-purple-900 text-white py-1 px-2 text-center border-r border-purple-700 uppercase">
+            <div class="flex items-center justify-center gap-1 flex-wrap">
+              <span class="truncate max-w-[130px]" title="${tituloGrupoMayus}">${tituloGrupoMayus}</span>
+              <button data-toggle-calc-aux="${g.ID_GRUPO}" title="Cambiar fórmula entre Suma y Promedio redondeado"
+                class="bg-purple-700 hover:bg-purple-600 text-amber-200 px-1.5 py-0.5 rounded text-[9px] font-black uppercase">${etiquetaCalc}</button>
+              <button data-nuevo-sub="${g.ID_GRUPO}" title="Agregar subcriterio"
+                class="bg-white/20 hover:bg-white/35 text-white px-1.5 py-0.5 rounded text-[10px] font-black uppercase">+SUB</button>
+              <button data-del-aux-grupo="${g.ID_GRUPO}" title="Eliminar rúbrica"
+                class="text-rose-300 hover:text-white px-1 text-[11px] font-black">×</button>
+              ${idxG === auxGrupos.length - 1 ? `<button data-nuevo-aux-grupo="1" title="Nueva rúbrica auxiliar" class="bg-emerald-500/80 hover:bg-emerald-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black uppercase">+RÚB</button>` : ''}
             </div>
-            <button id="btnSemanaHoy" class="text-[11px] font-bold text-indigo-600 hover:underline px-1">Hoy</button>
-          </div>
+          </th>
+        `;
 
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnToggleExpandirSabana" title="Expandir sábana para ver más filas"
-              class="bg-indigo-100 hover:bg-indigo-200 text-indigo-900 border border-indigo-300 text-xs font-bold px-2.5 py-1 rounded-lg">
-              ⛶ Expandir
-            </button>
-            <button id="btnToggleExtraSabana" title="Mostrar u ocultar columna Extra"
-              class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold px-2.5 py-1 rounded-lg">
-              🏅 Extra
-            </button>
-            <button id="btnToggleResumenSabana" class="bg-slate-800 hover:bg-slate-900 text-amber-300 text-xs font-bold px-2.5 py-1 rounded-lg">
-              📊 Resumen Anual
-            </button>
-            <button id="btnToggleAuxiliarSabana" class="bg-purple-800 hover:bg-purple-900 text-purple-100 text-xs font-bold px-2.5 py-1 rounded-lg">
-              🧮 Auxiliar / Rúbricas
-            </button>
-            <button id="btnExportSabanaExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg">
-              📗 Excel Notas
-            </button>
-            <button id="btnExportSabanaPdf" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg">
-              📕 PDF Notas
-            </button>
-          </div>
-        </div>
+        g.subcriterios.forEach(sub => {
+          thSubcolumnas += construirCeldaSubcriterioAux(g, sub);
+        });
 
-        <div id="contenedorTablaSabana" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-148px)]"></div>
-      </section>
-
-      <!-- MÓDULO 2: CONTROL DE ASISTENCIA -->
-      <section id="vistaAsistencia" class="vista-modulo hidden space-y-3">
-        <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-          <div>
-            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Unidad Educativa:</label>
-            <select id="asisSelectColegio" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          </div>
-          <div>
-            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Curso / Área:</label>
-            <select id="asisSelectCurso" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          </div>
-          <div>
-            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Trimestre / Periodo:</label>
-            <select id="asisSelectPeriodo" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          </div>
-          <div>
-            <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Fecha pase de lista:</label>
-            <input type="date" id="asisFechaPase" class="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold">
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div class="p-3 bg-slate-50 border-b flex items-center justify-between">
-              <h2 class="text-xs font-extrabold uppercase text-slate-700">Pase de Lista Diario</h2>
-              <button id="btnTodosPresentes" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl">
-                ✅ Todos Presentes
+        thSubcolumnas += `
+          <th class="bg-purple-200 text-purple-950 p-1 text-center text-[10px] font-black border-r border-purple-300 min-w-[60px] align-bottom uppercase">
+            <div class="flex flex-col items-center justify-between h-[88px]">
+              <button data-transferir-aux="${g.ID_GRUPO}" title="Copiar esta columna hacia un criterio oficial de la sábana"
+                class="bg-purple-800 hover:bg-purple-950 text-white px-1.5 py-0.5 rounded text-[9px] font-black leading-tight uppercase">
+                ⬅ PASAR
               </button>
+              <span class="pb-1">${g.TIPO_CALCULO === 'PROMEDIO' ? 'PROM' : 'SUMA'}</span>
             </div>
-            <div class="overflow-y-auto max-h-[65vh]">
-              <table class="w-full text-xs text-left">
-                <thead class="bg-slate-100 text-slate-600 sticky top-0">
-                  <tr>
-                    <th class="py-2 px-3">#</th>
-                    <th class="py-2 px-3">Estudiante</th>
-                    <th class="py-2 px-3 text-right">Estado</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyPaseAsistencia"></tbody>
-              </table>
-            </div>
-          </div>
+          </th>
+        `;
+      });
+    }
+  }
 
-          <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div class="p-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-xs font-extrabold uppercase text-slate-700">Consolidado del Periodo</h2>
-                <p id="lblDiasRegistradosRango" class="text-[11px] text-slate-500">0 llamadas registradas</p>
-              </div>
-              <div class="flex gap-1.5">
-                <button id="btnExportAsisExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl">
-                  📗 Excel Asistencia
-                </button>
-                <button id="btnExportAsisPdf" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl">
-                  📕 PDF Asistencia
-                </button>
-              </div>
-            </div>
-            <div class="overflow-x-auto overflow-y-auto max-h-[65vh]">
-              <table class="w-full text-xs text-left">
-                <thead id="theadHistorialAsistencia" class="bg-slate-100 text-slate-600 sticky top-0">
-                  <tr>
-                    <th class="py-2 px-2">#</th>
-                    <th class="py-2 px-2">Estudiante</th>
-                    <th class="py-2 px-2 text-center text-emerald-700">P</th>
-                    <th class="py-2 px-2 text-center text-rose-600">F</th>
-                    <th class="py-2 px-2 text-center text-amber-600">R</th>
-                    <th class="py-2 px-2 text-center text-sky-700">L</th>
-                    <th class="py-2 px-2 text-right">%</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyHistorialAsistencia"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
+  const filtroTxt = estadoSabana.busqueda.toLowerCase();
+  const filasFiltradas = calculo.resultadosEstudiantes.filter(r =>
+    r.estudiante.APELLIDOS_NOMBRES.toLowerCase().includes(filtroTxt)
+  );
 
-      <!-- MÓDULO 3: REGISTRO DE COMPORTAMIENTO -->
-      <section id="vistaComportamiento" class="vista-modulo hidden space-y-4">
-        <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <select id="compSelectColegio" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          <select id="compSelectCurso" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          <select id="compFiltroTipo" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-            <option value="TODOS">Todos los reportes</option>
-            <option value="Mérito / Positivo">Mérito / Positivo</option>
-            <option value="Llamada de atención">Llamada de atención</option>
-            <option value="Incumplimiento">Incumplimiento</option>
-            <option value="Citación a padres">Citación a padres</option>
-          </select>
-        </div>
+  const tbodyHtml = filasFiltradas.map((res, rowIdx) => {
+    const est = res.estudiante;
+    let colIdx = 0;
+    let celdas = `
+      <td class="sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200 select-none">${rowIdx + 1}</td>
+      <td class="sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap select-none">${mayus(est.APELLIDOS_NOMBRES)}</td>
+    `;
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3 h-fit">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">Nuevo Reporte / Observación</h2>
-            <form id="formComportamiento" class="space-y-2.5">
-              <input type="hidden" id="hdnIdComp">
-              <div>
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Estudiante:</label>
-                <select id="compSelectEstudiante" required class="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <div>
-                  <label class="block text-[11px] font-bold text-slate-600 mb-1">Fecha:</label>
-                  <input type="date" id="compFecha" required class="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
-                </div>
-                <div>
-                  <label class="block text-[11px] font-bold text-slate-600 mb-1">Tipo:</label>
-                  <select id="compTipo" class="w-full border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold">
-                    <option value="Llamada de atención">Llamada de atención</option>
-                    <option value="Incumplimiento">Incumplimiento</option>
-                    <option value="Citación a padres">Citación a padres</option>
-                    <option value="Mérito / Positivo">Mérito / Positivo</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-600 mb-1">Detalle / Descripción:</label>
-                <textarea id="compDetalle" rows="3" required placeholder="Describa la situación ocurrida en aula..."
-                  class="w-full border border-slate-300 rounded-xl p-2.5 text-xs outline-none focus:border-indigo-600"></textarea>
-              </div>
-              <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 rounded-xl">
-                Guardar Reporte
-              </button>
-            </form>
-          </div>
-
-          <div class="lg:col-span-2 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">Historial del Curso</h2>
-            <div id="listaHistorialComportamiento" class="space-y-2 max-h-[65vh] overflow-y-auto"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- MÓDULO 4: RENDIMIENTO Y FICHA INDIVIDUAL -->
-      <section id="vistaRendimiento" class="vista-modulo hidden space-y-4">
-        <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
-          <select id="rendSelectColegio" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          <select id="rendSelectCurso" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          <select id="rendSelectEstudiante" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"></select>
-          <button id="btnExportFichaPdf" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2 px-3 rounded-xl">
-            📕 Imprimir Ficha PDF
-          </button>
-        </div>
-
-        <div id="contenedorFichaRendimiento" class="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm"></div>
-      </section>
-
-      <!-- MÓDULO 5: ADMINISTRACIÓN -->
-      <section id="vistaAdmin" class="vista-modulo hidden space-y-4">
-        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.0 Datos del Docente (Encabezados de Reporte)</h2>
-            <span id="lblDocenteGuardado" class="hidden text-[11px] font-bold text-emerald-700">✅ Guardado</span>
-          </div>
-          <form id="formNombreDocente" class="flex flex-col sm:flex-row gap-2">
-            <input type="text" id="txtNombreDocenteAdmin" required placeholder="Apellidos y Nombres del Docente"
-              class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase">
-            <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl">
-              Guardar Nombre
+    // Celdas Asistencia Semanal
+    if (estadoSabana.mostrarAsistencia && fechasSemana.length) {
+      fechasSemana.forEach(f => {
+        const estAsis = mapaAsis.get(`${est.ID_EST}__${f.fecha}`) || '';
+        const clsColor = COLORES_ASISTENCIA[estAsis] || COLORES_ASISTENCIA[''];
+        celdas += `
+          <td class="py-0.5 px-1 text-center border-r border-slate-200 bg-sky-50/30">
+            <button data-asis-est="${est.ID_EST}" data-asis-fecha="${f.fecha}"
+              class="w-8 h-6 rounded border text-[11px] font-black transition ${clsColor}">
+              ${estAsis || '·'}
             </button>
-          </form>
-        </div>
+          </td>
+        `;
+      });
+    }
 
-        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.1 Unidades Educativas y Régimen</h2>
-          <form id="formColegio" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input type="hidden" id="hdnIdColegio">
-            <input type="text" id="txtNombreColegio" required placeholder="Nombre Unidad Educativa"
-              class="sm:col-span-2 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold">
-            <input type="number" id="txtGestionColegio" required value="2026"
-              class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-center">
-            <select id="selTipoPeriodo" class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-semibold">
-              <option value="Trimestral">Trimestral</option>
-              <option value="Bimestral">Bimestral</option>
-              <option value="Semestral">Semestral</option>
-              <option value="Anual">Anual</option>
-            </select>
-            <button type="submit" class="sm:col-span-4 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2 rounded-xl">
-              Guardar Unidad Educativa
-            </button>
-          </form>
-          <div id="listaColegiosAdmin" class="space-y-1.5"></div>
-        </div>
+    // Celdas Dimensiones + Actividades
+    calculo.dimensiones.forEach(dim => {
+      const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
+      acts.forEach(act => {
+        const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
+        const maxPermitido = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX;
+        const cActual = colIdx++;
+        celdas += `
+          <td class="p-0 text-center border-r border-slate-200 min-w-[54px]">
+            <input type="number" min="0" max="${maxPermitido}" step="1"
+              data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
+              data-row="${rowIdx}" data-col="${cActual}" data-max="${maxPermitido}"
+              value="${val !== undefined ? val : ''}"
+              class="celda-nota-excel w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none">
+          </td>
+        `;
+      });
+      const subDim = res.detalleDimensiones[dim.ID_DIM] ?? 0;
+      celdas += `<td data-sub-dim="${dim.ID_DIM}" class="py-0.5 px-1.5 text-center font-black text-indigo-950 bg-indigo-50/60 border-r border-slate-200 select-none">${subDim}</td>`;
+    });
 
-        <div class="bg-indigo-50 border border-indigo-200 p-3 rounded-2xl flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-extrabold text-indigo-950">Configurando actualmente:</span>
-          <select id="adminSelectColegio" class="border border-indigo-300 bg-white rounded-xl px-3 py-1.5 text-xs font-bold text-indigo-950 min-w-[260px]"></select>
-        </div>
+    // Celdas Extracurricular Directo (Colapsable)
+    if (estadoSabana.mostrarExtra) {
+      actsExtraCurso.forEach(act => {
+        const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
+        const cActual = colIdx++;
+        celdas += `
+          <td class="p-0 text-center border-r border-amber-200 bg-amber-50/20 min-w-[54px]">
+            <input type="number" min="0" max="100" step="1"
+              data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
+              data-row="${rowIdx}" data-col="${cActual}" data-max="100"
+              value="${val !== undefined ? val : ''}"
+              class="celda-nota-excel w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none">
+          </td>
+        `;
+      });
+      celdas += `<td data-sub-extra="1" class="py-0.5 px-1.5 text-center font-black text-amber-800 bg-amber-50/60 border-r border-slate-200 select-none">${res.sumaExtracurricular}</td>`;
+    }
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.2 Periodos y Fechas de Cierre</h2>
-            <form id="formPeriodo" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="hidden" id="hdnIdPeriodo">
-              <input type="text" id="txtNombrePeriodo" required placeholder="Ej. 1er Trimestre"
-                class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold">
-              <input type="date" id="txtInicioPeriodo" required class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs">
-              <input type="date" id="txtFinPeriodo" required class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs">
-              <button type="submit" class="sm:col-span-3 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2 rounded-xl">
-                Guardar Periodo
-              </button>
-            </form>
-            <div id="listaPeriodosAdmin" class="space-y-1.5"></div>
-          </div>
+    // Nota Periodo
+    const aprobado = res.notaFinalPeriodo >= 51;
+    const colorFinal = aprobado ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900';
+    celdas += `<td data-nota-final="1" class="py-0.5 px-1.5 text-center font-black text-sm ${colorFinal} border-r border-slate-200 select-none">${res.notaFinalPeriodo}</td>`;
 
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div class="flex items-center justify-between">
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.3 Dimensiones y Modo Individual</h2>
-              <span id="lblSumaDimensiones" class="text-[11px] font-bold text-indigo-700">Total: 0 pts</span>
-            </div>
-            <form id="formDimension" class="grid grid-cols-2 sm:grid-cols-6 gap-2">
-              <input type="hidden" id="hdnIdDim">
-              <input type="text" id="txtNombreDim" required placeholder="Ej. Saber / Auto"
-                class="col-span-2 sm:col-span-2 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold">
-              <input type="number" id="txtPuntajeDim" required min="1" max="100" placeholder="Pts"
-                class="border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold text-center">
-              <select id="selModoDim" class="col-span-1 sm:col-span-2 border border-slate-300 rounded-xl px-2 py-2 text-xs font-semibold">
-                <option value="DIRECTO_PESO">Directo sobre peso</option>
-                <option value="PONDERADO_100">Sobre 100 ponderado</option>
-              </select>
-              <input type="number" id="txtOrdenDim" required min="1" max="20" value="1" placeholder="Orden"
-                class="border border-slate-300 rounded-xl px-2 py-2 text-xs text-center">
-              <label class="col-span-2 sm:col-span-3 inline-flex items-center gap-2 text-xs font-semibold text-slate-700 px-1">
-                <input type="checkbox" id="chkExtraDim" class="accent-amber-600">
-                <span>Es Extracurricular (+suma al promedio)</span>
-              </label>
-              <button type="submit" class="col-span-2 sm:col-span-3 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2 rounded-xl">
-                Guardar Dimensión
-              </button>
-            </form>
-            <div id="listaDimensionesAdmin" class="space-y-1.5"></div>
-          </div>
-        </div>
+    // Celdas Resumen Acumulado
+    if (estadoSabana.mostrarResumen && resumenAnual) {
+      const infoAnual = mapaAnual.get(est.ID_EST);
+      resumenAnual.periodos.forEach(p => {
+        const nPer = infoAnual?.notasPeriodos[p.ID_PERIODO] ?? 0;
+        celdas += `<td data-res-per="${p.ID_PERIODO}" class="py-0.5 px-2 text-center font-bold text-slate-700 bg-slate-50 border-r border-slate-200 select-none">${nPer}</td>`;
+      });
+      const nAnual = infoAnual?.promedioAnual ?? 0;
+      const colorAnual = nAnual >= 51 ? 'text-emerald-700' : 'text-rose-600';
+      celdas += `<td data-res-anual="1" class="py-0.5 px-2 text-center font-black text-sm bg-slate-100 ${colorAnual} border-r border-slate-200 select-none">${nAnual}</td>`;
+    }
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.4 Cursos y Días de Clase</h2>
-            <form id="formCurso" class="space-y-2">
-              <input type="hidden" id="hdnIdCurso">
-              <div class="grid grid-cols-2 gap-2">
-                <input type="text" id="txtNombreCurso" required placeholder="Curso (ej. 5TO A)"
-                  class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
-                <input type="text" id="txtAreaCurso" required value="MATEMÁTICA" placeholder="Área"
-                  class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
-              </div>
-              <div id="contenedorDiasCurso" class="flex flex-wrap gap-1.5"></div>
-              <button type="submit" class="w-full bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2 rounded-xl">
-                Guardar Curso
-              </button>
-            </form>
-            <div id="listaCursosAdmin" class="space-y-1.5"></div>
-          </div>
+    // Celdas Auxiliar / Rúbricas (Colapsable)
+    if (estadoSabana.mostrarAuxiliar) {
+      if (!auxGrupos.length) {
+        celdas += `<td class="py-0.5 px-2 text-center text-slate-300 bg-purple-50/20 select-none">-</td>`;
+      } else {
+        auxGrupos.forEach(g => {
+          let suma = 0;
+          let count = 0;
+          g.subcriterios.forEach(sub => {
+            const val = mapaAuxNotas.get(`${est.ID_EST}__${sub.id}`);
+            if (val !== undefined) {
+              suma += val;
+              count++;
+            }
+            const cActual = colIdx++;
+            celdas += `
+              <td class="p-0 text-center border-r border-purple-200 bg-purple-50/15 min-w-[54px]">
+                <input type="number" min="0" max="100" step="any"
+                  data-aux-est="${est.ID_EST}" data-aux-sub="${sub.id}"
+                  data-row="${rowIdx}" data-col="${cActual}" data-max="100"
+                  value="${val !== undefined ? val : ''}"
+                  class="celda-nota-excel w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none">
+              </td>
+            `;
+          });
+          const resultadoAux = count === 0
+            ? ''
+            : (g.TIPO_CALCULO === 'PROMEDIO' ? Math.round(suma / count) : Math.round(suma));
+          celdas += `<td data-aux-res="${g.ID_GRUPO}" class="py-0.5 px-2 text-center font-black text-purple-950 bg-purple-100/80 border-r border-purple-300 select-none">${resultadoAux}</td>`;
+        });
+      }
+    }
 
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.5 Nómina de Estudiantes</h2>
-              <div class="flex items-center gap-2">
-                <span id="lblTotalEstudiantesCurso" class="text-[11px] font-bold text-slate-500">0 estudiantes</span>
-                <button type="button" id="btnVaciarCurso" title="Quitar todos los estudiantes de este curso"
-                  class="text-[11px] font-bold text-rose-600 hover:bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200">
-                  🗑️ Vaciar curso
-                </button>
-              </div>
-            </div>
+    return `<tr data-est-row="${est.ID_EST}" class="hover:bg-slate-50/90 border-b border-slate-200">${celdas}</tr>`;
+  }).join('');
 
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="selectCursoEstudiantes" class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold"></select>
-              <label class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl cursor-pointer">
-                📄 Importar PDF SIE
-                <input type="file" id="filePdfSie" accept="application/pdf" class="hidden">
-              </label>
-            </div>
+  contenedor.innerHTML = `
+    <table class="w-full text-xs border-collapse">
+      <thead class="sticky top-0 z-20 shadow-xs">
+        <tr>${thGrupos}</tr>
+        <tr>${thSubcolumnas}</tr>
+      </thead>
+      <tbody>${tbodyHtml || '<tr><td colspan="14" class="p-6 text-center text-slate-400">Sin estudiantes para mostrar.</td></tr>'}</tbody>
+    </table>
+  `;
 
-            <form id="formEstudianteIndividual" class="grid grid-cols-2 sm:grid-cols-6 gap-1.5">
-              <input type="hidden" id="hdnIdEst">
-              <input type="text" id="txtRudeEst" placeholder="Código RUDE"
-                class="col-span-2 sm:col-span-2 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-mono">
-              <input type="text" id="txtNombreEst" required placeholder="Apellidos y Nombres"
-                class="col-span-2 sm:col-span-4 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
-              <select id="selGeneroEst" class="border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold">
-                <option value="M">M</option>
-                <option value="F">F</option>
-              </select>
-              <input type="text" id="txtCiEst" placeholder="CI (Portal)"
-                class="sm:col-span-2 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs">
-              <input type="date" id="txtNacEst" title="Fecha Nacimiento (Portal)"
-                class="col-span-2 sm:col-span-3 border border-slate-300 rounded-xl px-2 py-1.5 text-xs">
-              <button type="submit" class="col-span-2 sm:col-span-6 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-1.5 rounded-xl">
-                Guardar Estudiante
-              </button>
-            </form>
+  if (focoDestino) {
+    const siguienteInput = contenedor.querySelector(
+      `input.celda-nota-excel[data-row="${focoDestino.row}"][data-col="${focoDestino.col}"]`
+    );
+    if (siguienteInput) {
+      siguienteInput.focus();
+      siguienteInput.select();
+      asegurarCeldaVisible(siguienteInput);
+    }
+  }
+}
 
-            <div class="overflow-x-auto overflow-y-auto max-h-64 border border-slate-200 rounded-xl">
-              <table class="w-full text-xs text-left">
-                <thead class="bg-slate-100 text-slate-600 sticky top-0">
-                  <tr>
-                    <th class="py-1.5 px-2">#</th>
-                    <th class="py-1.5 px-2">RUDE</th>
-                    <th class="py-1.5 px-2">Apellidos y Nombres</th>
-                    <th class="py-1.5 px-2 text-center">Gén.</th>
-                    <th class="py-1.5 px-2">CI</th>
-                    <th class="py-1.5 px-2">F. Nac.</th>
-                    <th class="py-1.5 px-2 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody id="tbodyEstudiantesAdmin" class="divide-y divide-slate-100"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-    </main>
-  </div>
+function aplicarModoExpandidoSabana() {
+  const header = document.getElementById('headerPrincipalDocente');
+  const barraFiltros = document.getElementById('barraFiltrosSabana');
+  const banner = document.getElementById('bannerAlertaPeriodo');
+  const tabla = document.getElementById('contenedorTablaSabana');
+  const btnExpandir = document.getElementById('btnToggleExpandirSabana');
 
-  <script type="module" src="./js/app.js"></script>
-</body>
-</html>
+  if (estadoSabana.expandido) {
+    header?.classList.add('hidden');
+    barraFiltros?.classList.add('hidden');
+    banner?.classList.add('hidden');
+    tabla.classList.remove('max-h-[calc(100vh-148px)]');
+    tabla.classList.add('max-h-[calc(100vh-54px)]');
+    if (btnExpandir) btnExpandir.textContent = '🗗 Normal';
+  } else {
+    header?.classList.remove('hidden');
+    barraFiltros?.classList.remove('hidden');
+    tabla.classList.remove('max-h-[calc(100vh-54px)]');
+    tabla.classList.add('max-h-[calc(100vh-148px)]');
+    if (btnExpandir) btnExpandir.textContent = '⛶ Expandir';
+  }
+}
+
+function asignarEventosSabana() {
+  document.getElementById('sabanaSelectColegio').addEventListener('change', actualizarSelectoresDependientesSabana);
+  document.getElementById('sabanaSelectCurso').addEventListener('change', () => renderizarGrillaSabana());
+  document.getElementById('sabanaSelectPeriodo').addEventListener('change', () => renderizarGrillaSabana());
+
+  document.getElementById('txtBuscarEstSabana').addEventListener('input', (e) => {
+    estadoSabana.busqueda = e.target.value;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnToggleExpandirSabana')?.addEventListener('click', () => {
+    estadoSabana.expandido = !estadoSabana.expandido;
+    aplicarModoExpandidoSabana();
+  });
+
+  document.getElementById('btnToggleAsistenciaSabana').addEventListener('click', () => {
+    estadoSabana.mostrarAsistencia = !estadoSabana.mostrarAsistencia;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnToggleExtraSabana')?.addEventListener('click', () => {
+    estadoSabana.mostrarExtra = !estadoSabana.mostrarExtra;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnToggleResumenSabana').addEventListener('click', () => {
+    estadoSabana.mostrarResumen = !estadoSabana.mostrarResumen;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnToggleAuxiliarSabana').addEventListener('click', () => {
+    estadoSabana.mostrarAuxiliar = !estadoSabana.mostrarAuxiliar;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnSemanaAnterior').addEventListener('click', () => {
+    estadoSabana.offsetSemanas--;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnSemanaSiguiente').addEventListener('click', () => {
+    estadoSabana.offsetSemanas++;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnSemanaHoy').addEventListener('click', () => {
+    estadoSabana.offsetSemanas = 0;
+    renderizarGrillaSabana();
+  });
+
+  document.getElementById('btnExportSabanaExcel').addEventListener('click', () => {
+    const idCol = document.getElementById('sabanaSelectColegio').value;
+    const idCur = document.getElementById('sabanaSelectCurso').value;
+    const idPer = document.getElementById('sabanaSelectPeriodo').value;
+    exportarSabanaExcel(obtenerDBLocal(), idCol, idCur, idPer);
+  });
+
+  document.getElementById('btnExportSabanaPdf').addEventListener('click', () => {
+    const idCol = document.getElementById('sabanaSelectColegio').value;
+    const idCur = document.getElementById('sabanaSelectCurso').value;
+    const idPer = document.getElementById('sabanaSelectPeriodo').value;
+    exportarSabanaPDF(obtenerDBLocal(), idCol, idCur, idPer);
+  });
+
+  const contenedor = document.getElementById('contenedorTablaSabana');
+
+  contenedor.addEventListener('focusin', (e) => {
+    if (e.target.classList.contains('celda-nota-excel')) {
+      e.target.select();
+    }
+  });
+
+  contenedor.addEventListener('keydown', (e) => {
+    if (!e.target.classList.contains('celda-nota-excel')) return;
+
+    const teclasNav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'];
+    if (!teclasNav.includes(e.key)) return;
+
+    e.preventDefault();
+    const row = Number(e.target.dataset.row);
+    const col = Number(e.target.dataset.col);
+
+    let nextRow = row;
+    let nextCol = col;
+
+    if (e.key === 'ArrowUp') nextRow = row - 1;
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') nextRow = row + 1;
+    else if (e.key === 'ArrowLeft') nextCol = col - 1;
+    else if (e.key === 'ArrowRight') nextCol = col + 1;
+
+    const destino = contenedor.querySelector(
+      `input.celda-nota-excel[data-row="${nextRow}"][data-col="${nextCol}"]`
+    );
+
+    if (destino) {
+      destino.focus();
+      asegurarCeldaVisible(destino);
+    }
+  });
+
+  contenedor.addEventListener('paste', async (e) => {
+    if (!e.target.classList.contains('celda-nota-excel')) return;
+
+    const textoPegado = (e.clipboardData || window.clipboardData).getData('text');
+    if (!textoPegado) return;
+    if (!textoPegado.includes('\n') && !textoPegado.includes('\t')) return;
+
+    e.preventDefault();
+    const filaInicio = Number(e.target.dataset.row);
+    const colInicio = Number(e.target.dataset.col);
+
+    const filasPegadas = textoPegado
+      .replace(/\r/g, '')
+      .split('\n')
+      .filter((linea, idx, arr) => !(idx === arr.length - 1 && linea.trim() === ''));
+
+    const db = obtenerDBLocal();
+    const loteOficial = [];
+    const loteAux = [];
+
+    filasPegadas.forEach((linea, offsetFila) => {
+      const columnasPegadas = linea.split('\t');
+      columnasPegadas.forEach((valorRaw, offsetCol) => {
+        const inputCelda = contenedor.querySelector(
+          `input.celda-nota-excel[data-row="${filaInicio + offsetFila}"][data-col="${colInicio + offsetCol}"]`
+        );
+        if (!inputCelda) return;
+
+        const maxPermitido = Number(inputCelda.dataset.max || 100);
+        const limpio = valorRaw.trim().replace(',', '.');
+        let notaVal = '';
+        if (limpio !== '' && !isNaN(Number(limpio))) {
+          notaVal = Math.max(0, Math.min(maxPermitido, Number(limpio)));
+        }
+
+        if (inputCelda.dataset.notaEst) {
+          const idEst = inputCelda.dataset.notaEst;
+          const idAct = inputCelda.dataset.notaAct;
+          const notaRedondeada = notaVal === '' ? '' : Math.round(notaVal);
+          const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
+          if (idx >= 0) {
+            if (notaRedondeada === '') db.calificaciones.splice(idx, 1);
+            else db.calificaciones[idx].NOTA = notaRedondeada;
+          } else if (notaRedondeada !== '') {
+            db.calificaciones.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaRedondeada });
+          }
+          loteOficial.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaRedondeada });
+        } else if (inputCelda.dataset.auxEst) {
+          const idEst = inputCelda.dataset.auxEst;
+          const idSub = inputCelda.dataset.auxSub;
+          db.auxNotas = db.auxNotas || [];
+          const idx = db.auxNotas.findIndex(c => c.ID_EST === idEst && c.ID_SUB === idSub);
+          if (idx >= 0) {
+            if (notaVal === '') db.auxNotas.splice(idx, 1);
+            else db.auxNotas[idx].NOTA = notaVal;
+          } else if (notaVal !== '') {
+            db.auxNotas.push({ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal });
+          }
+          loteAux.push({ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal });
+        }
+      });
+    });
+
+    if (loteOficial.length > 0 || loteAux.length > 0) {
+      guardarDBLocal(db);
+      renderizarGrillaSabana({ row: filaInicio, col: colInicio });
+      mostrarToastSabana(`Se pegaron ${loteOficial.length + loteAux.length} calificaciones`);
+      if (loteOficial.length > 0) {
+        await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteOficial });
+      }
+      if (loteAux.length > 0) {
+        await enviarConRespaldoOffline('guardarAuxNotasLote', { notas: loteAux });
+      }
+    }
+  });
+
+  contenedor.addEventListener('click', async (e) => {
+    const db = obtenerDBLocal();
+    const idCur = document.getElementById('sabanaSelectCurso').value;
+    const idPer = document.getElementById('sabanaSelectPeriodo').value;
+
+    // Botón ✓P en cabecera de fecha: marca todos Presentes en esa fecha
+    const btnTodosP = e.target.closest('[data-asis-todos-fecha]');
+    if (btnTodosP) {
+      const fecha = btnTodosP.dataset.asisTodosFecha;
+      const estsCurso = db.estudiantes.filter(st => st.ID_CURSO === idCur && st.ESTADO !== 'RETIRADO');
+      if (!estsCurso.length) return;
+
+      const loteAsis = [];
+      estsCurso.forEach(est => {
+        const idxExist = db.asistencia.findIndex(
+          a => a.ID_EST === est.ID_EST && a.ID_CURSO === idCur && a.FECHA === fecha
+        );
+        if (idxExist >= 0) db.asistencia[idxExist].ESTADO = 'P';
+        else db.asistencia.push({ ID_EST: est.ID_EST, ID_CURSO: idCur, FECHA: fecha, ESTADO: 'P' });
+        loteAsis.push({ ID_EST: est.ID_EST, ID_CURSO: idCur, FECHA: fecha, ESTADO: 'P' });
+      });
+
+      guardarDBLocal(db);
+      contenedor.querySelectorAll(`button[data-asis-fecha="${fecha}"]`).forEach(btn => {
+        btn.textContent = 'P';
+        btn.className = `w-8 h-6 rounded border text-[11px] font-black transition ${COLORES_ASISTENCIA['P']}`;
+      });
+      mostrarToastSabana(`Todos marcados Presentes (${fecha})`);
+      await enviarConRespaldoOffline('guardarAsistenciaLote', { registros: loteAsis });
+      return;
+    }
+
+    const btnNueva = e.target.closest('[data-nueva-act]');
+    if (btnNueva) {
+      const idDim = btnNueva.dataset.nuevaAct;
+      const dimObj = db.dimensiones.find(d => d.ID_DIM === idDim);
+      const titulo = await abrirModalTexto({
+        titulo: idDim === 'EXTRA_CURSO' ? 'Nueva Actividad Extra' : `Nuevo Criterio — ${dimObj ? mayus(dimObj.NOMBRE) : ''}`,
+        subtitulo: 'Se añadirá como columna en el periodo actual',
+        label: 'Descripción del criterio o actividad evaluativa',
+        placeholder: idDim === 'EXTRA_CURSO' ? 'Ej. BANDA DE MÚSICA' : 'Ej. RESOLUCIÓN DE ECUACIONES LINEALES'
+      });
+      if (!titulo) return;
+
+      const nueva = {
+        ID_ACT: generarId('ACT'),
+        ID_CURSO: idCur,
+        ID_PERIODO: idPer,
+        ID_DIM: idDim,
+        TITULO: titulo.toUpperCase(),
+        FECHA: new Date().toISOString().split('T')[0]
+      };
+      db.actividades.push(nueva);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarActividad', { payload: nueva });
+      return;
+    }
+
+    const btnEdit = e.target.closest('[data-edit-act]');
+    if (btnEdit) {
+      const idAct = btnEdit.dataset.editAct;
+      const act = db.actividades.find(a => a.ID_ACT === idAct);
+      if (!act) return;
+
+      const nuevoTitulo = await abrirModalTexto({
+        titulo: 'Editar Criterio de Evaluación',
+        label: 'Descripción del criterio',
+        valorInicial: mayus(act.TITULO),
+        textoBoton: 'Actualizar'
+      });
+      if (!nuevoTitulo || nuevoTitulo === act.TITULO) return;
+
+      act.TITULO = nuevoTitulo.toUpperCase();
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarActividad', { payload: act });
+      return;
+    }
+
+    const btnDel = e.target.closest('[data-del-act]');
+    if (btnDel) {
+      const idAct = btnDel.dataset.delAct;
+      const act = db.actividades.find(a => a.ID_ACT === idAct);
+      const ok = await abrirModalConfirmar({
+        titulo: '¿Eliminar criterio evaluativo?',
+        mensaje: `Se eliminará "${act ? mayus(act.TITULO) : 'esta actividad'}" junto con todas las notas registradas en su columna.`
+      });
+      if (!ok) return;
+
+      db.actividades = db.actividades.filter(a => a.ID_ACT !== idAct);
+      db.calificaciones = db.calificaciones.filter(c => c.ID_ACT !== idAct);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('eliminarActividad', { id: idAct });
+      return;
+    }
+
+    if (e.target.closest('[data-nuevo-aux-grupo]')) {
+      const datos = await abrirModalNuevaRubricaAux();
+      if (!datos) return;
+
+      const subs = [{ id: generarId('SUB'), titulo: datos.primerSub.toUpperCase() }];
+      const nuevoGrupo = {
+        ID_GRUPO: generarId('AUXG'),
+        ID_CURSO: idCur,
+        ID_PERIODO: idPer,
+        TITULO: datos.titulo.toUpperCase(),
+        TIPO_CALCULO: datos.tipoCalculo,
+        SUBCRITERIOS_JSON: JSON.stringify(subs)
+      };
+
+      db.auxGrupos = db.auxGrupos || [];
+      db.auxGrupos.push(nuevoGrupo);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: nuevoGrupo });
+      return;
+    }
+
+    const btnToggleCalc = e.target.closest('[data-toggle-calc-aux]');
+    if (btnToggleCalc) {
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnToggleCalc.dataset.toggleCalcAux);
+      if (!grupo) return;
+      grupo.TIPO_CALCULO = grupo.TIPO_CALCULO === 'PROMEDIO' ? 'SUMA' : 'PROMEDIO';
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      mostrarToastSabana(`Fórmula cambiada a ${grupo.TIPO_CALCULO}`);
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnNuevoSub = e.target.closest('[data-nuevo-sub]');
+    if (btnNuevoSub) {
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnNuevoSub.dataset.nuevoSub);
+      if (!grupo) return;
+
+      const tituloSub = await abrirModalTexto({
+        titulo: `Nuevo Subcriterio — ${mayus(grupo.TITULO)}`,
+        label: 'Nombre del subcriterio de evaluación',
+        placeholder: 'Ej. ORGANIZACIÓN DE LA INFORMACIÓN, ORTOGRAFÍA...',
+        colorBoton: 'bg-purple-700 hover:bg-purple-800'
+      });
+      if (!tituloSub) return;
+
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+      subs.push({ id: generarId('SUB'), titulo: tituloSub.toUpperCase() });
+      grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnEditSub = e.target.closest('[data-edit-sub]');
+    if (btnEditSub) {
+      const [idGrupo, idSub] = btnEditSub.dataset.editSub.split('__');
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      if (!grupo) return;
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+      const sub = subs.find(s => s.id === idSub);
+      if (!sub) return;
+
+      const nuevo = await abrirModalTexto({
+        titulo: 'Editar Subcriterio',
+        label: 'Nombre del subcriterio',
+        valorInicial: mayus(sub.titulo),
+        textoBoton: 'Actualizar',
+        colorBoton: 'bg-purple-700 hover:bg-purple-800'
+      });
+      if (!nuevo || nuevo === sub.titulo) return;
+
+      sub.titulo = nuevo.toUpperCase();
+      grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnDelSub = e.target.closest('[data-del-sub]');
+    if (btnDelSub) {
+      const [idGrupo, idSub] = btnDelSub.dataset.delSub.split('__');
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      if (!grupo) return;
+
+      const ok = await abrirModalConfirmar({
+        titulo: '¿Eliminar subcriterio?',
+        mensaje: 'Se quitará esta columna auxiliar y sus notas ingresadas.'
+      });
+      if (!ok) return;
+
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]').filter(s => s.id !== idSub);
+      grupo.SUBCRITERIOS_JSON = JSON.stringify(subs);
+      db.auxNotas = (db.auxNotas || []).filter(n => n.ID_SUB !== idSub);
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('guardarAuxGrupo', { payload: grupo });
+      return;
+    }
+
+    const btnDelGrupo = e.target.closest('[data-del-aux-grupo]');
+    if (btnDelGrupo) {
+      const idGrupo = btnDelGrupo.dataset.delAuxGrupo;
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === idGrupo);
+      const ok = await abrirModalConfirmar({
+        titulo: '¿Eliminar toda la rúbrica auxiliar?',
+        mensaje: `Se eliminará "${grupo ? mayus(grupo.TITULO) : 'esta rúbrica'}" con todos sus subcriterios.`
+      });
+      if (!ok) return;
+
+      const subIds = grupo ? JSON.parse(grupo.SUBCRITERIOS_JSON || '[]').map(s => s.id) : [];
+      db.auxGrupos = (db.auxGrupos || []).filter(g => g.ID_GRUPO !== idGrupo);
+      db.auxNotas = (db.auxNotas || []).filter(n => !subIds.includes(n.ID_SUB));
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      await enviarConRespaldoOffline('eliminarAuxGrupo', { id: idGrupo, subIds });
+      return;
+    }
+
+    const btnTransferir = e.target.closest('[data-transferir-aux]');
+    if (btnTransferir) {
+      const grupo = (db.auxGrupos || []).find(g => g.ID_GRUPO === btnTransferir.dataset.transferirAux);
+      if (!grupo) return;
+
+      const actsCursoPer = db.actividades.filter(a => a.ID_CURSO === idCur && a.ID_PERIODO === idPer);
+      if (!actsCursoPer.length) {
+        mostrarToastSabana('Primero crea una actividad (+) en la dimensión destino.', 'error');
+        return;
+      }
+
+      const actDestino = await abrirModalTransferirAux(grupo, actsCursoPer, db.dimensiones);
+      if (!actDestino) return;
+
+      const dimDestino = db.dimensiones.find(d => d.ID_DIM === actDestino.ID_DIM);
+      const maxDestino = dimDestino
+        ? (dimDestino.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dimDestino.PUNTAJE_MAX))
+        : 100;
+
+      const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+      const estsCurso = db.estudiantes.filter(st => st.ID_CURSO === idCur && st.ESTADO !== 'RETIRADO');
+      const loteTransferido = [];
+
+      estsCurso.forEach(est => {
+        let suma = 0;
+        let count = 0;
+        subs.forEach(sub => {
+          const reg = (db.auxNotas || []).find(n => n.ID_EST === est.ID_EST && n.ID_SUB === sub.id);
+          if (reg && reg.NOTA !== '' && !isNaN(Number(reg.NOTA))) {
+            suma += Number(reg.NOTA);
+            count++;
+          }
+        });
+
+        if (count > 0) {
+          const bruto = grupo.TIPO_CALCULO === 'PROMEDIO' ? Math.round(suma / count) : Math.round(suma);
+          const notaFinal = Math.max(0, Math.min(maxDestino, bruto));
+          const idxNota = db.calificaciones.findIndex(c => c.ID_EST === est.ID_EST && c.ID_ACT === actDestino.ID_ACT);
+          if (idxNota >= 0) db.calificaciones[idxNota].NOTA = notaFinal;
+          else db.calificaciones.push({ ID_EST: est.ID_EST, ID_ACT: actDestino.ID_ACT, NOTA: notaFinal });
+          loteTransferido.push({ ID_EST: est.ID_EST, ID_ACT: actDestino.ID_ACT, NOTA: notaFinal });
+        }
+      });
+
+      if (!loteTransferido.length) {
+        mostrarToastSabana('No hay notas ingresadas en esta rúbrica para transferir.', 'error');
+        return;
+      }
+
+      guardarDBLocal(db);
+      renderizarGrillaSabana();
+      mostrarToastSabana(`${loteTransferido.length} notas transferidas a "${mayus(actDestino.TITULO)}"`);
+      await enviarConRespaldoOffline('guardarCalificacionesLote', { notas: loteTransferido });
+      return;
+    }
+
+    const btnAsis = e.target.closest('[data-asis-est]');
+    if (btnAsis) {
+      const idEst = btnAsis.dataset.asisEst;
+      const fecha = btnAsis.dataset.asisFecha;
+      const idxExist = db.asistencia.findIndex(
+        a => a.ID_EST === idEst && a.ID_CURSO === idCur && a.FECHA === fecha
+      );
+      const actual = idxExist >= 0 ? db.asistencia[idxExist].ESTADO : '';
+      const siguiente = CICLO_ASISTENCIA[(CICLO_ASISTENCIA.indexOf(actual) + 1) % CICLO_ASISTENCIA.length];
+
+      if (idxExist >= 0) {
+        db.asistencia[idxExist].ESTADO = siguiente;
+      } else {
+        db.asistencia.push({ ID_EST: idEst, ID_CURSO: idCur, FECHA: fecha, ESTADO: siguiente });
+      }
+      guardarDBLocal(db);
+      btnAsis.textContent = siguiente || '·';
+      btnAsis.className = `w-8 h-6 rounded border text-[11px] font-black transition ${COLORES_ASISTENCIA[siguiente] || COLORES_ASISTENCIA['']}`;
+      await enviarConRespaldoOffline('guardarAsistenciaLote', {
+        registros: [{ ID_EST: idEst, ID_CURSO: idCur, FECHA: fecha, ESTADO: siguiente }]
+      });
+    }
+  });
+
+  contenedor.addEventListener('change', async (e) => {
+    if (e.target.dataset.notaEst) {
+      const idEst = e.target.dataset.notaEst;
+      const idAct = e.target.dataset.notaAct;
+      const maxPermitido = Number(e.target.dataset.max || 100);
+      const rawVal = e.target.value.trim();
+      const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(maxPermitido, Math.round(Number(rawVal))));
+      e.target.value = notaVal;
+
+      const db = obtenerDBLocal();
+      const idx = db.calificaciones.findIndex(c => c.ID_EST === idEst && c.ID_ACT === idAct);
+      if (idx >= 0) {
+        if (notaVal === '') db.calificaciones.splice(idx, 1);
+        else db.calificaciones[idx].NOTA = notaVal;
+      } else if (notaVal !== '') {
+        db.calificaciones.push({ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal });
+      }
+
+      guardarDBLocal(db);
+      actualizarTotalesFilaEnDOM(idEst);
+      await enviarConRespaldoOffline('guardarCalificacionesLote', {
+        notas: [{ ID_EST: idEst, ID_ACT: idAct, NOTA: notaVal }]
+      });
+    } else if (e.target.dataset.auxEst) {
+      const idEst = e.target.dataset.auxEst;
+      const idSub = e.target.dataset.auxSub;
+      const rawVal = e.target.value.trim();
+      const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(100, Number(rawVal)));
+      e.target.value = notaVal;
+
+      const db = obtenerDBLocal();
+      db.auxNotas = db.auxNotas || [];
+      const idx = db.auxNotas.findIndex(c => c.ID_EST === idEst && c.ID_SUB === idSub);
+      if (idx >= 0) {
+        if (notaVal === '') db.auxNotas.splice(idx, 1);
+        else db.auxNotas[idx].NOTA = notaVal;
+      } else if (notaVal !== '') {
+        db.auxNotas.push({ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal });
+      }
+
+      guardarDBLocal(db);
+      actualizarTotalesFilaEnDOM(idEst);
+      await enviarConRespaldoOffline('guardarAuxNotasLote', {
+        notas: [{ ID_EST: idEst, ID_SUB: idSub, NOTA: notaVal }]
+      });
+    }
+  });
+}
