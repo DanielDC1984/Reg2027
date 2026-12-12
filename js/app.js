@@ -16,6 +16,98 @@ import {
   generarHtmlBoletinIndividual
 } from './rendimiento.js';
 
+function decodificarBase64Url(str) {
+  try {
+    let b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+function verificarParametroQR() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('verificar');
+  if (!token) return false;
+
+  const datos = decodificarBase64Url(token);
+  const pantallaQR = document.getElementById('pantallaVerificacionQR');
+  const cardQR = document.getElementById('cardVerificacionQR');
+  document.getElementById('pantallaLogin').classList.add('hidden');
+  document.getElementById('appDocente').classList.add('hidden');
+  pantallaQR.classList.remove('hidden');
+
+  if (!datos || !datos.cod || !datos.est) {
+    cardQR.innerHTML = `
+      <div class="bg-rose-700 text-white p-6 text-center">
+        <div class="text-3xl mb-1">⚠️</div>
+        <h1 class="text-base font-black">Código de Verificación Inválido</h1>
+        <p class="text-xs text-rose-100 mt-1">El enlace escaneado no corresponde a un informe válido o fue alterado.</p>
+      </div>
+      <div class="p-5 text-center">
+        <a href="${window.location.pathname}" class="inline-block bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">Ir al Inicio</a>
+      </div>
+    `;
+    return true;
+  }
+
+  const filasPeriodos = (datos.pers || []).map(p => `
+    <div class="flex items-center justify-between py-1.5 px-3 bg-slate-50 rounded-lg border border-slate-200">
+      <div>
+        <span class="font-bold text-slate-800">${p.p}</span>
+        ${p.d ? '<span class="ml-1.5 bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[9px] font-black">EN DESARROLLO</span>' : ''}
+      </div>
+      <span class="font-black ${Number(p.n) >= 51 ? 'text-emerald-700' : 'text-rose-600'}">${p.n} pts</span>
+    </div>
+  `).join('');
+
+  cardQR.innerHTML = `
+    <div class="bg-emerald-700 text-white p-5 text-center">
+      <div class="w-12 h-12 mx-auto mb-2 rounded-2xl bg-white/20 flex items-center justify-center text-2xl">✅</div>
+      <h1 class="text-base font-black tracking-tight">INFORME PEDAGÓGICO VERIFICADO</h1>
+      <p class="text-[11px] text-emerald-100 mt-0.5">Código de Autenticidad: <strong>${datos.cod}</strong></p>
+    </div>
+
+    <div class="p-5 space-y-3 text-xs">
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-1">
+        <p class="text-[10px] font-extrabold text-indigo-700 uppercase">${datos.ue || ''} (${datos.gest || ''})</p>
+        <h2 class="text-sm font-black text-slate-900">${datos.est}</h2>
+        <p class="text-slate-600 font-semibold">CI: ${datos.ci || 'S/N'} • Curso: ${datos.cur || ''} (${datos.area || ''})</p>
+        <p class="text-slate-500 text-[11px]">Docente: <strong>${datos.doc || ''}</strong></p>
+      </div>
+
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-extrabold uppercase text-slate-700">Calificaciones Registradas:</p>
+        ${filasPeriodos}
+        <div class="flex items-center justify-between py-2 px-3 bg-indigo-950 text-white rounded-xl">
+          <span class="font-bold">PROMEDIO ANUAL</span>
+          <span class="text-sm font-black">${datos.prom ?? 0} pts</span>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-700">Asistencia:</span>
+        <span class="font-extrabold text-slate-900">${datos.asis || '—'}</span>
+      </div>
+
+      <div class="text-center text-[11px] text-slate-500 pt-1">
+        Emitido el: <strong>${datos.emit || ''}</strong>
+      </div>
+
+      <div class="pt-2 text-center">
+        <a href="${window.location.pathname}" class="inline-block bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl">
+          Ir al Portal del Cuaderno Pedagógico
+        </a>
+      </div>
+    </div>
+  `;
+  return true;
+}
+
 function actualizarEstadoRed() {
   const badge = document.getElementById('badgeConexion');
   if (!badge) return;
@@ -192,7 +284,6 @@ function configurarLogin() {
     refrescarTodasLasVistas();
   });
 
-  // Consulta Pública Completa para Familias y Estudiantes
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
@@ -232,6 +323,12 @@ function configurarLogin() {
 }
 
 async function arrancar() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  }
+
+  if (verificarParametroQR()) return;
+
   configurarLogin();
   configurarMenuLateral();
 
@@ -269,10 +366,6 @@ async function arrancar() {
     }
   } else {
     mostrarPantallaLogin();
-  }
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(console.error);
   }
 }
 
