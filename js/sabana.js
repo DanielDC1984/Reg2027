@@ -285,7 +285,7 @@ function abrirModalTransferirAux(grupo, actividadesCursoPer, dimensiones) {
 
     const botonesOpciones = actividadesCursoPer.map(act => {
       const dim = dimensiones.find(d => d.ID_DIM === act.ID_DIM);
-      const nomDim = dim ? mayus(dim.NOMBRE) : 'EXTRACURRICULAR';
+      const nomDim = dim ? mayus(dim.NOMBRE) : 'EXTRA';
       const maxPts = dim ? (dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX) : 100;
       return `
         <button type="button" data-pick-act="${act.ID_ACT}"
@@ -594,7 +594,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         <div class="flex items-center justify-center gap-1.5">
           <span>${dimNombreMayus} (${dim.PUNTAJE_MAX})</span>
           <button data-nueva-act="${dim.ID_DIM}" title="Agregar actividad en ${dimNombreMayus}"
-            class="bg-white/20 hover:bg-white/30 text-white px-1.5 py-0.5 rounded text-[10px] font-black uppercase">+ACT</button>
+            class="bg-white/20 hover:bg-white/30 text-white px-1.5 py-0.5 rounded text-[11px] font-black leading-none">+</button>
         </div>
       </th>
     `;
@@ -617,9 +617,9 @@ export function renderizarGrillaSabana(focoDestino = null) {
   thGrupos += `
     <th colspan="${colSpanExtra}" class="bg-amber-600 text-white py-1 px-2 text-center border-r border-amber-500 uppercase">
       <div class="flex items-center justify-center gap-1">
-        <span>EXTRACURRICULAR</span>
+        <span>EXTRA</span>
         <button data-nueva-act="EXTRA_CURSO" title="Agregar nota extracurricular"
-          class="bg-white/25 hover:bg-white/40 text-white px-1.5 py-0.5 rounded text-[10px] font-black uppercase">+EXTRA</button>
+          class="bg-white/25 hover:bg-white/40 text-white px-1.5 py-0.5 rounded text-[11px] font-black leading-none">+</button>
       </div>
     </th>
   `;
@@ -925,7 +925,6 @@ function asignarEventosSabana() {
     }
   });
 
-  // Navegación instantánea sin disparar guardado/redibujado si no hubo cambios
   contenedor.addEventListener('keydown', (e) => {
     if (!e.target.classList.contains('celda-nota-excel')) return;
 
@@ -954,7 +953,6 @@ function asignarEventosSabana() {
     }
   });
 
-  // Pegado masivo desde Excel / Google Sheets
   contenedor.addEventListener('paste', async (e) => {
     if (!e.target.classList.contains('celda-nota-excel')) return;
 
@@ -1041,7 +1039,7 @@ function asignarEventosSabana() {
       const idDim = btnNueva.dataset.nuevaAct;
       const dimObj = db.dimensiones.find(d => d.ID_DIM === idDim);
       const titulo = await abrirModalTexto({
-        titulo: idDim === 'EXTRA_CURSO' ? 'Nueva Actividad Extracurricular' : `Nuevo Criterio — ${dimObj ? mayus(dimObj.NOMBRE) : ''}`,
+        titulo: idDim === 'EXTRA_CURSO' ? 'Nueva Actividad Extra' : `Nuevo Criterio — ${dimObj ? mayus(dimObj.NOMBRE) : ''}`,
         subtitulo: 'Se añadirá como columna en el periodo actual',
         label: 'Descripción del criterio o actividad evaluativa',
         placeholder: idDim === 'EXTRA_CURSO' ? 'Ej. BANDA DE MÚSICA' : 'Ej. RESOLUCIÓN DE ECUACIONES LINEALES'
@@ -1231,7 +1229,7 @@ function asignarEventosSabana() {
 
       const actsCursoPer = db.actividades.filter(a => a.ID_CURSO === idCur && a.ID_PERIODO === idPer);
       if (!actsCursoPer.length) {
-        mostrarToastSabana('Primero crea una actividad (+ACT) en la dimensión destino.', 'error');
+        mostrarToastSabana('Primero crea una actividad (+) en la dimensión destino.', 'error');
         return;
       }
 
@@ -1304,7 +1302,6 @@ function asignarEventosSabana() {
     }
   });
 
-  // Guardado rápido al modificar una celda (actualiza solo los totales de esa fila)
   contenedor.addEventListener('change', async (e) => {
     if (e.target.dataset.notaEst) {
       const idEst = e.target.dataset.notaEst;
