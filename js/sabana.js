@@ -39,7 +39,7 @@ function claseNotaMenor51Porciento(valor, maxPts) {
   const max = Number(maxPts || 100);
   if (isNaN(num) || max <= 0) return 'bg-transparent text-slate-800';
   return (num / max) < 0.51
-    ? 'bg-rose-50 text-rose-700'
+    ? 'bg-transparent text-rose-600'
     : 'bg-transparent text-slate-800';
 }
 
@@ -47,7 +47,7 @@ function claseSubtotalDimension(valor, maxPts) {
   const num = Number(valor ?? 0);
   const max = Number(maxPts || 100);
   return (max > 0 && (num / max) < 0.51)
-    ? 'bg-rose-100/80 text-rose-800'
+    ? 'bg-indigo-50/60 text-rose-600'
     : 'bg-indigo-50/60 text-indigo-950';
 }
 
@@ -517,14 +517,14 @@ function actualizarTotalesFilaEnDOM(idEst) {
         if (tdPer) {
           const nP = infoAnual.notasPeriodos[p.ID_PERIODO] ?? 0;
           tdPer.textContent = nP;
-          tdPer.className = `py-0.5 px-2 text-center font-bold ${nP === 50 ? 'bg-amber-200 text-amber-950' : (nP < 51 ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-700')} border-r border-slate-200 select-none`;
+          tdPer.className = `py-0.5 px-2 text-center font-bold bg-slate-50 ${nP === 50 ? 'text-amber-700' : (nP < 51 ? 'text-rose-600' : 'text-slate-700')} border-r border-slate-200 select-none`;
         }
       });
       const tdAnual = tr.querySelector('[data-res-anual="1"]');
       if (tdAnual) {
         const nAnual = infoAnual.promedioAnual ?? 0;
         tdAnual.textContent = nAnual;
-        tdAnual.className = `py-0.5 px-2 text-center font-black text-sm ${nAnual === 50 ? 'bg-amber-300 text-amber-950' : (nAnual >= 51 ? 'bg-slate-100 text-emerald-700' : 'bg-rose-100 text-rose-700')} border-r border-slate-200 select-none`;
+        tdAnual.className = `py-0.5 px-2 text-center font-black text-sm bg-slate-100 ${nAnual === 50 ? 'text-amber-700' : (nAnual >= 51 ? 'text-emerald-700' : 'text-rose-600')} border-r border-slate-200 select-none`;
       }
     }
   }
@@ -785,7 +785,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       });
     }
 
-    // Celdas Dimensiones + Actividades (Resaltado rojo si es menor al 51%)
+    // Celdas Dimensiones + Actividades (Solo número rojo si es menor al 51%)
     calculo.dimensiones.forEach(dim => {
       const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
       acts.forEach(act => {
@@ -835,11 +835,11 @@ export function renderizarGrillaSabana(focoDestino = null) {
       const infoAnual = mapaAnual.get(est.ID_EST);
       resumenAnual.periodos.forEach(p => {
         const nPer = infoAnual?.notasPeriodos[p.ID_PERIODO] ?? 0;
-        const clsPer = nPer === 50 ? 'bg-amber-200 text-amber-950' : (nPer < 51 ? 'bg-rose-50 text-rose-700' : 'bg-slate-50 text-slate-700');
+        const clsPer = nPer === 50 ? 'bg-slate-50 text-amber-700' : (nPer < 51 ? 'bg-slate-50 text-rose-600' : 'bg-slate-50 text-slate-700');
         celdas += `<td data-res-per="${p.ID_PERIODO}" class="py-0.5 px-2 text-center font-bold ${clsPer} border-r border-slate-200 select-none">${nPer}</td>`;
       });
       const nAnual = infoAnual?.promedioAnual ?? 0;
-      const colorAnual = nAnual === 50 ? 'bg-amber-300 text-amber-950' : (nAnual >= 51 ? 'bg-slate-100 text-emerald-700' : 'bg-rose-100 text-rose-700');
+      const colorAnual = nAnual === 50 ? 'bg-slate-100 text-amber-700' : (nAnual >= 51 ? 'bg-slate-100 text-emerald-700' : 'bg-slate-100 text-rose-600');
       celdas += `<td data-res-anual="1" class="py-0.5 px-2 text-center font-black text-sm ${colorAnual} border-r border-slate-200 select-none">${nAnual}</td>`;
     }
 
