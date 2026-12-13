@@ -5,6 +5,7 @@ import {
   guardarPin,
   cerrarSesionDocente
 } from './storage.js';
+import { esc, hoyLocal } from './utils.js';
 import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor } from './api.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
@@ -17,19 +18,6 @@ import {
   exportarFichaEstudiantePDF
 } from './rendimiento.js';
 
-function decodificarBase64Url(str) {
-  try {
-    let b64 = String(str).replace(/-/g, '+').replace(/_/g, '/');
-    while (b64.length % 4) b64 += '=';
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
-}
-
 function obtenerTokenVerificacionUrl() {
   const hash = window.location.hash || '';
   if (hash.includes('verificar=')) {
@@ -41,56 +29,36 @@ function obtenerTokenVerificacionUrl() {
   return searchParams.get('verificar');
 }
 
-function verificarParametroQR() {
-  const token = obtenerTokenVerificacionUrl();
-  if (!token) return false;
+function renderQRInvalido(cardQR, mensaje) {
+  cardQR.innerHTML = `
+    <div class="bg-rose-700 text-white p-6 text-center">
+      <div class="text-3xl mb-1">⚠️</div>
+      <h1 class="text-base font-black">Código de Verificación Inválido</h1>
+      <p class="text-xs text-rose-100 mt-1">${esc(mensaje)}</p>
+    </div>
+    <div class="p-5 text-center">
+      <a href="${esc(window.location.pathname)}" class="inline-block bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">Ir al Inicio</a>
+    </div>
+  `;
+}
 
-  const raw = decodificarBase64Url(token);
-  const pantallaQR = document.getElementById('pantallaVerificacionQR');
-  const cardQR = document.getElementById('cardVerificacionQR');
-  document.getElementById('pantallaLogin').classList.add('hidden');
-  document.getElementById('appDocente').classList.add('hidden');
-  pantallaQR.classList.remove('hidden');
+function renderQRValido(cardQR, codigo, raw) {
+  const datos = {
+    ue: raw.u, gest: raw.g, est: raw.e, ci: raw.i, cur: raw.r, doc: raw.d,
+    prom: raw.p, emit: raw.m,
+    pers: Array.isArray(raw.s) ? raw.s.map(item => ({ p: item[0], n: item[1], d: item[2], asis: item[3] || '' })) : []
+  };
 
-  const datos = raw ? {
-    cod: raw.c || raw.cod,
-    ue: raw.u || raw.ue,
-    gest: raw.g || raw.gest,
-    est: raw.e || raw.est,
-    ci: raw.i || raw.ci,
-    cur: raw.r || raw.cur,
-    doc: raw.d || raw.doc,
-    prom: raw.p !== undefined ? raw.p : raw.prom,
-    pers: raw.s
-      ? raw.s.map(item => ({ p: item[0], n: item[1], d: item[2], asis: item[3] || '' }))
-      : (raw.pers || []),
-    emit: raw.m || raw.emit
-  } : null;
-
-  if (!datos || !datos.cod || !datos.est) {
-    cardQR.innerHTML = `
-      <div class="bg-rose-700 text-white p-6 text-center">
-        <div class="text-3xl mb-1">⚠️</div>
-        <h1 class="text-base font-black">Código de Verificación Inválido</h1>
-        <p class="text-xs text-rose-100 mt-1">El enlace escaneado no corresponde a un informe válido o fue alterado.</p>
-      </div>
-      <div class="p-5 text-center">
-        <a href="${window.location.pathname}" class="inline-block bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">Ir al Inicio</a>
-      </div>
-    `;
-    return true;
-  }
-
-  const filasPeriodos = (datos.pers || []).map(p => `
+  const filasPeriodos = datos.pers.map(p => `
     <div class="flex items-center justify-between py-2 px-3 bg-slate-50 rounded-xl border border-slate-200">
       <div>
         <div class="flex items-center gap-1.5">
-          <span class="font-bold text-slate-800">${p.p}</span>
+          <span class="font-bold text-slate-800">${esc(p.p)}</span>
           ${p.d ? '<span class="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[9px] font-black">EN DESARROLLO</span>' : ''}
         </div>
-        ${p.asis ? `<span class="text-[10px] text-slate-500 font-semibold">Asistencia: ${p.asis}</span>` : ''}
+        ${p.asis ? `<span class="text-[10px] text-slate-500 font-semibold">Asistencia: ${esc(p.asis)}</span>` : ''}
       </div>
-      <span class="font-black text-sm ${Number(p.n) >= 51 ? 'text-emerald-700' : 'text-rose-600'}">${p.n} pts</span>
+      <span class="font-black text-sm ${Number(p.n) >= 51 ? 'text-emerald-700' : 'text-rose-600'}">${esc(Number(p.n) || 0)} pts</span>
     </div>
   `).join('');
 
@@ -98,15 +66,15 @@ function verificarParametroQR() {
     <div class="bg-emerald-700 text-white p-5 text-center">
       <div class="w-12 h-12 mx-auto mb-2 rounded-2xl bg-white/20 flex items-center justify-center text-2xl">✅</div>
       <h1 class="text-base font-black tracking-tight">INFORME PEDAGÓGICO VERIFICADO</h1>
-      <p class="text-[11px] text-emerald-100 mt-0.5">Código de Autenticidad: <strong>${datos.cod}</strong></p>
+      <p class="text-[11px] text-emerald-100 mt-0.5">Código de Autenticidad: <strong>${esc(codigo)}</strong></p>
     </div>
 
     <div class="p-5 space-y-3 text-xs">
       <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-1">
-        <p class="text-[10px] font-extrabold text-indigo-700 uppercase">${datos.ue || ''} (${datos.gest || ''})</p>
-        <h2 class="text-sm font-black text-slate-900">${datos.est}</h2>
-        <p class="text-slate-600 font-semibold">CI: ${datos.ci || 'S/N'} • Curso: ${datos.cur || ''}</p>
-        <p class="text-slate-500 text-[11px]">Docente: <strong>${datos.doc || ''}</strong></p>
+        <p class="text-[10px] font-extrabold text-indigo-700 uppercase">${esc(datos.ue)} (${esc(datos.gest)})</p>
+        <h2 class="text-sm font-black text-slate-900">${esc(datos.est)}</h2>
+        <p class="text-slate-600 font-semibold">CI: ${esc(datos.ci || 'S/N')} • Curso: ${esc(datos.cur)}</p>
+        <p class="text-slate-500 text-[11px]">Docente: <strong>${esc(datos.doc)}</strong></p>
       </div>
 
       <div class="space-y-1.5">
@@ -114,21 +82,46 @@ function verificarParametroQR() {
         ${filasPeriodos}
         <div class="flex items-center justify-between py-2 px-3 bg-indigo-950 text-white rounded-xl">
           <span class="font-bold">PROMEDIO ANUAL</span>
-          <span class="text-sm font-black">${datos.prom ?? 0} pts</span>
+          <span class="text-sm font-black">${esc(Number(datos.prom) || 0)} pts</span>
         </div>
       </div>
 
       <div class="text-center text-[11px] text-slate-500 pt-1">
-        Emitido el: <strong>${datos.emit || ''}</strong>
+        Emitido el: <strong>${esc(datos.emit)}</strong>
       </div>
 
       <div class="pt-2 text-center">
-        <a href="${window.location.pathname}" class="inline-block bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl">
+        <a href="${esc(window.location.pathname)}" class="inline-block bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl">
           Ir al Portal del Cuaderno Pedagógico
         </a>
       </div>
     </div>
   `;
+}
+
+function verificarParametroQR() {
+  const token = obtenerTokenVerificacionUrl();
+  if (!token) return false;
+
+  const pantallaQR = document.getElementById('pantallaVerificacionQR');
+  const cardQR = document.getElementById('cardVerificacionQR');
+  document.getElementById('pantallaLogin').classList.add('hidden');
+  document.getElementById('appDocente').classList.add('hidden');
+  pantallaQR.classList.remove('hidden');
+
+  const codigo = String(token).trim().toUpperCase();
+  if (!/^CP-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo)) {
+    renderQRInvalido(cardQR, 'El enlace escaneado no es un código válido (los informes antiguos con QR no son verificables; solicite uno nuevo).');
+    return true;
+  }
+
+  cardQR.innerHTML = '<p class="p-8 text-center text-xs text-slate-500">Verificando autenticidad…</p>';
+  llamarServidor('verificarInforme', { cod: codigo })
+    .then(resp => {
+      if (resp && resp.ok && resp.datos) renderQRValido(cardQR, codigo, resp.datos);
+      else renderQRInvalido(cardQR, (resp && resp.error) || 'El código no corresponde a ningún informe emitido.');
+    })
+    .catch(() => renderQRInvalido(cardQR, 'No se pudo verificar. Se requiere conexión a internet.'));
   return true;
 }
 
@@ -153,7 +146,7 @@ export function actualizarBannerPeriodo() {
   const banner = document.getElementById('bannerAlertaPeriodo');
   if (!banner) return;
   const db = obtenerDBLocal();
-  const hoy = new Date().toISOString().split('T')[0];
+  const hoy = hoyLocal();
 
   const periodoActivo = db.periodos.find(p => p.FECHA_INICIO <= hoy && p.FECHA_FIN >= hoy);
   if (!periodoActivo) {
@@ -168,10 +161,10 @@ export function actualizarBannerPeriodo() {
   banner.classList.remove('hidden');
   if (diffDias <= 7) {
     banner.className = 'bg-rose-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-between shadow-sm';
-    banner.innerHTML = `<span>⚠️ ¡Cierre próximo! ${colegio ? colegio.NOMBRE + ' — ' : ''}${periodoActivo.NOMBRE} termina el ${periodoActivo.FECHA_FIN}</span><span class="bg-white text-rose-700 px-2 py-0.5 rounded-md font-black">Faltan ${diffDias} día(s)</span>`;
+    banner.innerHTML = `<span>⚠️ ¡Cierre próximo! ${esc(colegio ? colegio.NOMBRE + ' — ' : '')}${esc(periodoActivo.NOMBRE)} termina el ${esc(periodoActivo.FECHA_FIN)}</span><span class="bg-white text-rose-700 px-2 py-0.5 rounded-md font-black">Faltan ${diffDias} día(s)</span>`;
   } else {
     banner.className = 'bg-indigo-900 text-indigo-100 px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-between';
-    banner.innerHTML = `<span>📅 Periodo en curso: <strong>${periodoActivo.NOMBRE}</strong> (${colegio ? colegio.NOMBRE : ''})</span><span class="bg-indigo-700 text-white px-2 py-0.5 rounded-md font-bold">Cierra en ${diffDias} días</span>`;
+    banner.innerHTML = `<span>📅 Periodo en curso: <strong>${esc(periodoActivo.NOMBRE)}</strong> (${esc(colegio ? colegio.NOMBRE : '')})</span><span class="bg-indigo-700 text-white px-2 py-0.5 rounded-md font-bold">Cierra en ${diffDias} días</span>`;
   }
 }
 
@@ -229,6 +222,12 @@ function configurarMenuLateral() {
       cerrarMenu();
     });
   });
+}
+
+function avisarPinPorDefecto(resp) {
+  if (!resp || !resp.pinPorDefecto || sessionStorage.getItem('aviso_pin_defecto')) return;
+  sessionStorage.setItem('aviso_pin_defecto', '1');
+  alert('⚠️ Está usando el PIN por defecto. Cámbielo ahora en Administración → Cambiar PIN.');
 }
 
 function mostrarPantallaDocente() {
@@ -306,6 +305,7 @@ function configurarLogin() {
 
     mostrarPantallaDocente();
     refrescarTodasLasVistas();
+    avisarPinPorDefecto(resp);
   });
 
   // Consulta Pública Completa para Familias y Estudiantes + Descarga de Ficha PDF con QR
@@ -326,7 +326,7 @@ function configurarLogin() {
       if (!resp.ok) {
         cardLogin.classList.remove('max-w-4xl');
         cardLogin.classList.add('max-w-md');
-        resBox.innerHTML = `<p class="text-xs text-rose-600 font-bold text-center bg-rose-50 p-3 rounded-xl border border-rose-200">${resp.error}</p>`;
+        resBox.innerHTML = `<p class="text-xs text-rose-600 font-bold text-center bg-rose-50 p-3 rounded-xl border border-rose-200">${esc(resp.error)}</p>`;
       } else {
         cardLogin.classList.remove('max-w-md');
         cardLogin.classList.add('max-w-4xl');
@@ -340,7 +340,7 @@ function configurarLogin() {
           ${generarHtmlBoletinIndividual(resp.ficha)}
         `;
         document.getElementById('btnDescargarPdfFamilia')?.addEventListener('click', () => {
-          exportarFichaEstudiantePDF(resp.ficha);
+          exportarFichaEstudiantePDF(resp.ficha, { ci, fechaNac });
         });
       }
     } catch {
@@ -398,8 +398,9 @@ async function arrancar() {
     mostrarPantallaDocente();
     refrescarTodasLasVistas();
     if (navigator.onLine) {
-      await sincronizarTodoDesdeNube();
+      const respInicial = await sincronizarTodoDesdeNube();
       refrescarTodasLasVistas();
+      avisarPinPorDefecto(respInicial);
     }
   } else {
     mostrarPantallaLogin();

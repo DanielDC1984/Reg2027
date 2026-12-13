@@ -3,6 +3,7 @@ import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 import { exportarSabanaExcel, exportarSabanaPDF } from './exportadores.js';
+import { hoyLocal, fechaIsoLocal } from './utils.js';
 
 let estadoSabana = {
   mostrarAsistencia: true,
@@ -424,7 +425,7 @@ function obtenerFechasSemanaCurso(diasCursoStr, offsetSemanas = 0) {
   return diasPermitidos.map(cod => {
     const fecha = new Date(lunesBase);
     fecha.setDate(lunesBase.getDate() + (mapaIndice[cod] - 1));
-    const iso = fecha.toISOString().split('T')[0];
+    const iso = fechaIsoLocal(fecha);
     const infoDia = DIAS_SEMANA.find(x => x.id === cod);
     return {
       codigo: cod,
@@ -1149,7 +1150,7 @@ function asignarEventosSabana() {
         ID_PERIODO: idPer,
         ID_DIM: idDim,
         TITULO: titulo.toUpperCase(),
-        FECHA: new Date().toISOString().split('T')[0]
+        FECHA: hoyLocal()
       };
       db.actividades.push(nueva);
       guardarDBLocal(db);

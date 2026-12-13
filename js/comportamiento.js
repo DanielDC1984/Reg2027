@@ -1,9 +1,10 @@
 import { generarId } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
+import { hoyLocal, esc } from './utils.js';
 
 export function inicializarModuloComportamiento() {
-  document.getElementById('compFecha').value = new Date().toISOString().split('T')[0];
+  document.getElementById('compFecha').value = hoyLocal();
   asignarEventosComportamiento();
   refrescarFiltrosComportamiento();
 }
@@ -14,7 +15,7 @@ export function refrescarFiltrosComportamiento() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${c.NOMBRE} (${c.GESTION})</option>`).join('')
+    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
     : '<option value="">-- Sin colegios --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -31,7 +32,7 @@ function actualizarCursosComportamiento() {
 
   const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
   selCur.innerHTML = cursos.length
-    ? cursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} — ${c.AREA}</option>`).join('')
+    ? cursos.map(c => `<option value="${c.ID_CURSO}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
     : '<option value="">-- Sin cursos --</option>';
 
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) {
@@ -51,7 +52,7 @@ function actualizarEstudiantesYListaComportamiento() {
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
   selEst.innerHTML = estudiantes.length
-    ? estudiantes.map(e => `<option value="${e.ID_EST}">${e.APELLIDOS_NOMBRES}</option>`).join('')
+    ? estudiantes.map(e => `<option value="${e.ID_EST}">${esc(e.APELLIDOS_NOMBRES)}</option>`).join('')
     : '<option value="">-- Sin estudiantes --</option>';
 
   if (estActual && estudiantes.some(e => e.ID_EST === estActual)) {
@@ -90,11 +91,11 @@ function renderizarHistorialComportamiento(db, idCur) {
       <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-start justify-between gap-2 text-xs">
         <div class="space-y-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono text-[11px] text-slate-500">${reg.FECHA}</span>
-            <strong class="text-slate-900">${est ? est.APELLIDOS_NOMBRES : 'Estudiante'}</strong>
-            <span class="border px-2 py-0.5 rounded-full text-[10px] font-bold ${clsBadge}">${reg.TIPO}</span>
+            <span class="font-mono text-[11px] text-slate-500">${esc(reg.FECHA)}</span>
+            <strong class="text-slate-900">${esc(est ? est.APELLIDOS_NOMBRES : 'Estudiante')}</strong>
+            <span class="border px-2 py-0.5 rounded-full text-[10px] font-bold ${clsBadge}">${esc(reg.TIPO)}</span>
           </div>
-          <p class="text-slate-700">${reg.DETALLE}</p>
+          <p class="text-slate-700">${esc(reg.DETALLE)}</p>
         </div>
         <div class="flex gap-1 shrink-0">
           <button data-edit-comp="${reg.ID_COMP}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>

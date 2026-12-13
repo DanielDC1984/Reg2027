@@ -1,5 +1,7 @@
 import { obtenerDBLocal } from './storage.js';
 import { calcularRendimientoPeriodo } from './calculos.js';
+import { llamarServidor } from './api.js';
+import { esc, hoyLocal } from './utils.js';
 
 let fichaActualDocente = null;
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -28,28 +30,6 @@ function obtenerFechaHoraActual() {
   const hh = String(ahora.getHours()).padStart(2, '0');
   const min = String(ahora.getMinutes()).padStart(2, '0');
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
-}
-
-function calcularCodigoVerificacion(ficha, fechaHora) {
-  const base = `${ficha.colegioNombre}|${ficha.estudiante}|${ficha.ci}|${ficha.cursoNombre}|${ficha.promedioAnual}|${fechaHora}|REG2027`;
-  let h1 = 5381;
-  let h2 = 52711;
-  for (let i = 0; i < base.length; i++) {
-    const ch = base.charCodeAt(i);
-    h1 = ((h1 << 5) + h1) ^ ch;
-    h2 = ((h2 << 5) + h2) ^ (ch * 7);
-  }
-  const hex1 = (h1 >>> 0).toString(16).toUpperCase().padStart(8, '0');
-  const hex2 = (h2 >>> 0).toString(16).toUpperCase().padStart(6, '0');
-  return `CP-${hex1.slice(0, 4)}-${hex2.slice(0, 4)}`;
-}
-
-function codificarBase64Url(obj) {
-  const json = JSON.stringify(obj);
-  const bytes = new TextEncoder().encode(json);
-  let bin = '';
-  bytes.forEach(b => { bin += String.fromCharCode(b); });
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function generarDataUrlQR(texto) {
@@ -123,7 +103,7 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
   const est = db.estudiantes.find(e => e.ID_EST === idEst);
   if (!colegio || !curso || !est) return null;
 
-  const hoy = new Date().toISOString().split('T')[0];
+  const hoy = hoyLocal();
   const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
   const asisCursoEst = db.asistencia.filter(a => a.ID_EST === idEst && a.ID_CURSO === idCur && a.ESTADO);
 
@@ -233,6 +213,7 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
     cursoNombre: mayus(curso.CURSO),
     areaNombre: mayus(curso.AREA),
     docente: obtenerNombreDocente(),
+    idEst: est.ID_EST,
     estudiante: mayus(est.APELLIDOS_NOMBRES),
     ci: String(est.CI ?? '').trim() || 'S/N',
     periodoEnDesarrollo: periodoActivo ? periodoActivo.periodo : null,
@@ -263,7 +244,7 @@ export function generarHtmlBoletinIndividual(ficha) {
             const bajo51 = a.nota !== null && a.max > 0 && (a.nota / a.max) < 0.51;
             return `
               <div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-b-0 text-[11px]">
-                <span class="text-slate-700 leading-tight">${a.titulo}</span>
+                <span class="text-slate-700 leading-tight">${esc(a.titulo)}</span>
                 <span class="font-mono font-bold shrink-0 ${bajo51 ? 'text-rose-600' : 'text-slate-900'}">${valTxt}</span>
               </div>
             `;
@@ -274,7 +255,7 @@ export function generarHtmlBoletinIndividual(ficha) {
         <div class="bg-white border border-slate-200 rounded-xl p-2.5 flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-200">
-              <span class="font-extrabold text-[11px] text-indigo-950 uppercase">${d.nombre}</span>
+              <span class="font-extrabold text-[11px] text-indigo-950 uppercase">${esc(d.nombre)}</span>
               <span class="font-black text-xs px-2 py-0.5 rounded-md bg-slate-100 ${subBajo51 ? 'text-rose-600' : 'text-indigo-800'}">
                 ${d.nota} / ${d.puntajeMax}
               </span>
@@ -297,7 +278,7 @@ export function generarHtmlBoletinIndividual(ficha) {
           <div class="divide-y divide-amber-100">
             ${(b.actividadesExtra || []).map(ex => `
               <div class="flex items-center justify-between gap-2 py-1 text-[11px]">
-                <span class="text-amber-950">${ex.titulo}</span>
+                <span class="text-amber-950">${esc(ex.titulo)}</span>
                 <span class="font-mono font-bold text-amber-800 shrink-0">+${ex.nota}</span>
               </div>
             `).join('')}
@@ -310,7 +291,7 @@ export function generarHtmlBoletinIndividual(ficha) {
       <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/60">
         <div class="bg-slate-100 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <span class="font-black text-xs text-slate-900 uppercase">${b.periodo}</span>
+            <span class="font-black text-xs text-slate-900 uppercase">${esc(b.periodo)}</span>
             ${badgeEstadoPeriodo}
           </div>
           <div class="flex items-center gap-2">
@@ -347,7 +328,7 @@ export function generarHtmlBoletinIndividual(ficha) {
         <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-1">
             <div class="flex items-center gap-1.5">
-              <strong class="text-slate-900 text-xs">${b.periodo} (${ap.totalDias} clases)</strong>
+              <strong class="text-slate-900 text-xs">${esc(b.periodo)} (${ap.totalDias} clases)</strong>
               ${b.enDesarrollo ? '<span class="bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full text-[9px] font-black">EN DESARROLLO</span>' : ''}
             </div>
           </div>
@@ -384,10 +365,10 @@ export function generarHtmlBoletinIndividual(ficha) {
     ? ficha.comportamiento.map(c => `
       <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
         <div class="flex items-center justify-between">
-          <strong class="text-slate-800">${c.TIPO}</strong>
-          <span class="font-mono text-[11px] text-slate-500">${c.FECHA}</span>
+          <strong class="text-slate-800">${esc(c.TIPO)}</strong>
+          <span class="font-mono text-[11px] text-slate-500">${esc(c.FECHA)}</span>
         </div>
-        <p class="text-slate-600 mt-0.5">${c.DETALLE}</p>
+        <p class="text-slate-600 mt-0.5">${esc(c.DETALLE)}</p>
       </div>
     `).join('')
     : '<p class="text-xs text-slate-400 italic">Sin observaciones disciplinarias registradas.</p>';
@@ -397,10 +378,10 @@ export function generarHtmlBoletinIndividual(ficha) {
       <!-- Encabezado Estudiante -->
       <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p class="text-[11px] font-bold text-indigo-700 uppercase">${ficha.colegio}</p>
-          <h3 class="text-base font-black text-slate-900">${ficha.estudiante}</h3>
-          <p class="text-slate-600 font-semibold">${ficha.curso} • CI: ${ficha.ci}</p>
-          ${ficha.periodoEnDesarrollo ? `<p class="mt-1 inline-block bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">📌 Periodo vigente: ${ficha.periodoEnDesarrollo} (EN DESARROLLO)</p>` : ''}
+          <p class="text-[11px] font-bold text-indigo-700 uppercase">${esc(ficha.colegio)}</p>
+          <h3 class="text-base font-black text-slate-900">${esc(ficha.estudiante)}</h3>
+          <p class="text-slate-600 font-semibold">${esc(ficha.curso)} • CI: ${esc(ficha.ci)}</p>
+          ${ficha.periodoEnDesarrollo ? `<p class="mt-1 inline-block bg-amber-100 text-amber-950 border border-amber-300 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold">📌 Periodo vigente: ${esc(ficha.periodoEnDesarrollo)} (EN DESARROLLO)</p>` : ''}
         </div>
         <div class="text-right bg-white border border-slate-200 px-4 py-2 rounded-xl">
           <span class="block text-[10px] font-bold uppercase text-slate-500">Promedio Anual</span>
@@ -453,35 +434,52 @@ export function renderizarFichaDocente() {
 // ============================================================================
 // EXPORTAR FICHA INDIVIDUAL PDF — ESTILO INSTITUCIONAL + DETALLE + QR COMPACTO
 // ============================================================================
-export function exportarFichaEstudiantePDF(ficha) {
+export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   if (!ficha) return alert('Seleccione un estudiante primero.');
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
 
   const docenteNombre = String(ficha.docente || obtenerNombreDocente());
-  const fechaHoraExport = obtenerFechaHoraActual();
-  const codigoVerif = calcularCodigoVerificacion(ficha, fechaHoraExport);
+  let fechaHoraExport = obtenerFechaHoraActual();
 
-  const payloadQR = {
-    c: String(codigoVerif),
-    u: String(ficha.colegioNombre || ''),
-    g: String(ficha.gestion || ''),
-    e: String(ficha.estudiante || ''),
-    i: String(ficha.ci || 'S/N'),
-    r: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})`,
-    d: docenteNombre,
-    p: Number(ficha.promedioAnual || 0),
-    s: (ficha.boletinPeriodos || []).map(b => [
-      String(b.periodo),
-      Number(b.notaFinal || 0),
-      b.enDesarrollo ? 1 : 0,
-      b.asistenciaPeriodo ? `${b.asistenciaPeriodo.pct}%` : ''
-    ]),
-    m: String(fechaHoraExport)
-  };
+  // El código y el QR los emite el SERVIDOR: el QR contiene solo el código y la
+  // verificación consulta el registro guardado, por lo que no se puede falsificar.
+  let codigoVerif = 'SIN VERIFICACIÓN EN LÍNEA';
+  let qrDataUrl = null;
 
-  const baseUrl = `${window.location.origin}${window.location.pathname}`;
-  const urlVerificacion = `${baseUrl}#verificar=${codificarBase64Url(payloadQR)}`;
-  const qrDataUrl = generarDataUrlQR(urlVerificacion);
+  try {
+    if (navigator.onLine) {
+      let resp;
+      if (opciones.ci && opciones.fechaNac) {
+        resp = await llamarServidor('emitirInforme', { ci: opciones.ci, fechaNac: opciones.fechaNac });
+      } else if (ficha.idEst) {
+        const snapshot = {
+          u: String(ficha.colegioNombre || ''),
+          g: String(ficha.gestion || ''),
+          e: String(ficha.estudiante || ''),
+          i: String(ficha.ci || 'S/N'),
+          r: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})`,
+          d: docenteNombre,
+          p: Number(ficha.promedioAnual || 0),
+          s: (ficha.boletinPeriodos || []).map(b => [
+            String(b.periodo),
+            Number(b.notaFinal || 0),
+            b.enDesarrollo ? 1 : 0,
+            b.asistenciaPeriodo ? `${b.asistenciaPeriodo.pct}%` : ''
+          ]),
+          m: fechaHoraExport
+        };
+        resp = await llamarServidor('emitirInforme', { idEst: ficha.idEst, snapshot });
+      }
+      if (resp && resp.ok && resp.cod) {
+        codigoVerif = resp.cod;
+        if (resp.emitido) fechaHoraExport = resp.emitido;
+        const baseUrl = `${window.location.origin}${window.location.pathname}`;
+        qrDataUrl = generarDataUrlQR(`${baseUrl}#verificar=${resp.cod}`);
+      }
+    }
+  } catch {
+    /* sin conexión: el PDF se genera igual, sin código verificable */
+  }
 
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
@@ -577,21 +575,21 @@ export function exportarFichaEstudiantePDF(ficha) {
   const bodyNotas = [];
   (ficha.boletinPeriodos || []).forEach(b => {
     const tituloPer = b.enDesarrollo
-      ? `${b.periodo}\n(EN DESARROLLO)\n\nNOTA: ${b.notaFinal} pts`
-      : `${b.periodo}\n\nNOTA: ${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
+      ? `${esc(b.periodo)}\n(EN DESARROLLO)\n\nNOTA: ${b.notaFinal} pts`
+      : `${esc(b.periodo)}\n\nNOTA: ${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
 
     const filasDim = (b.dimensiones || []).map(d => {
       const actsTxt = (d.actividades || []).length
-        ? d.actividades.map(a => `${a.titulo}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  •  ')
+        ? d.actividades.map(a => `${esc(a.titulo)}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  •  ')
         : 'Sin actividades evaluadas';
       return {
-        dim: `${d.nombre}\n(${d.nota}/${d.puntajeMax})`,
+        dim: `${esc(d.nombre)}\n(${d.nota}/${d.puntajeMax})`,
         acts: actsTxt
       };
     });
 
     if ((b.actividadesExtra && b.actividadesExtra.length > 0) || b.extracurricular > 0) {
-      const extrasTxt = (b.actividadesExtra || []).map(ex => `${ex.titulo}: +${ex.nota}`).join('  •  ');
+      const extrasTxt = (b.actividadesExtra || []).map(ex => `${esc(ex.titulo)}: +${ex.nota}`).join('  •  ');
       filasDim.push({
         dim: `EXTRA\n(+${b.extracurricular} pts)`,
         acts: extrasTxt || '—'
@@ -669,7 +667,7 @@ export function exportarFichaEstudiantePDF(ficha) {
   // --- TABLA 2: ASISTENCIA DETALLADA POR TRIMESTRE (CON FECHAS) ---
   const bodyAsis = (ficha.boletinPeriodos || []).map(b => {
     const ap = b.asistenciaPeriodo || { p: 0, f: 0, r: 0, l: 0, pct: 100, fechas: [] };
-    const tituloPer = b.enDesarrollo ? `${b.periodo}\n(EN DESARROLLO)` : String(b.periodo);
+    const tituloPer = b.enDesarrollo ? `${esc(b.periodo)}\n(EN DESARROLLO)` : String(b.periodo);
     const fechasStr = ap.fechas.length
       ? ap.fechas.map(fc => `${fc.fechaCorta}:${fc.estado}`).join('  ')
       : 'Sin llamadas de lista registradas en este periodo';

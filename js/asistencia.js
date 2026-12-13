@@ -1,6 +1,7 @@
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { exportarAsistenciaExcel, exportarAsistenciaPDF } from './exportadores.js';
+import { hoyLocal, esc } from './utils.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -12,7 +13,7 @@ function formatearFechaCorta(iso) {
 }
 
 export function inicializarModuloAsistencia() {
-  const hoy = new Date().toISOString().split('T')[0];
+  const hoy = hoyLocal();
   document.getElementById('asisFechaPase').value = hoy;
 
   asignarEventosAsistencia();
@@ -25,7 +26,7 @@ export function refrescarFiltrosAsistencia() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${c.NOMBRE} (${c.GESTION})</option>`).join('')
+    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
     : '<option value="">-- Sin colegios --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -44,7 +45,7 @@ function actualizarCursosYPeriodosAsistencia() {
 
   const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
   selCur.innerHTML = cursos.length
-    ? cursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} — ${c.AREA}</option>`).join('')
+    ? cursos.map(c => `<option value="${c.ID_CURSO}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
     : '<option value="">-- Sin cursos --</option>';
 
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) {
@@ -53,13 +54,13 @@ function actualizarCursosYPeriodosAsistencia() {
 
   const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
   selPer.innerHTML = periodos.length
-    ? periodos.map(p => `<option value="${p.ID_PERIODO}">${p.NOMBRE} (${p.FECHA_INICIO} al ${p.FECHA_FIN})</option>`).join('')
+    ? periodos.map(p => `<option value="${p.ID_PERIODO}">${esc(p.NOMBRE)} (${esc(p.FECHA_INICIO)} al ${esc(p.FECHA_FIN)})</option>`).join('')
     : '<option value="">-- Sin periodos configurados --</option>';
 
   if (perActual && periodos.some(p => p.ID_PERIODO === perActual)) {
     selPer.value = perActual;
   } else if (periodos.length) {
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = hoyLocal();
     const vigente = periodos.find(p => hoy >= p.FECHA_INICIO && hoy <= p.FECHA_FIN);
     selPer.value = vigente ? vigente.ID_PERIODO : periodos[0].ID_PERIODO;
   }
@@ -109,7 +110,7 @@ export function renderizarVistaAsistencia() {
     return `
       <tr class="hover:bg-slate-50 border-b border-slate-100">
         <td class="py-2 px-3 text-slate-400 font-mono">${idx + 1}</td>
-        <td class="py-2 px-3 font-semibold text-slate-800">${est.APELLIDOS_NOMBRES}</td>
+        <td class="py-2 px-3 font-semibold text-slate-800">${esc(est.APELLIDOS_NOMBRES)}</td>
         <td class="py-2 px-3 text-right space-x-1 whitespace-nowrap">
           ${btnEstado('P', 'P', 'bg-emerald-600')}
           ${btnEstado('F', 'F', 'bg-rose-600')}
@@ -160,7 +161,7 @@ export function renderizarVistaAsistencia() {
     return `
       <tr class="hover:bg-slate-50 border-b border-slate-100">
         <td class="py-1.5 px-2 text-slate-400 font-mono sticky left-0 bg-white">${idx + 1}</td>
-        <td class="py-1.5 px-2 font-semibold text-slate-800 sticky left-6 bg-white whitespace-nowrap">${est.APELLIDOS_NOMBRES}</td>
+        <td class="py-1.5 px-2 font-semibold text-slate-800 sticky left-6 bg-white whitespace-nowrap">${esc(est.APELLIDOS_NOMBRES)}</td>
         ${celdasDias}
         <td class="py-1.5 px-2 text-center font-bold text-emerald-700 border-l-2 border-slate-300 bg-slate-50/60">${p}</td>
         <td class="py-1.5 px-2 text-center font-bold text-rose-600 bg-slate-50/60">${f}</td>
