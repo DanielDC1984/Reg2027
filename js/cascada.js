@@ -1,13 +1,9 @@
-// Borrado en cascada (misma regla que eliminarConCascada en codigo.gs).
-// Al eliminar un colegio, curso, periodo, dimensión o estudiante se eliminan también
-// sus datos dependientes: notas, asistencia, conducta, actividades, etc.
-
 const sid = v => String(v === undefined || v === null ? '' : v).trim();
 
 export function calcularCascada(db, tipo, ids) {
   const base = new Set((ids || []).map(sid).filter(Boolean));
   const cursos = new Set(), periodos = new Set(), dims = new Set(), estudiantes = new Set();
-  const acts = new Set(), grupos = new Set(), subs = new Set();
+  const acts = new Set(), grupos = new Set(), subs = new Set(), areasAsesor = new Set();
   const en = (set, v) => set.has(sid(v));
 
   if (tipo === 'colegio') {
@@ -31,8 +27,11 @@ export function calcularCascada(db, tipo, ids) {
         JSON.parse(g.SUBCRITERIOS_JSON || '[]').forEach(sc => { if (sc && sc.id) subs.add(sid(sc.id)); });
       } catch { /* JSON dañado */ }
     });
+  (db.asesorAreas || [])
+    .filter(a => en(cursos, a.ID_CURSO))
+    .forEach(a => areasAsesor.add(sid(a.ID_AREA_ASESOR)));
 
-  return { base, cursos, periodos, dims, estudiantes, acts, grupos, subs, en };
+  return { base, cursos, periodos, dims, estudiantes, acts, grupos, subs, areasAsesor, en };
 }
 
 export function describirCascada(db, tipo, ids, nombre = '') {
@@ -61,6 +60,8 @@ export function aplicarCascadaLocal(db, tipo, ids) {
   const en = c.en;
   db.calificaciones = db.calificaciones.filter(n => !(en(c.estudiantes, n.ID_EST) || en(c.acts, n.ID_ACT)));
   db.auxNotas = (db.auxNotas || []).filter(n => !(en(c.estudiantes, n.ID_EST) || en(c.subs, n.ID_SUB)));
+  db.asesorNotas = (db.asesorNotas || []).filter(n => !(en(c.estudiantes, n.ID_EST) || en(c.areasAsesor, n.ID_AREA_ASESOR)));
+  db.asesorAreas = (db.asesorAreas || []).filter(a => !en(c.areasAsesor, a.ID_AREA_ASESOR));
   db.asistencia = db.asistencia.filter(a => !(en(c.estudiantes, a.ID_EST) || en(c.cursos, a.ID_CURSO)));
   db.comportamiento = db.comportamiento.filter(x => !(en(c.estudiantes, x.ID_EST) || en(c.cursos, x.ID_CURSO)));
   db.auxGrupos = (db.auxGrupos || []).filter(g => !en(c.grupos, g.ID_GRUPO));
