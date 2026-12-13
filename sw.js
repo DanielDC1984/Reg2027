@@ -1,8 +1,19 @@
-const CACHE_NAME = 'reg-calificaciones-20261213-122734-6cc43fa';
+const CACHE_NAME = 'reg-calificaciones-20261213-050859-b995f4c';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './css/tailwind.css',
+  './vendor/pdf.min.js',
+  './vendor/pdf.worker.min.js',
+  './vendor/xlsx.bundle.js',
+  './vendor/jspdf.umd.min.js',
+  './vendor/jspdf.plugin.autotable.min.js',
+  './vendor/qrcode.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
   './js/config.js',
   './js/utils.js',
   './js/cascada.js',

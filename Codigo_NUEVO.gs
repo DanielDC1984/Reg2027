@@ -1,0 +1,1061 @@
+// ============================================================================
+// CUADERNO PEDAGÓGICO DIGITAL — BACKEND GOOGLE APPS SCRIPT (Código.gs)
+// ============================================================================
+
+const PIN_MAESTRO_POR_DEFECTO = '2026';
+const MAX_INTENTOS = 5;        // intentos fallidos antes de bloquear
+const BLOQUEO_SEG = 900;       // 15 minutos
+
+const ESTRUCTURA_HOJAS = {
+  Colegios: {
+    prefijo: '1_COLEGIOS',
+    cols: ['ID_COLEGIO', 'NOMBRE', 'GESTION', 'TIPO_PERIODO']
+  },
+  Periodos: {
+    prefijo: '2_PERIODOS',
+    cols: ['ID_PERIODO', 'ID_COLEGIO', 'NOMBRE', 'FECHA_INICIO', 'FECHA_FIN']
+  },
+  Dimensiones: {
+    prefijo: '3_DIMENSIONES',
+    cols: ['ID_DIM', 'ID_COLEGIO', 'NOMBRE', 'PUNTAJE_MAX', 'MODO_EVALUACION', 'ES_EXTRACURRICULAR', 'ORDEN']
+  },
+  Cursos: {
+    prefijo: '4_CURSOS',
+    cols: ['ID_CURSO', 'ID_COLEGIO', 'CURSO', 'AREA', 'DIAS_CLASE']
+  },
+  Estudiantes: {
+    prefijo: '5_ESTUDIANTES',
+    cols: ['ID_EST', 'ID_CURSO', 'RUDE', 'APELLIDOS_NOMBRES', 'GENERO', 'CI', 'FECHA_NAC', 'ESTADO']
+  },
+  Actividades: {
+    prefijo: '6_ACTIVIDADES',
+    cols: ['ID_ACT', 'ID_CURSO', 'ID_PERIODO', 'ID_DIM', 'TITULO', 'FECHA']
+  },
+  Calificaciones: {
+    prefijo: '7_CALIFICACIONES',
+    cols: ['ID_EST', 'ID_ACT', 'NOTA']
+  },
+  Asistencia: {
+    prefijo: '8_ASISTENCIA',
+    cols: ['ID_EST', 'ID_CURSO', 'FECHA', 'ESTADO']
+  },
+  Comportamiento: {
+    prefijo: '9_COMPORTAMIENTO',
+    cols: ['ID_COMP', 'ID_EST', 'ID_CURSO', 'FECHA', 'TIPO', 'DETALLE']
+  },
+  AuxGrupos: {
+    prefijo: '10_AUX_GRUPOS',
+    cols: ['ID_GRUPO', 'ID_CURSO', 'ID_PERIODO', 'TITULO', 'TIPO_CALCULO', 'SUBCRITERIOS_JSON']
+  },
+  AuxNotas: {
+    prefijo: '11_AUX_NOTAS',
+    cols: ['ID_EST', 'ID_SUB', 'NOTA']
+  },
+  Informes: {
+    prefijo: '12_INFORMES',
+    cols: ['COD', 'ID_EST', 'EMITIDO', 'SNAPSHOT_JSON']
+  }
+};
+
+function doGet(e) {
+  const pUrl = (e && e.parameter) ? e.parameter : {};
+  const accion = String(pUrl.accion || pUrl.action || '').trim();
+  if (accion === 'consultarPortalEstudiante') {
+    return responderJSON(consultarPortalEstudiante(pUrl));
+  }
+  return responderJSON({ ok: true, mensaje: 'API Cuaderno Pedagógico activa' });
+}
+
+function doPost(e) {
+  try {
+    const rawText = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    let body = {};
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      body = {};
+    }
+    const pUrl = (e && e.parameter) ? e.parameter : {};
+
+    const accion = String(body.accion || body.action || pUrl.accion || pUrl.action || '').trim();
+    const pin = body.pin || pUrl.pin || '';
+    const params = body.params || body.payload || body.data || body;
+
+    // ---- Acciones públicas (no requieren PIN; tienen su propio límite de intentos)
+    if (accion === 'consultarPortalEstudiante') {
+      return responderJSON(consultarPortalEstudiante(params));
+    }
+    if (accion === 'verificarInforme') {
+      return responderJSON(verificarInforme(params));
+    }
+    if (accion === 'emitirInforme' && params.ci) {
+      return responderJSON(conCandado(() => emitirInforme(params, false)));
+    }
+
+    // ---- Acciones docentes: PIN con bloqueo por intentos fallidos
+    const chequeo = comprobarPinConLimite(pin);
+    if (!chequeo.ok) return responderJSON(chequeo);
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    if (accion === 'sincronizarTodo' || accion === 'obtenerTodo' || accion === 'cargarTodo') {
+      asegurarHojasYCabeceras(ss);
+      return responderJSON(obtenerTodoElSistema(ss));
+    }
+    if (accion === 'emitirInforme') {
+      return responderJSON(conCandado(() => emitirInforme(params, true)));
+    }
+
+    // Toda escritura se serializa con un candado: evita que dos guardados simultáneos se pisen.
+    return responderJSON(conCandado(() => {
+      asegurarHojasYCabeceras(ss);
+      return ejecutarAccionDocente(ss, accion, params);
+    }));
+  } catch (err) {
+    return responderJSON({ ok: false, error: err.message || String(err) });
+  }
+}
+
+function conCandado(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    return { ok: false, error: 'Servidor ocupado, reintente en unos segundos.' };
+  }
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function comprobarPinConLimite(pin) {
+  const cache = CacheService.getScriptCache();
+  const clave = 'fallos_pin_docente';
+  const fallos = Number(cache.get(clave) || 0);
+  if (fallos >= MAX_INTENTOS) {
+    return { ok: false, error: 'Demasiados intentos fallidos de PIN. Espere 15 minutos.' };
+  }
+  if (validarPinDocente(pin)) {
+    if (fallos) cache.remove(clave);
+    return { ok: true };
+  }
+  cache.put(clave, String(fallos + 1), BLOQUEO_SEG);
+  return { ok: false, error: 'PIN de acceso docente incorrecto.' };
+}
+
+function ejecutarAccionDocente(ss, accion, params) {
+  switch (accion) {
+    case 'cambiarPinDocente':
+      return cambiarPinDocenteServidor(params);
+
+    case 'guardarColegio':
+      return upsertFila(ss, 'Colegios', 'ID_COLEGIO', params.payload || params);
+    case 'eliminarColegio':
+      return eliminarConCascada(ss, 'colegio', [params.id || params.ID_COLEGIO]);
+
+    case 'guardarPeriodo':
+      return upsertFila(ss, 'Periodos', 'ID_PERIODO', params.payload || params);
+    case 'eliminarPeriodo':
+      return eliminarConCascada(ss, 'periodo', [params.id || params.ID_PERIODO]);
+
+    case 'guardarDimension':
+      return upsertFila(ss, 'Dimensiones', 'ID_DIM', params.payload || params);
+    case 'eliminarDimension':
+      return eliminarConCascada(ss, 'dimension', [params.id || params.ID_DIM]);
+
+    case 'guardarCurso':
+      return upsertFila(ss, 'Cursos', 'ID_CURSO', params.payload || params);
+    case 'eliminarCurso':
+      return eliminarConCascada(ss, 'curso', [params.id || params.ID_CURSO]);
+
+    case 'guardarEstudiante':
+      return upsertFila(ss, 'Estudiantes', 'ID_EST', params.payload || params);
+    case 'eliminarEstudiante':
+      return eliminarConCascada(ss, 'estudiante', [params.id || params.ID_EST]);
+    case 'eliminarEstudiantesLote':
+      return eliminarConCascada(ss, 'estudiante', params.ids || []);
+    case 'crearRespaldoDrive':
+      return crearRespaldoDrive(false);
+    case 'importarEstudiantesLote':
+    case 'guardarEstudiantesLote':
+      return importarEstudiantesLote(ss, params);
+    case 'vaciarCursoEstudiantes':
+    case 'vaciarEstudiantesCurso':
+      return vaciarCursoEstudiantes(ss, params.idCurso || params.ID_CURSO);
+
+    case 'guardarActividad':
+      return upsertFila(ss, 'Actividades', 'ID_ACT', params.payload || params);
+    case 'eliminarActividad':
+      return eliminarActividadYCascada(ss, params.id || params.ID_ACT);
+    case 'guardarCalificacionesLote':
+      return guardarCalificacionesLote(ss, params.notas || []);
+
+    case 'guardarAuxGrupo':
+      return upsertFila(ss, 'AuxGrupos', 'ID_GRUPO', params.payload || params);
+    case 'eliminarAuxGrupo':
+      return eliminarAuxGrupoYCascada(ss, params.id || params.ID_GRUPO, params.subIds || []);
+    case 'guardarAuxNotasLote':
+      return guardarAuxNotasLote(ss, params.notas || []);
+
+    case 'guardarAsistenciaLote':
+      return guardarAsistenciaLote(ss, params.registros || []);
+
+    case 'guardarComportamiento':
+      return upsertFila(ss, 'Comportamiento', 'ID_COMP', params.payload || params);
+    case 'eliminarComportamiento':
+      return eliminarFila(ss, 'Comportamiento', 'ID_COMP', params.id || params.ID_COMP);
+
+    default:
+      return { ok: false, error: `Acción no reconocida: ${accion}` };
+  }
+}
+
+function responderJSON(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function validarPinDocente(pinRecibido) {
+  const props = PropertiesService.getScriptProperties();
+  const pinReal = props.getProperty('PIN_DOCENTE') || PIN_MAESTRO_POR_DEFECTO;
+  return String(pinRecibido || '').trim() === String(pinReal).trim();
+}
+
+function obtenerHojaReal(ss, clave) {
+  const def = ESTRUCTURA_HOJAS[clave];
+  const nombrePrefijo = def ? def.prefijo : '';
+  const todas = ss.getSheets();
+
+  // 1. Prioriza la pestaña numerada (ej. 5_ESTUDIANTES) si existe y tiene datos o si no existe la otra
+  if (nombrePrefijo) {
+    const hPref = todas.find(h => h.getName().trim().toUpperCase() === nombrePrefijo.toUpperCase());
+    if (hPref) return hPref;
+  }
+
+  // 2. Busca por nombre exacto (ej. Estudiantes) o sufijo _ESTUDIANTES
+  const objetivo = String(clave).trim().toUpperCase();
+  const hMatch = todas.find(h => {
+    const n = h.getName().trim().toUpperCase();
+    return n === objetivo || n.endsWith('_' + objetivo);
+  });
+
+  return hMatch || null;
+}
+
+function asegurarHojasYCabeceras(ss) {
+  Object.keys(ESTRUCTURA_HOJAS).forEach(clave => {
+    const def = ESTRUCTURA_HOJAS[clave];
+    let hoja = obtenerHojaReal(ss, clave);
+    if (!hoja) {
+      hoja = ss.insertSheet(def.prefijo);
+      hoja.getRange(1, 1, 1, def.cols.length).setValues([def.cols]);
+      hoja.setFrozenRows(1);
+    } else if (hoja.getLastRow() === 0) {
+      hoja.getRange(1, 1, 1, def.cols.length).setValues([def.cols]);
+      hoja.setFrozenRows(1);
+    }
+  });
+}
+
+function normalizarFechaIso(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone() || 'America/La_Paz', 'yyyy-MM-dd');
+  }
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  }
+  return s;
+}
+
+function parsearFechaFlexible(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(val).trim();
+  const isoMatch = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+  }
+  const latMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (latMatch) {
+    return `${latMatch[3]}-${latMatch[2].padStart(2, '0')}-${latMatch[1].padStart(2, '0')}`;
+  }
+  return normalizarFechaIso(s);
+}
+
+function fechasCoincidenConMargen(f1, f2) {
+  if (!f1 || !f2) return false;
+  if (f1 === f2) return true;
+  const d1 = new Date(`${f1}T12:00:00Z`);
+  const d2 = new Date(`${f2}T12:00:00Z`);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return false;
+  return Math.abs(d1.getTime() - d2.getTime()) <= 86400000;
+}
+
+function leerTablaCompleta(ss, clave) {
+  const hoja = obtenerHojaReal(ss, clave);
+  if (!hoja) return [];
+  const lastRow = hoja.getLastRow();
+  const lastCol = hoja.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return [];
+
+  const datos = hoja.getRange(1, 1, lastRow, lastCol).getValues();
+  const headers = datos[0].map(h => String(h).trim().toUpperCase());
+  const camposFecha = ['FECHA', 'FECHA_INICIO', 'FECHA_FIN', 'FECHA_NAC'];
+
+  const filas = [];
+  for (let i = 1; i < datos.length; i++) {
+    const row = datos[i];
+    if (row.every(celda => celda === '' || celda === null)) continue;
+    const obj = {};
+    headers.forEach((h, idx) => {
+      let val = row[idx];
+      if (camposFecha.includes(h)) val = normalizarFechaIso(val);
+      obj[h] = val;
+    });
+    filas.push(obj);
+  }
+  return filas;
+}
+
+function obtenerTodoElSistema(ss) {
+  return {
+    ok: true,
+    pinPorDefecto: !PropertiesService.getScriptProperties().getProperty('PIN_DOCENTE'),
+    db: {
+      colegios: leerTablaCompleta(ss, 'Colegios'),
+      periodos: leerTablaCompleta(ss, 'Periodos'),
+      dimensiones: leerTablaCompleta(ss, 'Dimensiones'),
+      cursos: leerTablaCompleta(ss, 'Cursos'),
+      estudiantes: leerTablaCompleta(ss, 'Estudiantes'),
+      actividades: leerTablaCompleta(ss, 'Actividades'),
+      calificaciones: leerTablaCompleta(ss, 'Calificaciones'),
+      asistencia: leerTablaCompleta(ss, 'Asistencia'),
+      comportamiento: leerTablaCompleta(ss, 'Comportamiento'),
+      auxGrupos: leerTablaCompleta(ss, 'AuxGrupos'),
+      auxNotas: leerTablaCompleta(ss, 'AuxNotas')
+    }
+  };
+}
+
+// Devuelve los encabezados REALES de la hoja (por nombre, no por posición).
+// Si falta alguna columna esperada, la agrega al final.
+function cabecerasReales(hoja, clave) {
+  const esperadas = ESTRUCTURA_HOJAS[clave].cols;
+  const lastCol = Math.max(hoja.getLastColumn(), 1);
+  let headers = hoja.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toUpperCase());
+  const faltan = esperadas.filter(c => headers.indexOf(c) === -1);
+  if (faltan.length) {
+    hoja.getRange(1, headers.length + 1, 1, faltan.length).setValues([faltan]);
+    headers = headers.concat(faltan);
+  }
+  return headers;
+}
+
+// Arma una fila respetando el orden real de columnas; las columnas ajenas al sistema se conservan.
+function armarFila(headers, esperadas, payload, actual) {
+  return headers.map((h, i) => {
+    if (esperadas.indexOf(h) === -1) return actual ? actual[i] : '';
+    const v = payload[h];
+    return (v !== undefined && v !== null) ? v : '';
+  });
+}
+
+// Escribe primero y recién después limpia el sobrante (nunca deja la hoja vacía si algo falla).
+function reescribirTabla(hoja, filasFinales, numCols, lastRowAnterior) {
+  if (filasFinales.length > 0) {
+    hoja.getRange(2, 1, filasFinales.length, numCols).setValues(filasFinales);
+  }
+  const sobrantes = (lastRowAnterior - 1) - filasFinales.length;
+  if (sobrantes > 0) {
+    hoja.getRange(2 + filasFinales.length, 1, sobrantes, numCols).clearContent();
+  }
+}
+
+function upsertFila(ss, clave, campoId, payload) {
+  const hoja = obtenerHojaReal(ss, clave);
+  const esperadas = ESTRUCTURA_HOJAS[clave].cols;
+  const headers = cabecerasReales(hoja, clave);
+  const idVal = String(payload[campoId] || '').trim();
+  if (!idVal) return { ok: false, error: `Falta el identificador ${campoId}.` };
+
+  const lastRow = hoja.getLastRow();
+  if (lastRow >= 2) {
+    const colIdx = headers.indexOf(campoId) + 1;
+    const ids = hoja.getRange(2, colIdx, lastRow - 1, 1).getValues().map(r => String(r[0]).trim());
+    const pos = ids.indexOf(idVal);
+    if (pos >= 0) {
+      const rowNum = pos + 2;
+      const actual = hoja.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+      hoja.getRange(rowNum, 1, 1, headers.length).setValues([armarFila(headers, esperadas, payload, actual)]);
+      return { ok: true };
+    }
+  }
+
+  hoja.appendRow(armarFila(headers, esperadas, payload, null));
+  return { ok: true };
+}
+
+function eliminarFila(ss, clave, campoId, idBuscado) {
+  const hoja = obtenerHojaReal(ss, clave);
+  if (!hoja) return { ok: true };
+  const cabeceras = cabecerasReales(hoja, clave);
+  const lastRow = hoja.getLastRow();
+  if (lastRow < 2) return { ok: true };
+
+  const colIdx = cabeceras.indexOf(campoId) + 1;
+  const ids = hoja.getRange(2, colIdx, lastRow - 1, 1).getValues().map(r => String(r[0]).trim());
+  for (let i = ids.length - 1; i >= 0; i--) {
+    if (ids[i] === String(idBuscado).trim()) {
+      hoja.deleteRow(i + 2);
+    }
+  }
+  return { ok: true };
+}
+
+function eliminarActividadYCascada(ss, idAct) {
+  eliminarFila(ss, 'Actividades', 'ID_ACT', idAct);
+  eliminarFila(ss, 'Calificaciones', 'ID_ACT', idAct);
+  return { ok: true };
+}
+
+function eliminarAuxGrupoYCascada(ss, idGrupo, subIds) {
+  eliminarFila(ss, 'AuxGrupos', 'ID_GRUPO', idGrupo);
+  if (Array.isArray(subIds) && subIds.length > 0) {
+    const hoja = obtenerHojaReal(ss, 'AuxNotas');
+    if (!hoja) return { ok: true };
+    const lastRow = hoja.getLastRow();
+    if (lastRow >= 2) {
+      const datos = hoja.getRange(2, 1, lastRow - 1, 3).getValues();
+      const setSubs = new Set(subIds.map(String));
+      const filtradas = datos.filter(r => !setSubs.has(String(r[1]).trim()));
+      reescribirTabla(hoja, filtradas, 3, lastRow);
+    }
+  }
+  return { ok: true };
+}
+
+function importarEstudiantesLote(ss, params) {
+  const lista = params.estudiantes || [];
+  if (!lista.length) return { ok: true, insertados: 0 };
+
+  const hoja = obtenerHojaReal(ss, 'Estudiantes');
+  const esperadas = ESTRUCTURA_HOJAS.Estudiantes.cols;
+  const headers = cabecerasReales(hoja, 'Estudiantes');
+  const colId = headers.indexOf('ID_EST') + 1;
+
+  const lastRow = hoja.getLastRow();
+  const mapaIds = new Map();
+  if (lastRow >= 2) {
+    hoja.getRange(2, colId, lastRow - 1, 1).getValues()
+      .forEach((r, idx) => mapaIds.set(String(r[0]).trim(), idx + 2));
+  }
+
+  const nuevasFilas = [];
+  lista.forEach(est => {
+    const rowNum = mapaIds.get(String(est.ID_EST).trim());
+    if (rowNum) {
+      const actual = hoja.getRange(rowNum, 1, 1, headers.length).getValues()[0];
+      hoja.getRange(rowNum, 1, 1, headers.length).setValues([armarFila(headers, esperadas, est, actual)]);
+    } else {
+      nuevasFilas.push(armarFila(headers, esperadas, est, null));
+    }
+  });
+
+  if (nuevasFilas.length > 0) {
+    const startRow = hoja.getLastRow() + 1;
+    hoja.getRange(startRow, 1, nuevasFilas.length, headers.length).setValues(nuevasFilas);
+  }
+  return { ok: true, insertados: lista.length };
+}
+
+function vaciarCursoEstudiantes(ss, idCurso) {
+  const hoja = obtenerHojaReal(ss, 'Estudiantes');
+  if (!hoja) return { ok: true };
+  const lastRow = hoja.getLastRow();
+  if (lastRow < 2) return { ok: true };
+
+  const numCols = ESTRUCTURA_HOJAS.Estudiantes.cols.length;
+  const datos = hoja.getRange(2, 1, lastRow - 1, numCols).getValues();
+  const conservadas = datos.filter(r => String(r[1]).trim() !== String(idCurso).trim());
+  reescribirTabla(hoja, conservadas, numCols, lastRow);
+  return { ok: true };
+}
+
+function guardarCalificacionesLote(ss, notas) {
+  if (!notas.length) return { ok: true };
+  const hoja = obtenerHojaReal(ss, 'Calificaciones');
+  const lastRow = hoja.getLastRow();
+  const mapa = new Map();
+
+  if (lastRow >= 2) {
+    const datos = hoja.getRange(2, 1, lastRow - 1, 3).getValues();
+    datos.forEach(r => {
+      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}`;
+      mapa.set(k, [r[0], r[1], r[2]]);
+    });
+  }
+
+  notas.forEach(n => {
+    const k = `${String(n.ID_EST).trim()}__${String(n.ID_ACT).trim()}`;
+    if (n.NOTA === '' || n.NOTA === null || n.NOTA === undefined) {
+      mapa.delete(k);
+    } else {
+      mapa.set(k, [n.ID_EST, n.ID_ACT, Number(n.NOTA)]);
+    }
+  });
+
+  const filasFinales = Array.from(mapa.values());
+  reescribirTabla(hoja, filasFinales, 3, lastRow);
+  return { ok: true };
+}
+
+function guardarAuxNotasLote(ss, notas) {
+  if (!notas.length) return { ok: true };
+  const hoja = obtenerHojaReal(ss, 'AuxNotas');
+  const lastRow = hoja.getLastRow();
+  const mapa = new Map();
+
+  if (lastRow >= 2) {
+    const datos = hoja.getRange(2, 1, lastRow - 1, 3).getValues();
+    datos.forEach(r => {
+      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}`;
+      mapa.set(k, [r[0], r[1], r[2]]);
+    });
+  }
+
+  notas.forEach(n => {
+    const k = `${String(n.ID_EST).trim()}__${String(n.ID_SUB).trim()}`;
+    if (n.NOTA === '' || n.NOTA === null || n.NOTA === undefined) {
+      mapa.delete(k);
+    } else {
+      mapa.set(k, [n.ID_EST, n.ID_SUB, Number(n.NOTA)]);
+    }
+  });
+
+  const filasFinales = Array.from(mapa.values());
+  reescribirTabla(hoja, filasFinales, 3, lastRow);
+  return { ok: true };
+}
+
+function guardarAsistenciaLote(ss, registros) {
+  if (!registros.length) return { ok: true };
+  const hoja = obtenerHojaReal(ss, 'Asistencia');
+  const lastRow = hoja.getLastRow();
+  const mapa = new Map();
+
+  if (lastRow >= 2) {
+    const datos = hoja.getRange(2, 1, lastRow - 1, 4).getValues();
+    datos.forEach(r => {
+      const fIso = normalizarFechaIso(r[2]);
+      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}__${fIso}`;
+      mapa.set(k, [r[0], r[1], fIso, r[3]]);
+    });
+  }
+
+  registros.forEach(reg => {
+    const fIso = normalizarFechaIso(reg.FECHA);
+    const k = `${String(reg.ID_EST).trim()}__${String(reg.ID_CURSO).trim()}__${fIso}`;
+    if (!reg.ESTADO) {
+      mapa.delete(k);
+    } else {
+      mapa.set(k, [reg.ID_EST, reg.ID_CURSO, fIso, reg.ESTADO]);
+    }
+  });
+
+  const filasFinales = Array.from(mapa.values());
+  reescribirTabla(hoja, filasFinales, 4, lastRow);
+  return { ok: true };
+}
+
+// ============================================================================
+// PORTAL PÚBLICO PARA FAMILIAS Y ESTUDIANTES (BOLETÍN DETALLADO + ASISTENCIA)
+// ============================================================================
+function consultarPortalEstudiante(params) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const b = buscarEstudiantePortal(ss, params);
+  if (!b.ok) return b;
+  return construirFichaServidor(ss, b.est);
+}
+
+// Autentica a la familia con CI + fecha de nacimiento, con bloqueo por intentos fallidos (por CI).
+function buscarEstudiantePortal(ss, params) {
+  const ciBuscado = String(params.ci || '').replace(/\s+/g, '').trim();
+  const fechaNacBuscada = parsearFechaFlexible(params.fechaNac);
+
+  if (!ciBuscado || !fechaNacBuscada) {
+    return { ok: false, error: 'Ingrese su Cédula de Identidad y Fecha de Nacimiento.' };
+  }
+
+  const cache = CacheService.getScriptCache();
+  const claveFallos = 'fallos_fam_' + ciBuscado.replace(/[^0-9A-Za-z]/g, '').slice(0, 40);
+  const fallos = Number(cache.get(claveFallos) || 0);
+  if (fallos >= MAX_INTENTOS) {
+    return { ok: false, error: 'Demasiados intentos fallidos. Espere 15 minutos e intente nuevamente.' };
+  }
+
+  asegurarHojasYCabeceras(ss);
+  const estudiantes = leerTablaCompleta(ss, 'Estudiantes');
+  const est = estudiantes.find(e => {
+    const ciHoja = String(e.CI || '').replace(/\s+/g, '').trim();
+    const nacHoja = parsearFechaFlexible(e.FECHA_NAC);
+    const estadoHoja = String(e.ESTADO || 'ACTIVO').trim().toUpperCase();
+    return ciHoja === ciBuscado &&
+      fechasCoincidenConMargen(nacHoja, fechaNacBuscada) &&
+      estadoHoja !== 'RETIRADO';
+  });
+
+  if (!est) {
+    cache.put(claveFallos, String(fallos + 1), BLOQUEO_SEG);
+    return { ok: false, error: 'No se encontró ningún estudiante con esos datos. Verifique su CI y fecha de nacimiento.' };
+  }
+  if (fallos) cache.remove(claveFallos);
+  return { ok: true, est: est };
+}
+
+// Promedio anual: solo cuentan los periodos que ya tienen actividades con notas
+// (así el promedio no se "diluye" con trimestres futuros). Idéntico a js/calculos.js.
+function promedioAnualDesdePeriodos(lista) {
+  const evaluados = lista.filter(p => p.conDatos);
+  if (evaluados.length === 0) return 0;
+  const suma = evaluados.reduce((acc, p) => acc + Number(p.nota || 0), 0);
+  return Math.round(suma / evaluados.length);
+}
+
+// Arma el boletín completo de un estudiante ya autenticado.
+function construirFichaServidor(ss, est) {
+  const cursos = leerTablaCompleta(ss, 'Cursos');
+  const colegios = leerTablaCompleta(ss, 'Colegios');
+  const periodos = leerTablaCompleta(ss, 'Periodos');
+  const dimensiones = leerTablaCompleta(ss, 'Dimensiones');
+  const actividades = leerTablaCompleta(ss, 'Actividades');
+  const calificaciones = leerTablaCompleta(ss, 'Calificaciones');
+  const asistencia = leerTablaCompleta(ss, 'Asistencia');
+  const comportamiento = leerTablaCompleta(ss, 'Comportamiento');
+
+  const curso = cursos.find(c => c.ID_CURSO === est.ID_CURSO);
+  if (!curso) return { ok: false, error: 'El curso asignado al estudiante no existe.' };
+
+  const colegio = colegios.find(c => c.ID_COLEGIO === curso.ID_COLEGIO);
+  const periodosCol = periodos.filter(p => p.ID_COLEGIO === curso.ID_COLEGIO);
+  const dimsCol = dimensiones
+    .filter(d => d.ID_COLEGIO === curso.ID_COLEGIO)
+    .sort((a, b) => Number(a.ORDEN) - Number(b.ORDEN));
+
+  const hoy = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'America/La_Paz', 'yyyy-MM-dd');
+  const mesesCortos = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const formatearCorta = (iso) => {
+    const s = String(iso || '');
+    if (s.length < 10) return s;
+    return `${Number(s.slice(8, 10))}-${mesesCortos[Number(s.slice(5, 7)) - 1] || s.slice(5, 7)}`;
+  };
+
+  const asisCursoEst = asistencia.filter(a => a.ID_EST === est.ID_EST && a.ID_CURSO === curso.ID_CURSO && a.ESTADO);
+  const mapaNotas = {};
+  calificaciones.forEach(c => {
+    if (c.NOTA !== '' && c.NOTA !== null && !isNaN(Number(c.NOTA))) {
+      mapaNotas[`${c.ID_EST}__${c.ID_ACT}`] = Number(c.NOTA);
+    }
+  });
+
+  // Mismo criterio que el cuaderno del docente (js/calculos.js):
+  // una actividad cuenta si AL MENOS un estudiante del curso tiene nota; sin nota = 0.
+  const estudiantesCurso = leerTablaCompleta(ss, 'Estudiantes')
+    .filter(e => e.ID_CURSO === curso.ID_CURSO && e.ESTADO !== 'RETIRADO');
+
+  const boletinPeriodos = periodosCol.map(per => {
+    const fIni = normalizarFechaIso(per.FECHA_INICIO);
+    const fFin = normalizarFechaIso(per.FECHA_FIN);
+    const enDesarrollo = Boolean(fIni && fFin && hoy >= fIni && hoy <= fFin);
+    const actsPer = actividades.filter(a => a.ID_CURSO === curso.ID_CURSO && a.ID_PERIODO === per.ID_PERIODO);
+
+    let sumaRegulares = 0;
+    let sumaExtrasDim = 0;
+
+    const activas = new Set(
+      actsPer
+        .filter(a => estudiantesCurso.some(e => mapaNotas[`${e.ID_EST}__${a.ID_ACT}`] !== undefined))
+        .map(a => a.ID_ACT)
+    );
+
+    const detalleDims = dimsCol.map(dim => {
+      const actsDim = actsPer.filter(a => a.ID_DIM === dim.ID_DIM);
+      const escala = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dim.PUNTAJE_MAX);
+
+      const actividadesLista = actsDim.map(a => {
+        const val = mapaNotas[`${est.ID_EST}__${a.ID_ACT}`];
+        return {
+          titulo: String(a.TITULO || '').trim().toUpperCase(),
+          nota: val !== undefined ? Number(val) : null,
+          max: escala
+        };
+      });
+
+      const actsEvaluadas = actsDim.filter(a => activas.has(a.ID_ACT));
+      let notaDim = 0;
+      if (actsEvaluadas.length > 0) {
+        const suma = actsEvaluadas.reduce((acc, a) => {
+          const v = mapaNotas[`${est.ID_EST}__${a.ID_ACT}`];
+          return acc + (v !== undefined ? v : 0);
+        }, 0);
+        const prom = suma / actsEvaluadas.length;
+        notaDim = dim.MODO_EVALUACION === 'PONDERADO_100'
+          ? Math.round((prom * Number(dim.PUNTAJE_MAX)) / 100)
+          : Math.round(prom);
+      }
+
+      if (dim.ES_EXTRACURRICULAR === 'SI') sumaExtrasDim += notaDim;
+      else sumaRegulares += notaDim;
+
+      return {
+        nombre: String(dim.NOMBRE || '').trim().toUpperCase(),
+        puntajeMax: Number(dim.PUNTAJE_MAX),
+        nota: notaDim,
+        extra: dim.ES_EXTRACURRICULAR === 'SI',
+        actividades: actividadesLista
+      };
+    });
+
+    const actsExtraCurso = actsPer.filter(a => a.ID_DIM === 'EXTRA_CURSO');
+    let extraCurso = 0;
+    const actividadesExtra = [];
+
+    actsExtraCurso.forEach(a => {
+      const val = mapaNotas[`${est.ID_EST}__${a.ID_ACT}`];
+      if (val === undefined) return;
+      if (activas.has(a.ID_ACT)) extraCurso += Math.round(Number(val));
+      if (val > 0) {
+        actividadesExtra.push({
+          titulo: String(a.TITULO || '').trim().toUpperCase(),
+          nota: Number(val)
+        });
+      }
+    });
+
+    const totalExtra = sumaExtrasDim + extraCurso;
+    const notaFinal = Math.min(100, Math.round(sumaRegulares + totalExtra));
+
+    const regsPer = asisCursoEst
+      .filter(a => {
+        const fa = normalizarFechaIso(a.FECHA);
+        return (!fIni || fa >= fIni) && (!fFin || fa <= fFin);
+      })
+      .sort((a, b) => normalizarFechaIso(a.FECHA).localeCompare(normalizarFechaIso(b.FECHA)));
+
+    let pPer = 0, fPer = 0, rPer = 0, lPer = 0;
+    const fechasDetalle = regsPer.map(reg => {
+      const fIso = normalizarFechaIso(reg.FECHA);
+      if (reg.ESTADO === 'P') pPer++;
+      else if (reg.ESTADO === 'F') fPer++;
+      else if (reg.ESTADO === 'R') rPer++;
+      else if (reg.ESTADO === 'L') lPer++;
+      return {
+        fechaIso: fIso,
+        fechaCorta: formatearCorta(fIso),
+        estado: String(reg.ESTADO)
+      };
+    });
+    const totPer = regsPer.length;
+    const pctPer = totPer > 0 ? Math.round(((pPer + rPer + lPer) / totPer) * 100) : 100;
+
+    return {
+      idPeriodo: per.ID_PERIODO,
+      periodo: String(per.NOMBRE || '').trim().toUpperCase(),
+      fechaInicio: fIni,
+      fechaFin: fFin,
+      enDesarrollo: enDesarrollo,
+      dimensiones: detalleDims,
+      actividadesExtra: actividadesExtra,
+      extracurricular: totalExtra,
+      notaFinal: notaFinal,
+      conDatos: activas.size > 0,
+      asistenciaPeriodo: {
+        totalDias: totPer,
+        p: pPer,
+        f: fPer,
+        r: rPer,
+        l: lPer,
+        pct: pctPer,
+        fechas: fechasDetalle
+      }
+    };
+  });
+
+  const promedioAnual = promedioAnualDesdePeriodos(
+    boletinPeriodos.map(b => ({ nota: b.notaFinal, conDatos: b.conDatos }))
+  );
+
+  let p = 0, f = 0, r = 0, l = 0;
+  asisCursoEst.forEach(a => {
+    if (a.ESTADO === 'P') p++;
+    else if (a.ESTADO === 'F') f++;
+    else if (a.ESTADO === 'R') r++;
+    else if (a.ESTADO === 'L') l++;
+  });
+  const totalDias = asisCursoEst.length;
+  const pctAsistencia = totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100;
+
+  const compEst = comportamiento
+    .filter(c => c.ID_EST === est.ID_EST && c.ID_CURSO === curso.ID_CURSO)
+    .map(c => ({ ...c, FECHA: normalizarFechaIso(c.FECHA) }))
+    .sort((a, b) => String(b.FECHA).localeCompare(String(a.FECHA)));
+
+  const periodoActivo = boletinPeriodos.find(b => b.enDesarrollo);
+
+  return {
+    ok: true,
+    ficha: {
+      colegio: colegio ? `${String(colegio.NOMBRE).toUpperCase()} (${colegio.GESTION})` : '',
+      colegioNombre: colegio ? String(colegio.NOMBRE).toUpperCase() : '',
+      gestion: colegio ? String(colegio.GESTION || '') : '',
+      curso: `${String(curso.CURSO).toUpperCase()} — ${String(curso.AREA).toUpperCase()}`,
+      cursoNombre: String(curso.CURSO).toUpperCase(),
+      areaNombre: String(curso.AREA).toUpperCase(),
+      estudiante: String(est.APELLIDOS_NOMBRES).toUpperCase(),
+      ci: String(est.CI || '').trim() || 'S/N',
+      periodoEnDesarrollo: periodoActivo ? periodoActivo.periodo : null,
+      boletinPeriodos: boletinPeriodos,
+      promedioAnual: promedioAnual,
+      asistencia: { totalDias: totalDias, p: p, f: f, r: r, l: l, pctAsistencia: pctAsistencia },
+      comportamiento: compEst
+    }
+  };
+}
+// ============================================================================
+// INFORMES VERIFICABLES (QR): el servidor emite y guarda el código; el QR solo
+// lleva el código. Nadie puede fabricar un informe "verificado" con datos falsos.
+// ============================================================================
+function generarCodigoInforme() {
+  const hex = Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+  return `CP-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+}
+
+function sanearSnapshot(s) {
+  const txt = (v, max) => String(v === undefined || v === null ? '' : v).slice(0, max || 120);
+  const periodos = Array.isArray(s.s) ? s.s.slice(0, 12) : [];
+  return {
+    u: txt(s.u), g: txt(s.g, 20), e: txt(s.e), i: txt(s.i, 30), r: txt(s.r), d: txt(s.d),
+    p: Number(s.p) || 0,
+    s: periodos.map(it => [txt(it[0], 60), Number(it[1]) || 0, it[2] ? 1 : 0, txt(it[3], 10)]),
+    m: ''
+  };
+}
+
+function emitirInforme(params, esDocente) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  asegurarHojasYCabeceras(ss);
+  const props = PropertiesService.getScriptProperties();
+  let snapshot;
+  let idEst;
+
+  if (esDocente) {
+    snapshot = sanearSnapshot(params.snapshot || {});
+    idEst = String(params.idEst || '');
+    if (snapshot.d) props.setProperty('NOMBRE_DOCENTE', snapshot.d);
+  } else {
+    const b = buscarEstudiantePortal(ss, params);
+    if (!b.ok) return b;
+    const r = construirFichaServidor(ss, b.est);
+    if (!r.ok) return r;
+    const f = r.ficha;
+    snapshot = sanearSnapshot({
+      u: f.colegioNombre, g: f.gestion, e: f.estudiante, i: f.ci,
+      r: `${f.cursoNombre} (${f.areaNombre})`,
+      d: props.getProperty('NOMBRE_DOCENTE') || '',
+      p: f.promedioAnual,
+      s: (f.boletinPeriodos || []).map(bp => [
+        bp.periodo, bp.notaFinal, bp.enDesarrollo ? 1 : 0,
+        bp.asistenciaPeriodo ? `${bp.asistenciaPeriodo.pct}%` : ''
+      ])
+    });
+    idEst = String(b.est.ID_EST);
+  }
+
+  const emitido = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'America/La_Paz', 'dd/MM/yyyy HH:mm');
+  snapshot.m = emitido;
+  const cod = generarCodigoInforme();
+  const hoja = obtenerHojaReal(ss, 'Informes');
+  hoja.appendRow([cod, idEst, emitido, JSON.stringify(snapshot)]);
+  return { ok: true, cod: cod, emitido: emitido };
+}
+
+function verificarInforme(params) {
+  const cod = String(params.cod || '').trim().toUpperCase();
+  const cache = CacheService.getScriptCache();
+  const fallos = Number(cache.get('fallos_verificar') || 0);
+  if (fallos >= 30) {
+    return { ok: false, error: 'Demasiadas consultas. Intente nuevamente en unos minutos.' };
+  }
+  if (!/^CP-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(cod)) {
+    cache.put('fallos_verificar', String(fallos + 1), BLOQUEO_SEG);
+    return { ok: false, error: 'Código de verificación con formato inválido.' };
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const hoja = obtenerHojaReal(ss, 'Informes');
+  const lastRow = hoja ? hoja.getLastRow() : 0;
+  if (lastRow >= 2) {
+    const codigos = hoja.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]).trim().toUpperCase());
+    const pos = codigos.indexOf(cod);
+    if (pos >= 0) {
+      try {
+        const datos = JSON.parse(hoja.getRange(pos + 2, 4).getValue());
+        return { ok: true, datos: datos };
+      } catch {
+        return { ok: false, error: 'El registro del informe está dañado.' };
+      }
+    }
+  }
+  cache.put('fallos_verificar', String(fallos + 1), BLOQUEO_SEG);
+  return { ok: false, error: 'Este código NO corresponde a ningún informe emitido por el sistema.' };
+}
+
+// ============================================================================
+// BORRADO EN CASCADA: al eliminar algo se eliminan también sus datos dependientes
+// (así no quedan notas, asistencia ni conductas "huérfanas").
+// Misma regla que js/cascada.js en el cliente.
+// ============================================================================
+function borrarFilasSi(ss, clave, pred) {
+  const hoja = obtenerHojaReal(ss, clave);
+  if (!hoja) return 0;
+  const headers = cabecerasReales(hoja, clave);
+  const lastRow = hoja.getLastRow();
+  if (lastRow < 2) return 0;
+  const datos = hoja.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  const conservar = datos.filter(r => {
+    const o = {};
+    headers.forEach((h, i) => { o[h] = r[i]; });
+    return !pred(o);
+  });
+  const borradas = datos.length - conservar.length;
+  if (borradas > 0) reescribirTabla(hoja, conservar, headers.length, lastRow);
+  return borradas;
+}
+
+function eliminarConCascada(ss, tipo, ids) {
+  const lista = (ids || []).map(v => String(v === undefined || v === null ? '' : v).trim()).filter(Boolean);
+  if (!lista.length) return { ok: true, borrados: 0 };
+  const setIds = new Set(lista);
+  const t = k => leerTablaCompleta(ss, k);
+  const en = (set, v) => set.has(String(v).trim());
+
+  const cursos = new Set(), periodos = new Set(), dims = new Set(), estudiantes = new Set();
+  const acts = new Set(), grupos = new Set(), subs = new Set();
+  const colegios = new Set();
+
+  if (tipo === 'colegio') {
+    lista.forEach(id => colegios.add(id));
+    t('Cursos').filter(c => en(colegios, c.ID_COLEGIO)).forEach(c => cursos.add(String(c.ID_CURSO).trim()));
+    t('Periodos').filter(p => en(colegios, p.ID_COLEGIO)).forEach(p => periodos.add(String(p.ID_PERIODO).trim()));
+    t('Dimensiones').filter(d => en(colegios, d.ID_COLEGIO)).forEach(d => dims.add(String(d.ID_DIM).trim()));
+  } else if (tipo === 'curso') {
+    lista.forEach(id => cursos.add(id));
+  } else if (tipo === 'periodo') {
+    lista.forEach(id => periodos.add(id));
+  } else if (tipo === 'dimension') {
+    lista.forEach(id => dims.add(id));
+  } else if (tipo === 'estudiante') {
+    lista.forEach(id => estudiantes.add(id));
+  } else {
+    return { ok: false, error: 'Tipo de eliminación no reconocido.' };
+  }
+
+  t('Estudiantes').filter(e => en(cursos, e.ID_CURSO)).forEach(e => estudiantes.add(String(e.ID_EST).trim()));
+  t('Actividades')
+    .filter(a => en(cursos, a.ID_CURSO) || en(periodos, a.ID_PERIODO) || en(dims, a.ID_DIM))
+    .forEach(a => acts.add(String(a.ID_ACT).trim()));
+  t('AuxGrupos')
+    .filter(g => en(cursos, g.ID_CURSO) || en(periodos, g.ID_PERIODO))
+    .forEach(g => {
+      grupos.add(String(g.ID_GRUPO).trim());
+      try {
+        JSON.parse(g.SUBCRITERIOS_JSON || '[]').forEach(sc => { if (sc && sc.id) subs.add(String(sc.id).trim()); });
+      } catch (err) { /* JSON dañado: se ignoran sus subcriterios */ }
+    });
+
+  let borrados = 0;
+  borrados += borrarFilasSi(ss, 'Calificaciones', r => en(estudiantes, r.ID_EST) || en(acts, r.ID_ACT));
+  borrados += borrarFilasSi(ss, 'AuxNotas', r => en(estudiantes, r.ID_EST) || en(subs, r.ID_SUB));
+  borrados += borrarFilasSi(ss, 'Asistencia', r => en(estudiantes, r.ID_EST) || en(cursos, r.ID_CURSO));
+  borrados += borrarFilasSi(ss, 'Comportamiento', r => en(estudiantes, r.ID_EST) || en(cursos, r.ID_CURSO));
+  borrados += borrarFilasSi(ss, 'AuxGrupos', r => en(grupos, r.ID_GRUPO));
+  borrados += borrarFilasSi(ss, 'Actividades', r => en(acts, r.ID_ACT));
+  borrados += borrarFilasSi(ss, 'Estudiantes', r => en(estudiantes, r.ID_EST));
+  if (tipo === 'colegio' || tipo === 'curso') {
+    borrados += borrarFilasSi(ss, 'Cursos', r => en(cursos, r.ID_CURSO));
+  }
+  if (tipo === 'colegio' || tipo === 'periodo') {
+    borrados += borrarFilasSi(ss, 'Periodos', r => en(periodos, r.ID_PERIODO));
+  }
+  if (tipo === 'colegio' || tipo === 'dimension') {
+    borrados += borrarFilasSi(ss, 'Dimensiones', r => en(dims, r.ID_DIM));
+  }
+  if (tipo === 'colegio') {
+    borrados += borrarFilasSi(ss, 'Colegios', r => en(setIds, r.ID_COLEGIO));
+  }
+  return { ok: true, borrados: borrados };
+}
+
+// ============================================================================
+// RESPALDOS: copia completa del Google Sheet en Drive (carpeta propia).
+// - crearRespaldoDrive: se dispara desde la app (botón) o por el disparador semanal.
+// - instalarRespaldoAutomatico: ejecutar UNA vez desde el editor de Apps Script.
+// ============================================================================
+const CARPETA_RESPALDOS = 'Respaldos Cuaderno Pedagógico';
+const RESPALDOS_A_CONSERVAR = 8;
+
+function obtenerCarpetaRespaldos() {
+  const it = DriveApp.getFoldersByName(CARPETA_RESPALDOS);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_RESPALDOS);
+}
+
+function crearRespaldoDrive(automatico) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = Session.getScriptTimeZone() || 'America/La_Paz';
+  const marca = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HHmm');
+  const prefijo = automatico ? 'Respaldo Cuaderno (auto) ' : 'Respaldo Cuaderno ';
+  const copia = DriveApp.getFileById(ss.getId()).makeCopy(prefijo + marca, obtenerCarpetaRespaldos());
+
+  if (automatico) {
+    const viejos = [];
+    const it = obtenerCarpetaRespaldos().getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      if (f.getName().indexOf('Respaldo Cuaderno (auto) ') === 0) viejos.push(f);
+    }
+    viejos.sort((a, b) => b.getDateCreated() - a.getDateCreated());
+    viejos.slice(RESPALDOS_A_CONSERVAR).forEach(f => f.setTrashed(true));
+  }
+  return { ok: true, nombre: copia.getName(), url: copia.getUrl() };
+}
+
+function respaldoAutomatico() {
+  crearRespaldoDrive(true);
+}
+
+function instalarRespaldoAutomatico() {
+  ScriptApp.getProjectTriggers()
+    .filter(tr => tr.getHandlerFunction() === 'respaldoAutomatico')
+    .forEach(tr => ScriptApp.deleteTrigger(tr));
+  ScriptApp.newTrigger('respaldoAutomatico').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+}
+
+function cambiarPinDocenteServidor(params) {
+  const nuevoPin = String(params.nuevoPin || '').trim();
+  if (nuevoPin.length < 4) {
+    return { ok: false, error: 'El nuevo PIN debe tener al menos 4 caracteres.' };
+  }
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('PIN_DOCENTE', nuevoPin);
+  CacheService.getScriptCache().remove('fallos_pin_docente');
+  return { ok: true };
+}
