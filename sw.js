@@ -1,9 +1,11 @@
-const CACHE_NAME = 'reg-calificaciones-20261213-062014-33923b3';
+const CACHE_NAME = 'reg-calificaciones-20261213-050859-b995f4c';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './js/config.js',
+  './js/utils.js',
+  './js/pdfjs-config.js',
   './js/storage.js',
   './js/api.js',
   './js/calculos.js',
