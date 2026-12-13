@@ -2,7 +2,7 @@ import { generarId, DIAS_SEMANA } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
-import { exportarSabanaExcel, exportarSabanaPDF } from './exportadores.js';
+import { exportarSabanaExcel, exportarSabanaPDF, exportarBoletinAnualPDF } from './exportadores.js';
 import { hoyLocal, fechaIsoLocal, esc } from './utils.js';
 
 let estadoSabana = {
@@ -786,7 +786,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       });
     }
 
-    // Celdas Dimensiones + Actividades (Solo número rojo si es menor al 51%)
+    // Celdas Dimensiones + Actividades
     calculo.dimensiones.forEach(dim => {
       const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
       acts.forEach(act => {
@@ -809,7 +809,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       celdas += `<td data-sub-dim="${esc(dim.ID_DIM)}" class="py-0.5 px-1.5 text-center font-black ${clsSub} border-r border-slate-200 select-none">${subDim}</td>`;
     });
 
-    // Celdas Extracurricular Directo (Colapsable)
+    // Celdas Extracurricular Directo
     if (estadoSabana.mostrarExtra) {
       actsExtraCurso.forEach(act => {
         const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
@@ -827,7 +827,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       celdas += `<td data-sub-extra="1" class="py-0.5 px-1.5 text-center font-black text-amber-800 bg-amber-50/60 border-r border-slate-200 select-none">${res.sumaExtracurricular}</td>`;
     }
 
-    // Nota Periodo (50 en ámbar de advertencia, >=51 verde, <50 rojo)
+    // Nota Periodo
     const colorFinal = claseNotaPeriodo(res.notaFinalPeriodo);
     celdas += `<td data-nota-final="1" class="py-0.5 px-1.5 text-center font-black text-sm ${colorFinal} border-r border-slate-200 select-none">${res.notaFinalPeriodo}</td>`;
 
@@ -844,7 +844,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       celdas += `<td data-res-anual="1" class="py-0.5 px-2 text-center font-black text-sm ${colorAnual} border-r border-slate-200 select-none">${nAnual}</td>`;
     }
 
-    // Celdas Auxiliar / Rúbricas (Colapsable)
+    // Celdas Auxiliar / Rúbricas
     if (estadoSabana.mostrarAuxiliar) {
       if (!auxGrupos.length) {
         celdas += `<td class="py-0.5 px-2 text-center text-slate-300 bg-purple-50/20 select-none">-</td>`;
@@ -987,6 +987,12 @@ function asignarEventosSabana() {
     const idCur = document.getElementById('sabanaSelectCurso').value;
     const idPer = document.getElementById('sabanaSelectPeriodo').value;
     exportarSabanaPDF(obtenerDBLocal(), idCol, idCur, idPer);
+  });
+
+  document.getElementById('btnExportBoletinAnualPdf')?.addEventListener('click', () => {
+    const idCol = document.getElementById('sabanaSelectColegio').value;
+    const idCur = document.getElementById('sabanaSelectCurso').value;
+    exportarBoletinAnualPDF(obtenerDBLocal(), idCol, idCur);
   });
 
   const contenedor = document.getElementById('contenedorTablaSabana');
