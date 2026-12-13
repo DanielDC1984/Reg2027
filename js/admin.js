@@ -1,6 +1,6 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal } from './storage.js';
-import { enviarConRespaldoOffline } from './api.js';
+import { obtenerDBLocal, guardarDBLocal, guardarPin } from './storage.js';
+import { enviarConRespaldoOffline, llamarServidor } from './api.js';
 
 let onCambioGlobal = null;
 const KEY_DOCENTE = 'reg_pedagogico_nombre_docente';
@@ -214,6 +214,52 @@ function asignarEventosAdmin() {
       if (lbl) {
         lbl.classList.remove('hidden');
         setTimeout(() => lbl.classList.add('hidden'), 2500);
+      }
+    });
+  }
+
+  // Cambiar PIN de Acceso Docente
+  const formPin = document.getElementById('formCambiarPinDocente');
+  if (formPin) {
+    formPin.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!navigator.onLine) {
+        return alert('Necesitas conexión a internet para actualizar el PIN en la nube.');
+      }
+
+      const nuevoPin = document.getElementById('txtNuevoPinAdmin').value.trim();
+      const confPin = document.getElementById('txtConfirmarPinAdmin').value.trim();
+      const btn = document.getElementById('btnGuardarNuevoPin');
+      const lbl = document.getElementById('lblPinActualizado');
+
+      if (nuevoPin.length < 4) {
+        return alert('El PIN debe tener al menos 4 caracteres.');
+      }
+      if (nuevoPin !== confPin) {
+        return alert('Los PIN ingresados no coinciden.');
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      if (lbl) lbl.classList.add('hidden');
+
+      try {
+        const resp = await llamarServidor('cambiarPinDocente', { nuevoPin });
+        if (!resp.ok) {
+          alert(resp.error || 'No se pudo cambiar el PIN.');
+        } else {
+          guardarPin(nuevoPin);
+          formPin.reset();
+          if (lbl) {
+            lbl.classList.remove('hidden');
+            setTimeout(() => lbl.classList.add('hidden'), 4000);
+          }
+        }
+      } catch {
+        alert('Error de conexión al intentar actualizar el PIN.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔐 Actualizar PIN';
       }
     });
   }
