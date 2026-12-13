@@ -1,6 +1,7 @@
 import { DIAS_SEMANA, generarId } from './config.js';
 import { obtenerDBLocal, guardarDBLocal, guardarPin } from './storage.js';
 import { enviarConRespaldoOffline, llamarServidor } from './api.js';
+import { describirCascada, aplicarCascadaLocal } from './cascada.js';
 
 let onCambioGlobal = null;
 const KEY_DOCENTE = 'reg_pedagogico_nombre_docente';
@@ -218,6 +219,44 @@ function asignarEventosAdmin() {
     });
   }
 
+  // Respaldos
+  const btnJson = document.getElementById('btnRespaldoJson');
+  if (btnJson) {
+    btnJson.addEventListener('click', () => {
+      const db = obtenerDBLocal();
+      const blob = new Blob([JSON.stringify({ version: 1, generado: new Date().toISOString(), db }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `respaldo-cuaderno-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  }
+  const btnDrive = document.getElementById('btnRespaldoDrive');
+  if (btnDrive) {
+    btnDrive.addEventListener('click', async () => {
+      if (!navigator.onLine) return alert('Necesitas conexión a internet para crear la copia en Drive.');
+      const lbl = document.getElementById('lblRespaldoDrive');
+      btnDrive.disabled = true;
+      btnDrive.textContent = 'Creando copia…';
+      try {
+        const resp = await llamarServidor('crearRespaldoDrive');
+        if (resp.ok) {
+          if (lbl) { lbl.textContent = `✅ ${resp.nombre}`; lbl.classList.remove('hidden'); }
+        } else {
+          alert(resp.error || 'No se pudo crear la copia.');
+        }
+      } catch {
+        alert('Error de conexión al crear la copia.');
+      } finally {
+        btnDrive.disabled = false;
+        btnDrive.textContent = '☁️ Copia en Drive';
+      }
+    });
+  }
+
   // Cambiar PIN de Acceso Docente
   const formPin = document.getElementById('formCambiarPinDocente');
   if (formPin) {
@@ -276,16 +315,15 @@ function asignarEventosAdmin() {
     const db = obtenerDBLocal();
     const estsCurso = db.estudiantes.filter(e => e.ID_CURSO === idCurso);
     if (!estsCurso.length) return alert('Este curso ya está vacío.');
-    if (!confirm(`¿Seguro que deseas quitar los ${estsCurso.length} estudiantes de este curso?`)) return;
 
-    db.estudiantes = db.estudiantes.filter(e => e.ID_CURSO !== idCurso);
+    const idsEst = estsCurso.map(e => e.ID_EST);
+    if (!confirm(describirCascada(db, 'estudiante', idsEst, `${idsEst.length} del curso`))) return;
+    aplicarCascadaLocal(db, 'estudiante', idsEst);
     guardarDBLocal(db);
     renderizarTablaEstudiantes(db, idCurso);
     if (onCambioGlobal) onCambioGlobal();
 
-    for (const est of estsCurso) {
-      await enviarConRespaldoOffline('eliminarEstudiante', { id: est.ID_EST });
-    }
+    await enviarConRespaldoOffline('eliminarEstudiantesLote', { ids: idsEst });
   });
 
   // Guardar / Editar Colegio
@@ -625,7 +663,9 @@ function asignarEventosAdmin() {
     }
     if (e.target.dataset.delCol) {
       const id = e.target.dataset.delCol;
-      db.colegios = db.colegios.filter(x => x.ID_COLEGIO !== id);
+      const reg = db.colegios.find(x => x.ID_COLEGIO === id);
+      if (!confirm(describirCascada(db, 'colegio', [id], reg ? reg.NOMBRE : ''))) return;
+      aplicarCascadaLocal(db, 'colegio', [id]);
       guardarDBLocal(db);
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();
@@ -643,7 +683,9 @@ function asignarEventosAdmin() {
     }
     if (e.target.dataset.delPer) {
       const id = e.target.dataset.delPer;
-      db.periodos = db.periodos.filter(x => x.ID_PERIODO !== id);
+      const reg = db.periodos.find(x => x.ID_PERIODO === id);
+      if (!confirm(describirCascada(db, 'periodo', [id], reg ? reg.NOMBRE : ''))) return;
+      aplicarCascadaLocal(db, 'periodo', [id]);
       guardarDBLocal(db);
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();
@@ -663,7 +705,9 @@ function asignarEventosAdmin() {
     }
     if (e.target.dataset.delDim) {
       const id = e.target.dataset.delDim;
-      db.dimensiones = db.dimensiones.filter(x => x.ID_DIM !== id);
+      const reg = db.dimensiones.find(x => x.ID_DIM === id);
+      if (!confirm(describirCascada(db, 'dimension', [id], reg ? reg.NOMBRE : ''))) return;
+      aplicarCascadaLocal(db, 'dimension', [id]);
       guardarDBLocal(db);
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();
@@ -684,7 +728,9 @@ function asignarEventosAdmin() {
     }
     if (e.target.dataset.delCur) {
       const id = e.target.dataset.delCur;
-      db.cursos = db.cursos.filter(x => x.ID_CURSO !== id);
+      const reg = db.cursos.find(x => x.ID_CURSO === id);
+      if (!confirm(describirCascada(db, 'curso', [id], reg ? reg.CURSO : ''))) return;
+      aplicarCascadaLocal(db, 'curso', [id]);
       guardarDBLocal(db);
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();
@@ -704,7 +750,9 @@ function asignarEventosAdmin() {
     }
     if (e.target.dataset.delEst) {
       const id = e.target.dataset.delEst;
-      db.estudiantes = db.estudiantes.filter(x => x.ID_EST !== id);
+      const regE = db.estudiantes.find(x => x.ID_EST === id);
+      if (!confirm(describirCascada(db, 'estudiante', [id], regE ? regE.APELLIDOS_NOMBRES : ''))) return;
+      aplicarCascadaLocal(db, 'estudiante', [id]);
       guardarDBLocal(db);
       renderizarTablaEstudiantes(db, document.getElementById('selectCursoEstudiantes').value);
       await enviarConRespaldoOffline('eliminarEstudiante', { id });
