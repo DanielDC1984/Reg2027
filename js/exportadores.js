@@ -527,13 +527,11 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   const marginX = 9;
   const anchoUtil = pageWidth - marginX * 2;
 
-  // --- Título Principal (Bicromático) ---
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(0, 0, 0);
   doc.text(`BOLETÍN DE CALIFICACIONES - ${gestion}`, pageWidth / 2, 11.5, { align: 'center' });
 
-  // --- Bloque Izquierdo: Datos Institucionales (Bicromático) ---
   const topBloque = 15.5;
   const anchoIzq = anchoUtil * 0.56;
   const anchoDer = anchoUtil - anchoIzq - 3;
@@ -570,7 +568,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     yMeta += 5.4;
   });
 
-  // --- Bloque Derecho: Gráfico Comparativo Aprobados vs Reprobados (A COLOR) ---
+  // Gráfico Comparativo Aprobados vs Reprobados (A COLOR)
   doc.setDrawColor(60, 60, 60);
   doc.setFillColor(255, 255, 255);
   doc.roundedRect(xDer, topBloque, anchoDer, altoBloque, 1.5, 1.5, 'FD');
@@ -595,7 +593,6 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     pctReprob: totalEst > 0 ? 100 - pctAprobAnual : 0
   });
 
-  // Leyenda superior del gráfico
   const legY = topBloque + 3.4;
   doc.setFillColor(37, 99, 235);
   doc.rect(xDer + 14, legY - 2.1, 2.3, 2.3, 'F');
@@ -608,7 +605,6 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   doc.rect(xDer + 42, legY - 2.1, 2.3, 2.3, 'F');
   doc.text('REPROBADOS', xDer + 45.2, legY);
 
-  // Área de barras
   const chartBaseY = topBloque + altoBloque - 5.2;
   const chartMaxH = 16.5;
   doc.setDrawColor(160, 160, 160);
@@ -624,31 +620,23 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     const hAprob = (cat.pctAprob / 100) * chartMaxH;
     const hReprob = (cat.pctReprob / 100) * chartMaxH;
 
-    // Barra Aprobados (Azul)
     doc.setFillColor(37, 99, 235);
-    if (hAprob > 0) {
-      doc.rect(centroX - barW - 0.5, chartBaseY - hAprob, barW, hAprob, 'F');
-    }
+    if (hAprob > 0) doc.rect(centroX - barW - 0.5, chartBaseY - hAprob, barW, hAprob, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(5.2);
     doc.setTextColor(30, 58, 138);
     doc.text(`${cat.pctAprob}%`, centroX - barW / 2 - 0.5, chartBaseY - hAprob - 0.9, { align: 'center' });
 
-    // Barra Reprobados (Rojo)
     doc.setFillColor(220, 38, 38);
-    if (hReprob > 0) {
-      doc.rect(centroX + 0.5, chartBaseY - hReprob, barW, hReprob, 'F');
-    }
+    if (hReprob > 0) doc.rect(centroX + 0.5, chartBaseY - hReprob, barW, hReprob, 'F');
     doc.setTextColor(153, 27, 27);
     doc.text(`${cat.pctReprob}%`, centroX + barW / 2 + 0.5, chartBaseY - hReprob - 0.9, { align: 'center' });
 
-    // Etiqueta eje X
     doc.setTextColor(30, 30, 30);
     doc.setFontSize(5.4);
     doc.text(cat.etiqueta, centroX, chartBaseY + 3.2, { align: 'center' });
   });
 
-  // --- Preparación de Tabla Consolidada (Estrictamente Bicromática) ---
   const per1 = periodos[0];
   const per2 = periodos[1];
   const per3 = periodos[2];
@@ -769,7 +757,6 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     }
   });
 
-  // --- Firmas al pie (Bicromático) ---
   let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 200;
   if (finalY + 20 > pageHeight - 8) {
     doc.addPage();
@@ -1522,4 +1509,199 @@ export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
   });
 
   doc.save(`Ficha_${String(est.APELLIDOS_NOMBRES ?? '').replace(/\s+/g, '_')}.pdf`);
+}
+
+// ============================================================================
+// 6. EXPORTAR PDF — CENTRALIZADOR DE NOTAS (MÓDULO ASESORÍA)
+// ============================================================================
+export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, mostrarProm, datos }) {
+  if (!window.jspdf) return alert('Librería jsPDF no disponible.');
+  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
+  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
+  if (!colegio || !curso) return;
+
+  const areas = datos.areasTodas || [];
+  const docente = obtenerNombreDocente();
+  const fechaHoraExport = obtenerFechaHoraExportacion();
+  const gestion = textoMayus(colegio.GESTION || new Date().getFullYear());
+  const { jsPDF } = window.jspdf;
+
+  const totalSubCols = areas.length * colsArea.length;
+  const esFormatoOficio = totalSubCols > 20;
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: esFormatoOficio ? [330, 216] : 'letter'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 7;
+  const marginBottom = 13;
+  const anchoUtil = pageWidth - marginX * 2;
+
+  const etiquetaFiltro = colsArea.map(c => c.toUpperCase()).join(' + ');
+  dibujarBannerInstitucionalPDF(
+    doc,
+    `CENTRALIZADOR DE NOTAS (${etiquetaFiltro})`,
+    colegio,
+    { CURSO: curso.CURSO, AREA: 'TODAS LAS ÁREAS' },
+    { NOMBRE: etiquetaFiltro },
+    docente,
+    marginX,
+    anchoUtil
+  );
+
+  const head1 = [
+    { content: 'N°', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
+    { content: 'APELLIDOS Y NOMBRES', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
+    { content: 'CÓDIGO\nRUDE', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fontSize: 5.5 } },
+    { content: 'G', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } }
+  ];
+  const head2 = [];
+
+  areas.forEach(a => {
+    head1.push({
+      content: textoMayus(a.SIGLA),
+      colSpan: colsArea.length,
+      styles: { halign: 'center', valign: 'middle', fontSize: 6.4 }
+    });
+    colsArea.forEach(c => {
+      head2.push({
+        content: c.toUpperCase(),
+        styles: {
+          halign: 'center',
+          valign: 'middle',
+          fontSize: 5.4,
+          fillColor: c === 'pa' ? [203, 213, 225] : [241, 245, 249],
+          textColor: [15, 23, 42]
+        }
+      });
+    });
+  });
+
+  if (mostrarProm) {
+    head1.push({ content: 'PROM', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fontSize: 6.2 } });
+  }
+  head1.push({ content: 'OBS', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fontSize: 6 } });
+
+  const body = datos.filas.map((f, idx) => {
+    const est = f.estudiante;
+    const fila = [
+      { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold' } },
+      { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left' } },
+      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 5.2 } },
+      { content: textoMayus(est.GENERO || '-'), styles: { halign: 'center' } }
+    ];
+
+    areas.forEach(a => {
+      const reg = f.porArea[a.ID_AREA_ASESOR] || {};
+      colsArea.forEach(c => {
+        const val = reg[c];
+        const esPA = c === 'pa';
+        const reprob = val !== '' && Number(val) < 51;
+        fila.push({
+          content: val !== '' && val !== undefined ? String(val) : '',
+          styles: {
+            halign: 'center',
+            fontStyle: esPA || reprob ? 'bold' : 'normal',
+            fillColor: esPA ? [241, 245, 249] : [255, 255, 255],
+            textColor: [15, 23, 42]
+          }
+        });
+      });
+    });
+
+    if (mostrarProm) {
+      fila.push({
+        content: f.promGeneral !== '' ? Number(f.promGeneral).toFixed(2) : '',
+        styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240] }
+      });
+    }
+    fila.push({ content: '', styles: { halign: 'center' } });
+    return fila;
+  });
+
+  const filaProm = [
+    { content: '', styles: { fillColor: [226, 232, 240] } },
+    { content: 'PROMEDIOS POR ÁREA', styles: { halign: 'right', fontStyle: 'bold', fillColor: [226, 232, 240] } },
+    { content: '', styles: { fillColor: [226, 232, 240] } },
+    { content: '', styles: { fillColor: [226, 232, 240] } }
+  ];
+  areas.forEach(a => {
+    const pA = datos.promediosPorArea[a.ID_AREA_ASESOR] || {};
+    colsArea.forEach(c => {
+      filaProm.push({
+        content: String(pA[c] ?? '—'),
+        styles: { halign: 'center', fontStyle: 'bold', fillColor: c === 'pa' ? [203, 213, 225] : [226, 232, 240] }
+      });
+    });
+  });
+  if (mostrarProm) {
+    filaProm.push({
+      content: String(datos.promedioGeneralCurso),
+      styles: { halign: 'center', fontStyle: 'bold', fillColor: [203, 213, 225] }
+    });
+  }
+  filaProm.push({ content: '', styles: { fillColor: [226, 232, 240] } });
+  body.push(filaProm);
+
+  doc.autoTable({
+    startY: 22.8,
+    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    tableWidth: anchoUtil,
+    head: [head1, head2],
+    body,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [30, 41, 59],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      cellPadding: { top: 0.7, bottom: 0.7, left: 0.25, right: 0.25 }
+    },
+    styles: {
+      fontSize: esFormatoOficio ? 5.6 : 6.4,
+      cellPadding: { top: 0.6, bottom: 0.6, left: 0.25, right: 0.25 },
+      lineColor: [71, 85, 105],
+      lineWidth: 0.2,
+      valign: 'middle'
+    },
+    columnStyles: {
+      0: { cellWidth: 6 },
+      1: { cellWidth: esFormatoOficio ? 54 : 62 },
+      2: { cellWidth: 22 },
+      3: { cellWidth: 5.5 }
+    }
+  });
+
+  if (mostrarProm && datos.mejoresPromedios.length > 0) {
+    let yCuadro = doc.lastAutoTable.finalY + 4;
+    if (yCuadro + 48 > pageHeight - marginBottom) {
+      doc.addPage();
+      yCuadro = 16;
+    }
+
+    doc.autoTable({
+      startY: yCuadro,
+      margin: { left: marginX, bottom: marginBottom },
+      tableWidth: 115,
+      head: [[
+        { content: '#', styles: { halign: 'center' } },
+        { content: 'MEJORES PROMEDIOS (CUADRO DE HONOR)', styles: { halign: 'left' } },
+        { content: 'P. A.', styles: { halign: 'center' } }
+      ]],
+      body: datos.mejoresPromedios.map((m, i) => [
+        { content: String(i + 1), styles: { halign: 'center', fontStyle: 'bold' } },
+        { content: textoMayus(m.estudiante.APELLIDOS_NOMBRES), styles: { halign: 'left' } },
+        { content: Number(m.promGeneral).toFixed(2).replace('.', ','), styles: { halign: 'center', fontStyle: 'bold' } }
+      ]),
+      theme: 'grid',
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 6.2, cellPadding: 0.8 },
+      styles: { fontSize: 6, cellPadding: 0.6, lineColor: [71, 85, 105], lineWidth: 0.2 },
+      columnStyles: { 0: { cellWidth: 7 }, 1: { cellWidth: 90 }, 2: { cellWidth: 18 } }
+    });
+  }
+
+  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtil);
+  doc.save(`Centralizador_${textoMayus(curso.CURSO).replace(/\s+/g, '_')}_${gestion}.pdf`);
 }
