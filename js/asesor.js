@@ -107,20 +107,40 @@ function calcularDatosCentralizador(db, idCol, idCur) {
 
   const filas = estudiantes.map(est => {
     const porArea = {};
-    const pasValidas = [];
+    const notasPorPeriodo = { t1: [], t2: [], t3: [], pa: [] };
 
     areasTodas.forEach(area => {
       const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`) || { t1: '', t2: '', t3: '' };
       const pa = calcularPA(reg.t1, reg.t2, reg.t3);
       porArea[area.ID_AREA_ASESOR] = { ...reg, pa };
-      if (pa !== '') pasValidas.push(Number(pa));
+
+      ['t1', 't2', 't3'].forEach(k => {
+        if (reg[k] !== '' && !isNaN(Number(reg[k]))) notasPorPeriodo[k].push(Number(reg[k]));
+      });
+      if (pa !== '' && !isNaN(Number(pa))) notasPorPeriodo.pa.push(Number(pa));
     });
 
+    const resumenPeriodosEst = {};
+    ['t1', 't2', 't3', 'pa'].forEach(k => {
+      const arr = notasPorPeriodo[k];
+      if (!arr.length) {
+        resumenPeriodosEst[k] = { prom: '', rep: '' };
+      } else {
+        const promRedondeado = Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
+        const cantRep = arr.filter(v => v < 51).length;
+        resumenPeriodosEst[k] = {
+          prom: promRedondeado,
+          rep: cantRep > 0 ? cantRep : ''
+        };
+      }
+    });
+
+    const pasValidas = notasPorPeriodo.pa;
     const promGeneral = pasValidas.length
       ? Number((pasValidas.reduce((a, b) => a + b, 0) / pasValidas.length).toFixed(2))
       : '';
 
-    return { estudiante: est, porArea, promGeneral };
+    return { estudiante: est, porArea, resumenPeriodosEst, promGeneral };
   });
 
   const promediosPorArea = {};
@@ -140,6 +160,16 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     };
   });
 
+  // Promedios de las columnas resumen (PROM de 1T, 2T, 3T, AN)
+  const promediosResumenCurso = {};
+  ['t1', 't2', 't3', 'pa'].forEach(k => {
+    const nums = filas
+      .map(f => f.resumenPeriodosEst[k]?.prom)
+      .filter(v => v !== '' && !isNaN(Number(v)))
+      .map(Number);
+    promediosResumenCurso[k] = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : '—';
+  });
+
   const promsEstudiantes = filas
     .map(f => f.promGeneral)
     .filter(v => v !== '' && !isNaN(Number(v)))
@@ -153,7 +183,14 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     .sort((a, b) => Number(b.promGeneral) - Number(a.promGeneral))
     .slice(0, 10);
 
-  return { areasTodas, filas, promediosPorArea, promedioGeneralCurso, mejoresPromedios };
+  return {
+    areasTodas,
+    filas,
+    promediosPorArea,
+    promediosResumenCurso,
+    promedioGeneralCurso,
+    mejoresPromedios
+  };
 }
 
 export function renderizarTodoAsesor() {
@@ -208,6 +245,10 @@ function renderizarGestorAreasAsesor(db, idCur) {
   `).join('');
 }
 
+function etiquetaResumenPeriodo(k) {
+  return k === 'pa' ? 'AN' : k.toUpperCase();
+}
+
 function renderizarGrillaAsesor(db, idCol, idCur) {
   const cont = document.getElementById('contenedorTablaAsesor');
   if (!cont) return;
@@ -220,7 +261,6 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
   const datos = calcularDatosCentralizador(db, idCol, idCur);
   const areas = datos.areasTodas;
   const colsArea = obtenerColsAreaSeleccionadas();
-  const mostrarPromGeneral = Boolean(estadoAsesor.colsActivas.pa);
 
   let th1 = `
     <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center border-r border-slate-700 w-8">N°</th>
@@ -234,13 +274,22 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     th1 += `<th colspan="${colsArea.length}" title="${esc(area.NOMBRE)}" class="bg-indigo-950 text-white py-1 px-1.5 text-center border-r border-indigo-700 font-black text-xs">${esc(area.SIGLA)}</th>`;
     colsArea.forEach(c => {
       const esPA = c === 'pa';
-      th2 += `<th class="${esPA ? 'bg-slate-700 text-amber-300 font-black' : 'bg-slate-200 text-slate-800 font-bold'} py-1 px-1 text-center border-r border-slate-300 text-[10px] min-w-[38px]">${c.toUpperCase()}</th>`;
+      th2 += `<th class="${esPA ? 'bg-slate-700 text-amber-300 font-black' : 'bg-slate-200 text-slate-800 font-bold'} py-1 px-1 text-center border-r border-slate-300 text-[10px] min-w-[36px]">${c.toUpperCase()}</th>`;
     });
   });
 
-  if (mostrarPromGeneral) {
-    th1 += `<th rowspan="2" class="bg-emerald-900 text-white py-1.5 px-2 text-center font-black border-r border-emerald-700 text-[11px]">PROM</th>`;
-  }
+  // Columnas PROM y REP por cada periodo seleccionado (1T, 2T, 3T, AN)
+  colsArea.forEach(k => {
+    const etq = etiquetaResumenPeriodo(k);
+    th1 += `
+      <th class="bg-emerald-900 text-white py-1 px-1 text-center border-r border-emerald-700 text-[10px] font-black">PROM</th>
+      <th class="bg-rose-900 text-white py-1 px-1 text-center border-r border-rose-700 text-[10px] font-black">REP</th>
+    `;
+    th2 += `
+      <th class="bg-emerald-800 text-emerald-100 py-1 px-1 text-center border-r border-emerald-700 text-[10px] font-bold min-w-[34px]">${etq}</th>
+      <th class="bg-rose-800 text-rose-100 py-1 px-1 text-center border-r border-rose-700 text-[10px] font-bold min-w-[28px]">${etq}</th>
+    `;
+  });
 
   const filtroTxt = estadoAsesor.busqueda.toLowerCase();
   const filasFiltradas = datos.filas.filter(f =>
@@ -268,7 +317,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
           const val = reg[c];
           const clsInput = val !== '' && Number(val) < 51 ? 'text-rose-600' : 'text-slate-800';
           celdas += `
-            <td class="p-0 text-center border-r border-slate-200 min-w-[38px]">
+            <td class="p-0 text-center border-r border-slate-200 min-w-[36px]">
               <input type="number" min="0" max="100" step="1"
                 data-asesor-est="${esc(est.ID_EST)}"
                 data-asesor-area="${esc(area.ID_AREA_ASESOR)}"
@@ -282,11 +331,15 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
       });
     });
 
-    if (mostrarPromGeneral) {
-      const prom = f.promGeneral;
-      const clsProm = prom === '' ? 'text-slate-400' : (Number(prom) < 51 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-50 text-emerald-900');
-      celdas += `<td class="py-0.5 px-2 text-center font-black border-r border-slate-200 ${clsProm}">${prom !== '' ? Number(prom).toFixed(2) : ''}</td>`;
-    }
+    colsArea.forEach(k => {
+      const resP = f.resumenPeriodosEst[k] || { prom: '', rep: '' };
+      const clsProm = resP.prom === '' ? 'text-slate-400' : (Number(resP.prom) < 51 ? 'text-rose-700 font-black bg-rose-50' : 'text-emerald-950 font-black bg-emerald-50/60');
+      const clsRep = resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400';
+      celdas += `
+        <td class="py-0.5 px-1 text-center border-r border-slate-200 ${clsProm}">${resP.prom}</td>
+        <td class="py-0.5 px-1 text-center border-r border-slate-300 ${clsRep}">${resP.rep}</td>
+      `;
+    });
 
     return `<tr class="border-b border-slate-200 hover:bg-slate-50">${celdas}</tr>`;
   }).join('');
@@ -301,9 +354,12 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
       filaPromedios += `<td class="py-1.5 px-1 text-center border-r border-slate-300 ${c === 'pa' ? 'bg-slate-300' : ''}">${pArea[c] ?? '—'}</td>`;
     });
   });
-  if (mostrarPromGeneral) {
-    filaPromedios += `<td class="py-1.5 px-2 text-center bg-emerald-800 text-white">${datos.promedioGeneralCurso}</td>`;
-  }
+  colsArea.forEach(k => {
+    filaPromedios += `
+      <td class="py-1.5 px-1 text-center bg-emerald-800 text-white border-r border-emerald-700">${datos.promediosResumenCurso[k] ?? '—'}</td>
+      <td class="py-1.5 px-1 text-center bg-slate-300 border-r border-slate-400"></td>
+    `;
+  });
   filaPromedios += '</tr>';
 
   cont.innerHTML = `
@@ -313,7 +369,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
         <tr>${th2}</tr>
       </thead>
       <tbody>
-        ${tbody || '<tr><td colspan="10" class="p-6 text-center text-slate-400">Sin estudiantes en este curso.</td></tr>'}
+        ${tbody || '<tr><td colspan="12" class="p-6 text-center text-slate-400">Sin estudiantes en este curso.</td></tr>'}
         ${filasFiltradas.length ? filaPromedios : ''}
       </tbody>
     </table>
@@ -329,7 +385,6 @@ function asignarEventosAsesor() {
     renderizarTodoAsesor();
   });
 
-  // Checkboxes de columnas (1T, 2T, 3T, PA) y atajo "Todos"
   document.querySelectorAll('input[name="chkAsesorCol"]').forEach(chk => {
     chk.addEventListener('change', () => {
       const clave = chk.value;
@@ -348,7 +403,6 @@ function asignarEventosAsesor() {
     renderizarTodoAsesor();
   });
 
-  // Agregar / Editar Área de Asesoría
   document.getElementById('formAreaAsesor')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const idCur = document.getElementById('asesorSelectCurso').value;
@@ -383,7 +437,6 @@ function asignarEventosAsesor() {
     await enviarConRespaldoOffline('guardarAsesorArea', { payload: registro });
   });
 
-  // Cargar áreas base de Secundaria
   document.getElementById('btnCargarAreasBaseAsesor')?.addEventListener('click', async () => {
     const idCur = document.getElementById('asesorSelectCurso').value;
     if (!idCur) return alert('Seleccione o cree un curso primero.');
@@ -418,7 +471,6 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Crear curso rápido desde Asesoría
   document.getElementById('btnNuevoCursoAsesor')?.addEventListener('click', async () => {
     const idCol = document.getElementById('asesorSelectColegio').value;
     if (!idCol) return alert('Seleccione una Unidad Educativa primero.');
@@ -441,7 +493,6 @@ function asignarEventosAsesor() {
     await enviarConRespaldoOffline('guardarCurso', { payload: nuevoCurso });
   });
 
-  // Agregar estudiante rápido a mano desde Asesoría
   document.getElementById('btnAgregarEstAsesor')?.addEventListener('click', async () => {
     const idCur = document.getElementById('asesorSelectCurso').value;
     if (!idCur) return alert('Seleccione o cree un curso primero.');
@@ -467,7 +518,6 @@ function asignarEventosAsesor() {
     await enviarConRespaldoOffline('guardarEstudiante', { payload: nuevoEst });
   });
 
-  // Importar lista SIE directo desde Asesoría
   document.getElementById('filePdfSieAsesor')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     const idCol = document.getElementById('asesorSelectColegio').value;
@@ -550,7 +600,6 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Exportar PDF según columnas seleccionadas
   document.getElementById('btnExportAsesorPdf')?.addEventListener('click', () => {
     const db = obtenerDBLocal();
     const idCol = document.getElementById('asesorSelectColegio').value;
@@ -562,12 +611,11 @@ function asignarEventosAsesor() {
 
     exportarCentralizadorAsesorPDF(db, idCol, idCur, {
       colsArea: obtenerColsAreaSeleccionadas(),
-      mostrarProm: Boolean(estadoAsesor.colsActivas.pa),
+      mostrarCuadroHonor: Boolean(estadoAsesor.colsActivas.pa),
       datos
     });
   });
 
-  // Reordenar, editar, eliminar y jalar notas por área
   document.getElementById('vistaAsesor')?.addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
     const idCol = document.getElementById('asesorSelectColegio').value;
@@ -648,7 +696,6 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Navegación con flechas / Enter
   const contTabla = document.getElementById('contenedorTablaAsesor');
   contTabla?.addEventListener('focusin', (e) => {
     if (e.target.classList.contains('celda-nota-asesor')) e.target.select();
@@ -666,7 +713,6 @@ function asignarEventosAsesor() {
     if (dest) dest.focus();
   });
 
-  // Pegar bloque de notas desde Excel
   contTabla?.addEventListener('paste', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const texto = (e.clipboardData || window.clipboardData).getData('text');
@@ -708,7 +754,6 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Guardado individual al cambiar celda
   contTabla?.addEventListener('change', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const raw = e.target.value.trim();
