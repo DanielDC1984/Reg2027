@@ -54,7 +54,7 @@ function codificarBase64Url(obj) {
 
 function generarDataUrlQR(texto) {
   if (typeof window.qrcode !== 'function') return null;
-  const qr = window.qrcode(0, 'M');
+  const qr = window.qrcode(0, 'L');
   qr.addData(String(texto));
   qr.make();
   return qr.createDataURL(4, 2);
@@ -165,7 +165,6 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
       })
       .filter(x => x.nota !== null && x.nota > 0);
 
-    // Asistencia detallada del trimestre/periodo
     const regsPer = asisCursoEst
       .filter(a => a.FECHA >= per.FECHA_INICIO && a.FECHA <= per.FECHA_FIN)
       .sort((a, b) => String(a.FECHA).localeCompare(String(b.FECHA)));
@@ -245,67 +244,88 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
 }
 
 export function generarHtmlBoletinIndividual(ficha) {
-  const filasNotas = ficha.boletinPeriodos.map(b => {
-    const bloquesDims = b.dimensiones.map(d => {
-      const listaActs = (d.actividades || []).length
+  const tarjetasPeriodos = ficha.boletinPeriodos.map(b => {
+    const badgeEstadoPeriodo = b.enDesarrollo
+      ? '<span class="bg-amber-200 text-amber-950 border border-amber-400 px-2 py-0.5 rounded-full text-[10px] font-black uppercase">EN DESARROLLO</span>'
+      : '';
+
+    const badgeNota = b.notaFinal === 50
+      ? 'bg-amber-300 text-amber-950 border-amber-500'
+      : (b.notaFinal >= 51
+          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+          : 'bg-rose-100 text-rose-900 border-rose-300');
+
+    const tarjetasDims = b.dimensiones.map(d => {
+      const subBajo51 = d.puntajeMax > 0 && (d.nota / d.puntajeMax) < 0.51;
+      const filasActs = (d.actividades || []).length
         ? d.actividades.map(a => {
-            const valTxt = a.nota !== null ? a.nota : '—';
+            const valTxt = a.nota !== null ? `${a.nota}/${a.max}` : `—/${a.max}`;
             const bajo51 = a.nota !== null && a.max > 0 && (a.nota / a.max) < 0.51;
-            return `<span class="inline-block bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] mr-1 mb-1 ${bajo51 ? 'text-rose-600 font-bold' : 'text-slate-700'}">${a.titulo}: <strong>${valTxt}</strong>/${a.max}</span>`;
+            return `
+              <div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-b-0 text-[11px]">
+                <span class="text-slate-700 leading-tight">${a.titulo}</span>
+                <span class="font-mono font-bold shrink-0 ${bajo51 ? 'text-rose-600' : 'text-slate-900'}">${valTxt}</span>
+              </div>
+            `;
           }).join('')
-        : '<span class="text-[10px] text-slate-400 italic">Sin criterios</span>';
+        : '<p class="text-[11px] text-slate-400 italic py-1">Sin criterios evaluados</p>';
 
       return `
-        <div class="mb-1.5 last:mb-0">
-          <div class="text-[11px] font-extrabold text-indigo-950">
-            ${d.nombre}: <span class="text-indigo-700">${d.nota}/${d.puntajeMax}</span>
+        <div class="bg-white border border-slate-200 rounded-xl p-2.5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-200">
+              <span class="font-extrabold text-[11px] text-indigo-950 uppercase">${d.nombre}</span>
+              <span class="font-black text-xs px-2 py-0.5 rounded-md bg-slate-100 ${subBajo51 ? 'text-rose-600' : 'text-indigo-800'}">
+                ${d.nota} / ${d.puntajeMax}
+              </span>
+            </div>
+            <div class="divide-y divide-slate-100">
+              ${filasActs}
+            </div>
           </div>
-          <div class="mt-0.5 pl-2 flex flex-wrap">${listaActs}</div>
         </div>
       `;
     }).join('');
 
-    const bloqueExtra = (b.actividadesExtra && b.actividadesExtra.length > 0) || b.extracurricular > 0
+    const tarjetaExtra = (b.actividadesExtra && b.actividadesExtra.length > 0) || b.extracurricular > 0
       ? `
-        <div class="mt-1.5 pt-1 border-t border-amber-200">
-          <div class="text-[11px] font-extrabold text-amber-800">
-            EXTRA: +${b.extracurricular} pts
+        <div class="bg-amber-50/60 border border-amber-200 rounded-xl p-2.5">
+          <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-amber-200">
+            <span class="font-extrabold text-[11px] text-amber-900 uppercase">🏅 EXTRA</span>
+            <span class="font-black text-xs px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">+${b.extracurricular} pts</span>
           </div>
-          <div class="mt-0.5 pl-2 flex flex-wrap">
-            ${(b.actividadesExtra || []).map(ex => `<span class="inline-block bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 text-[10px] text-amber-900 mr-1 mb-1">${ex.titulo}: <strong>+${ex.nota}</strong></span>`).join('')}
+          <div class="divide-y divide-amber-100">
+            ${(b.actividadesExtra || []).map(ex => `
+              <div class="flex items-center justify-between gap-2 py-1 text-[11px]">
+                <span class="text-amber-950">${ex.titulo}</span>
+                <span class="font-mono font-bold text-amber-800 shrink-0">+${ex.nota}</span>
+              </div>
+            `).join('')}
           </div>
         </div>
       `
       : '';
 
-    const badgeEstadoPeriodo = b.enDesarrollo
-      ? '<span class="mt-1 inline-block bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full text-[9px] font-black uppercase">EN DESARROLLO</span>'
-      : '';
-
-    const badgeNota = b.notaFinal === 50
-      ? 'bg-amber-200 text-amber-950 border-amber-400'
-      : (b.notaFinal >= 51
-          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-          : 'bg-rose-100 text-rose-900 border-rose-300');
-
     return `
-      <tr class="border-b border-slate-200 align-top">
-        <td class="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
-          <div>${b.periodo}</div>
-          ${badgeEstadoPeriodo}
-        </td>
-        <td class="py-2.5 px-3 text-slate-600">
-          ${bloquesDims || 'Sin dimensiones'}
-          ${bloqueExtra}
-        </td>
-        <td class="py-2.5 px-3 text-right align-middle">
-          <span class="border px-2.5 py-1 rounded-lg font-black text-xs ${badgeNota}">${b.notaFinal}</span>
-        </td>
-      </tr>
+      <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/60">
+        <div class="bg-slate-100 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-black text-xs text-slate-900 uppercase">${b.periodo}</span>
+            ${badgeEstadoPeriodo}
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-500 uppercase">Nota Periodo:</span>
+            <span class="border px-3 py-0.5 rounded-lg font-black text-sm ${badgeNota}">${b.notaFinal} pts</span>
+          </div>
+        </div>
+        <div class="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          ${tarjetasDims}
+          ${tarjetaExtra}
+        </div>
+      </div>
     `;
   }).join('');
 
-  // Tarjetas de resumen de asistencia POR TRIMESTRE / PERIODO (no anual)
   const bloquesAsisTrimestre = ficha.boletinPeriodos
     .filter(b => b.asistenciaPeriodo)
     .map(b => {
@@ -388,19 +408,12 @@ export function generarHtmlBoletinIndividual(ficha) {
         </div>
       </div>
 
-      <!-- Tabla Calificaciones Detalladas -->
-      <div class="border border-slate-200 rounded-2xl overflow-hidden">
-        <div class="bg-indigo-950 text-white px-3 py-2 font-extrabold uppercase text-[11px]">Rendimiento Académico Detallado por Periodo</div>
-        <table class="w-full text-left">
-          <thead class="bg-slate-100 text-slate-600">
-            <tr>
-              <th class="py-2 px-3">Periodo</th>
-              <th class="py-2 px-3">Desglose de Actividades y Dimensiones</th>
-              <th class="py-2 px-3 text-right">Nota</th>
-            </tr>
-          </thead>
-          <tbody>${filasNotas || '<tr><td colspan="3" class="p-4 text-center text-slate-400">Sin periodos configurados.</td></tr>'}</tbody>
-        </table>
+      <!-- Calificaciones Reorganizadas en Cuadrícula por Periodo y Dimensión -->
+      <div class="space-y-3">
+        <div class="bg-indigo-950 text-white px-3.5 py-2 rounded-xl font-extrabold uppercase text-[11px]">
+          Rendimiento Académico Detallado por Periodo
+        </div>
+        ${tarjetasPeriodos || '<p class="p-4 text-center text-slate-400">Sin periodos configurados.</p>'}
       </div>
 
       <!-- Asistencia por Trimestre y Comportamiento -->
@@ -438,7 +451,7 @@ export function renderizarFichaDocente() {
 }
 
 // ============================================================================
-// EXPORTAR FICHA INDIVIDUAL PDF — ESTILO INSTITUCIONAL + DETALLE + QR VERIFICACIÓN
+// EXPORTAR FICHA INDIVIDUAL PDF — ESTILO INSTITUCIONAL + DETALLE + QR COMPACTO
 // ============================================================================
 function exportarFichaEstudiantePDF(ficha) {
   if (!ficha) return alert('Seleccione un estudiante primero.');
@@ -447,25 +460,22 @@ function exportarFichaEstudiantePDF(ficha) {
   const fechaHoraExport = obtenerFechaHoraActual();
   const codigoVerif = calcularCodigoVerificacion(ficha, fechaHoraExport);
 
+  // Payload compacto para que el QR sea ligero y escaneable al instante
   const payloadQR = {
-    v: 1,
-    cod: String(codigoVerif),
-    ue: String(ficha.colegioNombre),
-    gest: String(ficha.gestion),
-    est: String(ficha.estudiante),
-    ci: String(ficha.ci),
-    cur: String(ficha.cursoNombre),
-    area: String(ficha.areaNombre),
-    doc: String(ficha.docente),
-    prom: Number(ficha.promedioAnual),
-    des: String(ficha.periodoEnDesarrollo || 'NINGUNO'),
-    pers: ficha.boletinPeriodos.map(b => ({ p: String(b.periodo), n: Number(b.notaFinal), d: b.enDesarrollo ? 1 : 0 })),
-    asis: ficha.boletinPeriodos.map(b => `${b.periodo}: ${b.asistenciaPeriodo.pct}% (${b.asistenciaPeriodo.p}P/${b.asistenciaPeriodo.f}F)`).join(' | '),
-    emit: String(fechaHoraExport)
+    c: String(codigoVerif),
+    u: String(ficha.colegioNombre),
+    g: String(ficha.gestion),
+    e: String(ficha.estudiante),
+    i: String(ficha.ci),
+    r: `${ficha.cursoNombre} (${ficha.areaNombre})`,
+    d: String(ficha.docente),
+    p: Number(ficha.promedioAnual),
+    s: ficha.boletinPeriodos.map(b => [String(b.periodo), Number(b.notaFinal), b.enDesarrollo ? 1 : 0, `${b.asistenciaPeriodo.pct}%`]),
+    m: String(fechaHoraExport)
   };
 
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
-  const urlVerificacion = `${baseUrl}?verificar=${codificarBase64Url(payloadQR)}`;
+  const urlVerificacion = `${baseUrl}#verificar=${codificarBase64Url(payloadQR)}`;
   const qrDataUrl = generarDataUrlQR(urlVerificacion);
 
   const { jsPDF } = window.jspdf;
@@ -542,7 +552,6 @@ function exportarFichaEstudiantePDF(ficha) {
 
   let cursorY = 30.2;
 
-  // --- FRANJA DE ESTADO DE TRIMESTRE EN DESARROLLO ---
   if (ficha.periodoEnDesarrollo) {
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(100, 116, 139);
@@ -559,50 +568,70 @@ function exportarFichaEstudiantePDF(ficha) {
     cursorY += 7.2;
   }
 
-  // --- TABLA 1: RENDIMIENTO ACADÉMICO DETALLADO POR PERIODO ---
-  const bodyNotas = ficha.boletinPeriodos.map(b => {
-    const tituloPer = b.enDesarrollo ? `${b.periodo}\n(EN DESARROLLO)` : String(b.periodo);
+  // --- TABLA 1: RENDIMIENTO ACADÉMICO ESTRUCTURADO POR PERIODO Y DIMENSIÓN ---
+  const bodyNotas = [];
+  ficha.boletinPeriodos.forEach(b => {
+    const tituloPer = b.enDesarrollo
+      ? `${b.periodo}\n(EN DESARROLLO)\n\nNOTA: ${b.notaFinal} pts`
+      : `${b.periodo}\n\nNOTA: ${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
 
-    const lineasDetalle = b.dimensiones.map(d => {
+    const filasDim = b.dimensiones.map(d => {
       const actsTxt = (d.actividades || []).length
-        ? d.actividades.map(a => `${a.titulo}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  |  ')
-        : 'Sin actividades registradas';
-      return `${d.nombre} (${d.nota}/${d.puntajeMax}): ${actsTxt}`;
+        ? d.actividades.map(a => `${a.titulo}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  •  ')
+        : 'Sin actividades evaluadas';
+      return {
+        dim: `${d.nombre}\n(${d.nota}/${d.puntajeMax})`,
+        acts: actsTxt
+      };
     });
 
     if ((b.actividadesExtra && b.actividadesExtra.length > 0) || b.extracurricular > 0) {
-      const extrasTxt = (b.actividadesExtra || []).map(ex => `${ex.titulo}: +${ex.nota}`).join('  |  ');
-      lineasDetalle.push(`EXTRA (+${b.extracurricular} pts): ${extrasTxt || '—'}`);
+      const extrasTxt = (b.actividadesExtra || []).map(ex => `${ex.titulo}: +${ex.nota}`).join('  •  ');
+      filasDim.push({
+        dim: `EXTRA\n(+${b.extracurricular} pts)`,
+        acts: extrasTxt || '—'
+      });
     }
 
-    const estadoNota = b.enDesarrollo
-      ? `${b.notaFinal} pts\n(PARCIAL)`
-      : `${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
+    if (!filasDim.length) {
+      filasDim.push({ dim: '—', acts: 'Sin dimensiones configuradas' });
+    }
 
-    return [
-      {
-        content: tituloPer,
-        styles: {
-          halign: 'center',
-          fontStyle: 'bold',
-          fillColor: b.enDesarrollo ? [241, 245, 249] : [255, 255, 255],
-          textColor: [15, 23, 42]
-        }
-      },
-      {
-        content: lineasDetalle.join('\n'),
-        styles: { halign: 'left', textColor: [15, 23, 42] }
-      },
-      {
-        content: estadoNota,
-        styles: {
-          halign: 'center',
-          fontStyle: 'bold',
-          fillColor: [226, 232, 240],
-          textColor: [15, 23, 42]
-        }
+    filasDim.forEach((fd, idxD) => {
+      const fila = [];
+      if (idxD === 0) {
+        fila.push({
+          content: tituloPer,
+          rowSpan: filasDim.length,
+          styles: {
+            halign: 'center',
+            valign: 'middle',
+            fontStyle: 'bold',
+            fillColor: b.enDesarrollo ? [241, 245, 249] : [226, 232, 240],
+            textColor: [15, 23, 42]
+          }
+        });
       }
-    ];
+      fila.push({
+        content: fd.dim,
+        styles: {
+          halign: 'center',
+          valign: 'middle',
+          fontStyle: 'bold',
+          fillColor: [248, 250, 252],
+          textColor: [15, 23, 42]
+        }
+      });
+      fila.push({
+        content: fd.acts,
+        styles: {
+          halign: 'left',
+          valign: 'middle',
+          textColor: [15, 23, 42]
+        }
+      });
+      bodyNotas.push(fila);
+    });
   });
 
   doc.autoTable({
@@ -610,25 +639,25 @@ function exportarFichaEstudiantePDF(ficha) {
     margin: { left: marginX, right: marginX, bottom: marginBottom },
     tableWidth: anchoUtil,
     head: [[
-      { content: '1. RENDIMIENTO ACADÉMICO DETALLADO POR PERIODO Y ACTIVIDADES', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
+      { content: '1. RENDIMIENTO ACADÉMICO DETALLADO POR PERIODO, DIMENSIÓN Y ACTIVIDADES', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
     ], [
-      { content: 'PERIODO', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
-      { content: 'DESGLOSE DE DIMENSIONES, CRITERIOS EVALUADOS Y EXTRA', styles: { halign: 'left', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
-      { content: 'NOTA', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } }
+      { content: 'PERIODO / NOTA', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
+      { content: 'DIMENSIÓN', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
+      { content: 'ACTIVIDADES EVALUADAS Y CALIFICACIONES', styles: { halign: 'left', fillColor: [241, 245, 249], textColor: [15, 23, 42] } }
     ]],
     body: bodyNotas,
     theme: 'grid',
     styles: {
-      fontSize: 6.7,
-      cellPadding: { top: 1.3, bottom: 1.3, left: 1.5, right: 1.5 },
+      fontSize: 6.5,
+      cellPadding: { top: 1.1, bottom: 1.1, left: 1.3, right: 1.3 },
       lineColor: [71, 85, 105],
       lineWidth: 0.2,
       valign: 'middle'
     },
     columnStyles: {
-      0: { cellWidth: 28 },
-      1: { cellWidth: anchoUtil - 50 },
-      2: { cellWidth: 22 }
+      0: { cellWidth: 30 },
+      1: { cellWidth: 26 },
+      2: { cellWidth: anchoUtil - 56 }
     }
   });
 
@@ -782,7 +811,7 @@ function exportarFichaEstudiantePDF(ficha) {
   doc.setTextColor(71, 85, 105);
   doc.text(`Fecha y hora de emisión: ${String(fechaHoraExport)}   |   Documento validado electrónicamente (sin firma manuscrita)`, textX, boxY + 22.2);
 
-  // --- PIE DE PÁGINA EN TODAS LAS HOJAS (FECHA/HORA + PAGINACIÓN 1/N) ---
+  // --- PIE DE PÁGINA EN TODAS LAS HOJAS ---
   const totalPaginas = doc.internal.getNumberOfPages();
   for (let i = 1; i <= totalPaginas; i++) {
     doc.setPage(i);
