@@ -13,7 +13,8 @@ import { inicializarModuloComportamiento, refrescarFiltrosComportamiento } from 
 import {
   inicializarModuloRendimiento,
   refrescarFiltrosRendimiento,
-  generarHtmlBoletinIndividual
+  generarHtmlBoletinIndividual,
+  exportarFichaEstudiantePDF
 } from './rendimiento.js';
 
 function decodificarBase64Url(str) {
@@ -51,7 +52,6 @@ function verificarParametroQR() {
   document.getElementById('appDocente').classList.add('hidden');
   pantallaQR.classList.remove('hidden');
 
-  // Soporta tanto el formato compacto (c, u, e...) como el anterior (cod, ue, est...)
   const datos = raw ? {
     cod: raw.c || raw.cod,
     ue: raw.u || raw.ue,
@@ -253,7 +253,7 @@ function configurarLogin() {
     tabFam.className = 'flex-1 py-2 text-xs font-bold rounded-xl text-slate-600 hover:bg-slate-100';
     panelDoc.classList.remove('hidden');
     panelFam.classList.add('hidden');
-    cardLogin.classList.remove('max-w-3xl');
+    cardLogin.classList.remove('max-w-4xl');
     cardLogin.classList.add('max-w-md');
   });
 
@@ -308,6 +308,7 @@ function configurarLogin() {
     refrescarTodasLasVistas();
   });
 
+  // Consulta Pública Completa para Familias y Estudiantes + Descarga de Ficha PDF con QR
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
@@ -323,13 +324,24 @@ function configurarLogin() {
     try {
       const resp = await llamarServidor('consultarPortalEstudiante', { ci, fechaNac });
       if (!resp.ok) {
-        cardLogin.classList.remove('max-w-3xl');
+        cardLogin.classList.remove('max-w-4xl');
         cardLogin.classList.add('max-w-md');
         resBox.innerHTML = `<p class="text-xs text-rose-600 font-bold text-center bg-rose-50 p-3 rounded-xl border border-rose-200">${resp.error}</p>`;
       } else {
         cardLogin.classList.remove('max-w-md');
-        cardLogin.classList.add('max-w-3xl');
-        resBox.innerHTML = generarHtmlBoletinIndividual(resp.ficha);
+        cardLogin.classList.add('max-w-4xl');
+        resBox.innerHTML = `
+          <div class="flex justify-end mb-3">
+            <button type="button" id="btnDescargarPdfFamilia"
+              class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5">
+              <span>📕</span> <span>Descargar Ficha PDF</span>
+            </button>
+          </div>
+          ${generarHtmlBoletinIndividual(resp.ficha)}
+        `;
+        document.getElementById('btnDescargarPdfFamilia')?.addEventListener('click', () => {
+          exportarFichaEstudiantePDF(resp.ficha);
+        });
       }
     } catch {
       resBox.innerHTML = '<p class="text-xs text-rose-600 font-bold text-center">Se requiere conexión a internet para consultar.</p>';
