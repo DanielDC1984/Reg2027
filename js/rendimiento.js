@@ -244,7 +244,7 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
 }
 
 export function generarHtmlBoletinIndividual(ficha) {
-  const tarjetasPeriodos = ficha.boletinPeriodos.map(b => {
+  const tarjetasPeriodos = (ficha.boletinPeriodos || []).map(b => {
     const badgeEstadoPeriodo = b.enDesarrollo
       ? '<span class="bg-amber-200 text-amber-950 border border-amber-400 px-2 py-0.5 rounded-full text-[10px] font-black uppercase">EN DESARROLLO</span>'
       : '';
@@ -255,7 +255,7 @@ export function generarHtmlBoletinIndividual(ficha) {
           ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
           : 'bg-rose-100 text-rose-900 border-rose-300');
 
-    const tarjetasDims = b.dimensiones.map(d => {
+    const tarjetasDims = (b.dimensiones || []).map(d => {
       const subBajo51 = d.puntajeMax > 0 && (d.nota / d.puntajeMax) < 0.51;
       const filasActs = (d.actividades || []).length
         ? d.actividades.map(a => {
@@ -326,7 +326,7 @@ export function generarHtmlBoletinIndividual(ficha) {
     `;
   }).join('');
 
-  const bloquesAsisTrimestre = ficha.boletinPeriodos
+  const bloquesAsisTrimestre = (ficha.boletinPeriodos || [])
     .filter(b => b.asistenciaPeriodo)
     .map(b => {
       const ap = b.asistenciaPeriodo;
@@ -380,7 +380,7 @@ export function generarHtmlBoletinIndividual(ficha) {
       `;
     }).join('');
 
-  const filasComp = ficha.comportamiento.length
+  const filasComp = (ficha.comportamiento || []).length
     ? ficha.comportamiento.map(c => `
       <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
         <div class="flex items-center justify-between">
@@ -453,24 +453,29 @@ export function renderizarFichaDocente() {
 // ============================================================================
 // EXPORTAR FICHA INDIVIDUAL PDF — ESTILO INSTITUCIONAL + DETALLE + QR COMPACTO
 // ============================================================================
-function exportarFichaEstudiantePDF(ficha) {
+export function exportarFichaEstudiantePDF(ficha) {
   if (!ficha) return alert('Seleccione un estudiante primero.');
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
 
+  const docenteNombre = String(ficha.docente || obtenerNombreDocente());
   const fechaHoraExport = obtenerFechaHoraActual();
   const codigoVerif = calcularCodigoVerificacion(ficha, fechaHoraExport);
 
-  // Payload compacto para que el QR sea ligero y escaneable al instante
   const payloadQR = {
     c: String(codigoVerif),
-    u: String(ficha.colegioNombre),
-    g: String(ficha.gestion),
-    e: String(ficha.estudiante),
-    i: String(ficha.ci),
-    r: `${ficha.cursoNombre} (${ficha.areaNombre})`,
-    d: String(ficha.docente),
-    p: Number(ficha.promedioAnual),
-    s: ficha.boletinPeriodos.map(b => [String(b.periodo), Number(b.notaFinal), b.enDesarrollo ? 1 : 0, `${b.asistenciaPeriodo.pct}%`]),
+    u: String(ficha.colegioNombre || ''),
+    g: String(ficha.gestion || ''),
+    e: String(ficha.estudiante || ''),
+    i: String(ficha.ci || 'S/N'),
+    r: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})`,
+    d: docenteNombre,
+    p: Number(ficha.promedioAnual || 0),
+    s: (ficha.boletinPeriodos || []).map(b => [
+      String(b.periodo),
+      Number(b.notaFinal || 0),
+      b.enDesarrollo ? 1 : 0,
+      b.asistenciaPeriodo ? `${b.asistenciaPeriodo.pct}%` : ''
+    ]),
     m: String(fechaHoraExport)
   };
 
@@ -538,16 +543,16 @@ function exportarFichaEstudiantePDF(ficha) {
   };
 
   dibujarFilaCapsulas([
-    { k: 'U.E.:', v: String(ficha.colegioNombre) },
-    { k: 'Docente:', v: String(ficha.docente) },
-    { k: 'Gestión:', v: String(ficha.gestion) }
+    { k: 'U.E.:', v: String(ficha.colegioNombre || '') },
+    { k: 'Docente:', v: docenteNombre },
+    { k: 'Gestión:', v: String(ficha.gestion || '') }
   ], 13.4);
 
   dibujarFilaCapsulas([
-    { k: 'Estudiante:', v: String(ficha.estudiante) },
-    { k: 'CI:', v: String(ficha.ci) },
-    { k: 'Curso:', v: `${ficha.cursoNombre} (${ficha.areaNombre})` },
-    { k: 'Prom. Anual:', v: `${ficha.promedioAnual} pts` }
+    { k: 'Estudiante:', v: String(ficha.estudiante || '') },
+    { k: 'CI:', v: String(ficha.ci || 'S/N') },
+    { k: 'Curso:', v: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})` },
+    { k: 'Prom. Anual:', v: `${ficha.promedioAnual || 0} pts` }
   ], 19.6);
 
   let cursorY = 30.2;
@@ -570,12 +575,12 @@ function exportarFichaEstudiantePDF(ficha) {
 
   // --- TABLA 1: RENDIMIENTO ACADÉMICO ESTRUCTURADO POR PERIODO Y DIMENSIÓN ---
   const bodyNotas = [];
-  ficha.boletinPeriodos.forEach(b => {
+  (ficha.boletinPeriodos || []).forEach(b => {
     const tituloPer = b.enDesarrollo
       ? `${b.periodo}\n(EN DESARROLLO)\n\nNOTA: ${b.notaFinal} pts`
       : `${b.periodo}\n\nNOTA: ${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
 
-    const filasDim = b.dimensiones.map(d => {
+    const filasDim = (b.dimensiones || []).map(d => {
       const actsTxt = (d.actividades || []).length
         ? d.actividades.map(a => `${a.titulo}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  •  ')
         : 'Sin actividades evaluadas';
@@ -662,8 +667,8 @@ function exportarFichaEstudiantePDF(ficha) {
   });
 
   // --- TABLA 2: ASISTENCIA DETALLADA POR TRIMESTRE (CON FECHAS) ---
-  const bodyAsis = ficha.boletinPeriodos.map(b => {
-    const ap = b.asistenciaPeriodo;
+  const bodyAsis = (ficha.boletinPeriodos || []).map(b => {
+    const ap = b.asistenciaPeriodo || { p: 0, f: 0, r: 0, l: 0, pct: 100, fechas: [] };
     const tituloPer = b.enDesarrollo ? `${b.periodo}\n(EN DESARROLLO)` : String(b.periodo);
     const fechasStr = ap.fechas.length
       ? ap.fechas.map(fc => `${fc.fechaCorta}:${fc.estado}`).join('  ')
@@ -716,7 +721,7 @@ function exportarFichaEstudiantePDF(ficha) {
   });
 
   // --- TABLA 3: HISTORIAL DE COMPORTAMIENTO ---
-  const bodyComp = ficha.comportamiento.length
+  const bodyComp = (ficha.comportamiento || []).length
     ? ficha.comportamiento.map(c => [
         { content: String(c.FECHA ?? ''), styles: { halign: 'center', fontStyle: 'bold' } },
         { content: String(c.TIPO ?? ''), styles: { halign: 'left', fontStyle: 'bold' } },
@@ -804,7 +809,7 @@ function exportarFichaEstudiantePDF(ficha) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Código de Verificación: ${String(codigoVerif)}   |   Docente: ${String(ficha.docente)}`, textX, boxY + 18.2);
+  doc.text(`Código de Verificación: ${String(codigoVerif)}   |   Docente: ${docenteNombre}`, textX, boxY + 18.2);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.4);
