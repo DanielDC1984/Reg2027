@@ -133,6 +133,10 @@
             class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 transition">
             <span>⚙️</span> <span>5. Administración</span>
           </button>
+          <button data-tab="vistaAsesor" data-titulo="6. Asesoría — Centralizador de Notas"
+            class="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-2.5 transition">
+            <span>🗂️</span> <span>6. Asesoría (Centralizador)</span>
+          </button>
         </nav>
       </div>
 
@@ -573,6 +577,80 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- MÓDULO 6: ASESORÍA DE CURSO (CENTRALIZADOR DE NOTAS) -->
+      <section id="vistaAsesor" class="vista-modulo hidden space-y-2">
+        <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+          <select id="asesorSelectColegio" class="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+
+          <div class="sm:col-span-3 flex gap-1">
+            <select id="asesorSelectCurso" class="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+            <button type="button" id="btnNuevoCursoAsesor" title="Crear nuevo curso de asesoría"
+              class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold px-2.5 py-1.5 rounded-lg">+</button>
+          </div>
+
+          <div class="sm:col-span-4 flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
+            <span class="text-[11px] font-extrabold text-slate-600">Columnas:</span>
+            <label class="inline-flex items-center gap-1 text-xs font-bold cursor-pointer">
+              <input type="checkbox" name="chkAsesorCol" value="t1" checked class="accent-indigo-600"> 1T
+            </label>
+            <label class="inline-flex items-center gap-1 text-xs font-bold cursor-pointer">
+              <input type="checkbox" name="chkAsesorCol" value="t2" checked class="accent-indigo-600"> 2T
+            </label>
+            <label class="inline-flex items-center gap-1 text-xs font-bold cursor-pointer">
+              <input type="checkbox" name="chkAsesorCol" value="t3" checked class="accent-indigo-600"> 3T
+            </label>
+            <label class="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-900 cursor-pointer">
+              <input type="checkbox" name="chkAsesorCol" value="pa" checked class="accent-indigo-600"> PA
+            </label>
+            <button type="button" id="btnAsesorColsTodos"
+              class="ml-auto text-[10px] font-extrabold bg-indigo-100 hover:bg-indigo-200 text-indigo-800 px-2 py-0.5 rounded">
+              Todos
+            </button>
+          </div>
+
+          <input type="text" id="txtBuscarEstAsesor" placeholder="🔍 Filtrar estudiante..."
+            class="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs">
+        </div>
+
+        <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <form id="formAreaAsesor" class="flex flex-wrap items-center gap-1.5">
+              <input type="hidden" id="hdnIdAreaAsesor">
+              <input type="text" id="txtNombreAreaAsesor" required placeholder="Nombre Área (ej. MATEMÁTICA)"
+                class="border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold uppercase w-48">
+              <input type="text" id="txtSiglaAreaAsesor" required maxlength="6" placeholder="Sigla (MAT)"
+                class="border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-black uppercase w-24 text-center">
+              <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3 py-1 rounded-lg">
+                + Área
+              </button>
+              <button type="button" id="btnCargarAreasBaseAsesor"
+                class="bg-slate-800 hover:bg-slate-900 text-amber-300 text-xs font-bold px-2.5 py-1 rounded-lg">
+                📚 Áreas Base Sec.
+              </button>
+            </form>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btnAgregarEstAsesor"
+                class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold px-2.5 py-1 rounded-lg">
+                + Estudiante
+              </button>
+              <label class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg cursor-pointer">
+                📄 PDF SIE
+                <input type="file" id="filePdfSieAsesor" accept="application/pdf" class="hidden">
+              </label>
+              <button type="button" id="btnExportAsesorPdf"
+                class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3 py-1 rounded-lg">
+                📕 PDF Centralizador
+              </button>
+            </div>
+          </div>
+
+          <div id="listaAreasAsesor" class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100"></div>
+        </div>
+
+        <div id="contenedorTablaAsesor" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-215px)]"></div>
       </section>
     </main>
   </div>
