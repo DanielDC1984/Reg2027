@@ -15,7 +15,7 @@ export function refrescarFiltrosComportamiento() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
+    ? db.colegios.map(c => `<option value="${esc(c.ID_COLEGIO)}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
     : '<option value="">-- Sin colegios --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -32,7 +32,7 @@ function actualizarCursosComportamiento() {
 
   const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
   selCur.innerHTML = cursos.length
-    ? cursos.map(c => `<option value="${c.ID_CURSO}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
+    ? cursos.map(c => `<option value="${esc(c.ID_CURSO)}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
     : '<option value="">-- Sin cursos --</option>';
 
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) {
@@ -52,7 +52,7 @@ function actualizarEstudiantesYListaComportamiento() {
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
   selEst.innerHTML = estudiantes.length
-    ? estudiantes.map(e => `<option value="${e.ID_EST}">${esc(e.APELLIDOS_NOMBRES)}</option>`).join('')
+    ? estudiantes.map(e => `<option value="${esc(e.ID_EST)}">${esc(e.APELLIDOS_NOMBRES)}</option>`).join('')
     : '<option value="">-- Sin estudiantes --</option>';
 
   if (estActual && estudiantes.some(e => e.ID_EST === estActual)) {
@@ -98,8 +98,8 @@ function renderizarHistorialComportamiento(db, idCur) {
           <p class="text-slate-700">${esc(reg.DETALLE)}</p>
         </div>
         <div class="flex gap-1 shrink-0">
-          <button data-edit-comp="${reg.ID_COMP}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
-          <button data-del-comp="${reg.ID_COMP}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
+          <button data-edit-comp="${esc(reg.ID_COMP)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
+          <button data-del-comp="${esc(reg.ID_COMP)}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
         </div>
       </div>
     `;

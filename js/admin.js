@@ -2,6 +2,7 @@ import { DIAS_SEMANA, generarId } from './config.js';
 import { obtenerDBLocal, guardarDBLocal, guardarPin } from './storage.js';
 import { enviarConRespaldoOffline, llamarServidor } from './api.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
+import { esc } from './utils.js';
 
 let onCambioGlobal = null;
 const KEY_DOCENTE = 'reg_pedagogico_nombre_docente';
@@ -47,7 +48,7 @@ export function renderizarTodoAdmin() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${c.NOMBRE} (${c.GESTION}) - ${c.TIPO_PERIODO}</option>`).join('')
+    ? db.colegios.map(c => `<option value="${esc(c.ID_COLEGIO)}">${esc(c.NOMBRE)} (${esc(c.GESTION)}) - ${esc(c.TIPO_PERIODO)}</option>`).join('')
     : '<option value="">-- Cree primero una Unidad Educativa --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -70,13 +71,13 @@ function renderizarListaColegios(db) {
   cont.innerHTML = db.colegios.map(c => `
     <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs">
       <div>
-        <strong class="text-slate-900">${c.NOMBRE}</strong>
-        <span class="ml-2 px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-md font-bold">${c.GESTION}</span>
-        <span class="ml-1 text-slate-500">• Régimen ${c.TIPO_PERIODO}</span>
+        <strong class="text-slate-900">${esc(c.NOMBRE)}</strong>
+        <span class="ml-2 px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-md font-bold">${esc(c.GESTION)}</span>
+        <span class="ml-1 text-slate-500">• Régimen ${esc(c.TIPO_PERIODO)}</span>
       </div>
       <div class="flex gap-1">
-        <button data-edit-col="${c.ID_COLEGIO}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
-        <button data-del-col="${c.ID_COLEGIO}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">Eliminar</button>
+        <button data-edit-col="${esc(c.ID_COLEGIO)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
+        <button data-del-col="${esc(c.ID_COLEGIO)}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">Eliminar</button>
       </div>
     </div>
   `).join('');
@@ -92,12 +93,12 @@ function renderizarPeriodos(db, idColegio) {
   cont.innerHTML = lista.map(p => `
     <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs">
       <div>
-        <strong class="text-slate-800">${p.NOMBRE}</strong>
-        <span class="text-slate-500 ml-2">${p.FECHA_INICIO} al ${p.FECHA_FIN}</span>
+        <strong class="text-slate-800">${esc(p.NOMBRE)}</strong>
+        <span class="text-slate-500 ml-2">${esc(p.FECHA_INICIO)} al ${esc(p.FECHA_FIN)}</span>
       </div>
       <div class="flex gap-1">
-        <button data-edit-per="${p.ID_PERIODO}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
-        <button data-del-per="${p.ID_PERIODO}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
+        <button data-edit-per="${esc(p.ID_PERIODO)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
+        <button data-del-per="${esc(p.ID_PERIODO)}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
       </div>
     </div>
   `).join('');
@@ -126,17 +127,17 @@ function renderizarDimensiones(db, idColegio) {
     return `
       <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs">
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="bg-slate-200 text-slate-700 font-bold px-1.5 py-0.5 rounded">#${d.ORDEN}</span>
-          <strong class="text-slate-900">${d.NOMBRE}</strong>
-          <span class="font-black text-indigo-700">${d.PUNTAJE_MAX} pts</span>
+          <span class="bg-slate-200 text-slate-700 font-bold px-1.5 py-0.5 rounded">#${esc(d.ORDEN)}</span>
+          <strong class="text-slate-900">${esc(d.NOMBRE)}</strong>
+          <span class="font-black text-indigo-700">${esc(d.PUNTAJE_MAX)} pts</span>
           <span class="text-[10px] bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded font-semibold">${modoTexto}</span>
           ${d.ES_EXTRACURRICULAR === 'SI'
             ? '<span class="bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-bold">Extracurricular (+Suma)</span>'
             : ''}
         </div>
         <div class="flex gap-1">
-          <button data-edit-dim="${d.ID_DIM}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
-          <button data-del-dim="${d.ID_DIM}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
+          <button data-edit-dim="${esc(d.ID_DIM)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
+          <button data-del-dim="${esc(d.ID_DIM)}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
         </div>
       </div>
     `;
@@ -153,19 +154,19 @@ function renderizarCursosYEstudiantes(db, idColegio) {
     ? listaCursos.map(c => `
       <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs">
         <div>
-          <strong class="text-slate-900">${c.CURSO}</strong> — <span class="text-indigo-700 font-semibold">${c.AREA}</span>
-          <span class="ml-2 text-[11px] bg-slate-200 px-2 py-0.5 rounded font-mono">${c.DIAS_CLASE}</span>
+          <strong class="text-slate-900">${esc(c.CURSO)}</strong> — <span class="text-indigo-700 font-semibold">${esc(c.AREA)}</span>
+          <span class="ml-2 text-[11px] bg-slate-200 px-2 py-0.5 rounded font-mono">${esc(c.DIAS_CLASE)}</span>
         </div>
         <div class="flex gap-1">
-          <button data-edit-cur="${c.ID_CURSO}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
-          <button data-del-cur="${c.ID_CURSO}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
+          <button data-edit-cur="${esc(c.ID_CURSO)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
+          <button data-del-cur="${esc(c.ID_CURSO)}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
         </div>
       </div>
     `).join('')
     : '<p class="text-xs text-slate-400 italic">No hay cursos registrados en este colegio.</p>';
 
   selCursoEst.innerHTML = listaCursos.length
-    ? listaCursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} (${c.AREA})</option>`).join('')
+    ? listaCursos.map(c => `<option value="${esc(c.ID_CURSO)}">${esc(c.CURSO)} (${esc(c.AREA)})</option>`).join('')
     : '<option value="">-- Se creará automáticamente al subir PDF SIE --</option>';
 
   if (cursoSelActual && listaCursos.some(c => c.ID_CURSO === cursoSelActual)) {
@@ -187,14 +188,14 @@ function renderizarTablaEstudiantes(db, idCurso) {
     ? ests.map((e, idx) => `
       <tr class="hover:bg-slate-50">
         <td class="py-1.5 px-2 text-slate-400 font-mono">${idx + 1}</td>
-        <td class="py-1.5 px-2 font-mono text-[11px] text-slate-500">${e.RUDE || '-'}</td>
-        <td class="py-1.5 px-2 font-semibold text-slate-800">${e.APELLIDOS_NOMBRES}</td>
-        <td class="py-1.5 px-2 text-center font-bold text-slate-600">${e.GENERO || '-'}</td>
-        <td class="py-1.5 px-2 font-mono text-slate-600">${e.CI || '-'}</td>
-        <td class="py-1.5 px-2 font-mono text-slate-600">${e.FECHA_NAC || '-'}</td>
+        <td class="py-1.5 px-2 font-mono text-[11px] text-slate-500">${esc(e.RUDE || '-')}</td>
+        <td class="py-1.5 px-2 font-semibold text-slate-800">${esc(e.APELLIDOS_NOMBRES)}</td>
+        <td class="py-1.5 px-2 text-center font-bold text-slate-600">${esc(e.GENERO || '-')}</td>
+        <td class="py-1.5 px-2 font-mono text-slate-600">${esc(e.CI || '-')}</td>
+        <td class="py-1.5 px-2 font-mono text-slate-600">${esc(e.FECHA_NAC || '-')}</td>
         <td class="py-1.5 px-2 text-right space-x-1 whitespace-nowrap">
-          <button data-edit-est="${e.ID_EST}" class="text-indigo-600 hover:underline font-bold">Editar</button>
-          <button data-del-est="${e.ID_EST}" class="text-rose-600 hover:underline font-bold">Quitar</button>
+          <button data-edit-est="${esc(e.ID_EST)}" class="text-indigo-600 hover:underline font-bold">Editar</button>
+          <button data-del-est="${esc(e.ID_EST)}" class="text-rose-600 hover:underline font-bold">Quitar</button>
         </td>
       </tr>
     `).join('')

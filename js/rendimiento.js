@@ -51,7 +51,7 @@ export function refrescarFiltrosRendimiento() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${c.NOMBRE} (${c.GESTION})</option>`).join('')
+    ? db.colegios.map(c => `<option value="${esc(c.ID_COLEGIO)}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
     : '<option value="">-- Sin colegios --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -68,7 +68,7 @@ function actualizarCursosRendimiento() {
 
   const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
   selCur.innerHTML = cursos.length
-    ? cursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} — ${c.AREA}</option>`).join('')
+    ? cursos.map(c => `<option value="${esc(c.ID_CURSO)}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
     : '<option value="">-- Sin cursos --</option>';
 
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) {
@@ -88,7 +88,7 @@ function actualizarEstudiantesRendimiento() {
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
   selEst.innerHTML = estudiantes.length
-    ? estudiantes.map(e => `<option value="${e.ID_EST}">${e.APELLIDOS_NOMBRES}</option>`).join('')
+    ? estudiantes.map(e => `<option value="${esc(e.ID_EST)}">${esc(e.APELLIDOS_NOMBRES)}</option>`).join('')
     : '<option value="">-- Sin estudiantes --</option>';
 
   if (estActual && estudiantes.some(e => e.ID_EST === estActual)) {

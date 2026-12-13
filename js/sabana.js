@@ -3,7 +3,7 @@ import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 import { exportarSabanaExcel, exportarSabanaPDF } from './exportadores.js';
-import { hoyLocal, fechaIsoLocal } from './utils.js';
+import { hoyLocal, fechaIsoLocal, esc } from './utils.js';
 
 let estadoSabana = {
   mostrarAsistencia: true,
@@ -134,7 +134,7 @@ function mostrarToastSabana(mensaje, tipo = 'ok') {
   const toast = document.getElementById('sabanaToast');
   if (!toast) return;
   const icono = tipo === 'error' ? '⚠️' : '✅';
-  toast.innerHTML = `<span>${icono}</span><span>${mensaje}</span>`;
+  toast.innerHTML = `<span>${esc(icono)}</span><span>${esc(mensaje)}</span>`;
   toast.classList.remove('hidden');
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => toast.classList.add('hidden'), 3200);
@@ -153,22 +153,22 @@ function abrirModalTexto({ titulo, subtitulo = '', label, valorInicial = '', pla
     card.innerHTML = `
       <div class="bg-indigo-950 text-white px-5 py-4 flex items-center justify-between">
         <div>
-          <h3 class="text-sm font-extrabold">${titulo}</h3>
-          ${subtitulo ? `<p class="text-[11px] text-indigo-300 mt-0.5">${subtitulo}</p>` : ''}
+          <h3 class="text-sm font-extrabold">${esc(titulo)}</h3>
+          ${subtitulo ? `<p class="text-[11px] text-indigo-300 mt-0.5">${esc(subtitulo)}</p>` : ''}
         </div>
         <button type="button" id="btnCerrarModalX" class="text-indigo-300 hover:text-white text-base font-bold px-2">✕</button>
       </div>
       <form id="formModalTextoSabana" class="p-5 space-y-4">
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1.5">${label}</label>
-          <input type="text" id="inputModalTextoSabana" required placeholder="${placeholder}"
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">${esc(label)}</label>
+          <input type="text" id="inputModalTextoSabana" required placeholder="${esc(placeholder)}"
             class="w-full border-2 border-slate-200 focus:border-indigo-600 rounded-xl px-3.5 py-2.5 text-xs font-bold outline-none uppercase">
         </div>
         <div class="flex items-center justify-end gap-2 pt-1">
           <button type="button" id="btnCancelarModalSabana"
             class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
           <button type="submit"
-            class="${colorBoton} text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${textoBoton}</button>
+            class="${colorBoton} text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${esc(textoBoton)}</button>
         </div>
       </form>
     `;
@@ -203,15 +203,15 @@ function abrirModalConfirmar({ titulo, mensaje, textoConfirmar = 'Eliminar' }) {
         <div class="flex items-start gap-3">
           <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0">🗑️</div>
           <div>
-            <h3 class="text-sm font-extrabold text-slate-900">${titulo}</h3>
-            <p class="text-xs text-slate-600 mt-1 leading-relaxed">${mensaje}</p>
+            <h3 class="text-sm font-extrabold text-slate-900">${esc(titulo)}</h3>
+            <p class="text-xs text-slate-600 mt-1 leading-relaxed">${esc(mensaje)}</p>
           </div>
         </div>
         <div class="flex items-center justify-end gap-2 pt-2">
           <button type="button" id="btnConfCancelar"
             class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
           <button type="button" id="btnConfAceptar"
-            class="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${textoConfirmar}</button>
+            class="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">${esc(textoConfirmar)}</button>
         </div>
       </div>
     `;
@@ -321,11 +321,11 @@ function abrirModalTransferirAux(grupo, actividadesCursoPer, dimensiones) {
       const nomDim = dim ? abreviarDimensionSabana(dim.NOMBRE) : 'EXTRA';
       const maxPts = dim ? (dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX) : 100;
       return `
-        <button type="button" data-pick-act="${act.ID_ACT}"
+        <button type="button" data-pick-act="${esc(act.ID_ACT)}"
           class="w-full text-left p-3 rounded-2xl border border-slate-200 hover:border-purple-500 hover:bg-purple-50/70 transition flex items-center justify-between gap-2">
           <div>
-            <span class="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800">${nomDim}</span>
-            <div class="text-xs font-extrabold text-slate-800 mt-1 uppercase">${mayus(act.TITULO)}</div>
+            <span class="inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800">${esc(nomDim)}</span>
+            <div class="text-xs font-extrabold text-slate-800 mt-1 uppercase">${esc(mayus(act.TITULO))}</div>
           </div>
           <span class="text-[11px] font-bold text-slate-400 shrink-0">Máx ${maxPts} pts →</span>
         </button>
@@ -336,7 +336,7 @@ function abrirModalTransferirAux(grupo, actividadesCursoPer, dimensiones) {
       <div class="bg-purple-950 text-white px-5 py-4 flex items-center justify-between">
         <div>
           <h3 class="text-sm font-extrabold">Transferir Notas a la Sábana</h3>
-          <p class="text-[11px] text-purple-200 mt-0.5">Origen: "${mayus(grupo.TITULO)}" (${grupo.TIPO_CALCULO})</p>
+          <p class="text-[11px] text-purple-200 mt-0.5">Origen: "${esc(mayus(grupo.TITULO))}" (${esc(grupo.TIPO_CALCULO)})</p>
         </div>
         <button type="button" id="btnTransX" class="text-purple-200 hover:text-white text-base font-bold px-2">✕</button>
       </div>
@@ -374,7 +374,7 @@ export function refrescarFiltrosSabana() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${c.NOMBRE} (${c.GESTION})</option>`).join('')
+    ? db.colegios.map(c => `<option value="${esc(c.ID_COLEGIO)}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
     : '<option value="">-- Sin colegios --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -397,11 +397,11 @@ function actualizarSelectoresDependientesSabana() {
   const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
 
   selCur.innerHTML = cursos.length
-    ? cursos.map(c => `<option value="${c.ID_CURSO}">${c.CURSO} — ${c.AREA}</option>`).join('')
+    ? cursos.map(c => `<option value="${esc(c.ID_CURSO)}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
     : '<option value="">-- Sin cursos --</option>';
 
   selPer.innerHTML = periodos.length
-    ? periodos.map(p => `<option value="${p.ID_PERIODO}">${p.NOMBRE}</option>`).join('')
+    ? periodos.map(p => `<option value="${esc(p.ID_PERIODO)}">${esc(p.NOMBRE)}</option>`).join('')
     : '<option value="">-- Sin periodos --</option>';
 
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) selCur.value = curActual;
@@ -442,16 +442,16 @@ function construirCeldaSubcolumnaActividad(act, esExtra = false, activaBadge = '
     : `bg-slate-100 text-slate-700 border-slate-300 ${activaBadge}`;
 
   return `
-    <th class="${bgClass} p-1 text-center text-[10px] border-r min-w-[54px] align-bottom" title="${tituloMayus}">
+    <th class="${bgClass} p-1 text-center text-[10px] border-r min-w-[54px] align-bottom" title="${esc(tituloMayus)}">
       <div class="flex flex-col items-center justify-between h-[88px]">
         <div class="flex items-center justify-center gap-1 w-full pb-0.5 border-b border-slate-300/60">
-          <button data-edit-act="${act.ID_ACT}" title="Editar criterio"
+          <button data-edit-act="${esc(act.ID_ACT)}" title="Editar criterio"
             class="text-indigo-600 hover:text-indigo-800 hover:bg-indigo-100/80 rounded px-1 leading-none text-[10px] font-bold">✏️</button>
-          <button data-del-act="${act.ID_ACT}" title="Eliminar criterio"
+          <button data-del-act="${esc(act.ID_ACT)}" title="Eliminar criterio"
             class="text-rose-500 hover:text-rose-700 hover:bg-rose-100/80 rounded px-1 leading-none text-[11px] font-black">×</button>
         </div>
         <div class="flex-1 flex items-center justify-center w-full overflow-hidden py-0.5 px-0.5">
-          <span class="texto-criterio-vertical font-bold">${tituloMayus}</span>
+          <span class="texto-criterio-vertical font-bold">${esc(tituloMayus)}</span>
         </div>
       </div>
     </th>
@@ -461,16 +461,16 @@ function construirCeldaSubcolumnaActividad(act, esExtra = false, activaBadge = '
 function construirCeldaSubcriterioAux(grupo, sub) {
   const subMayus = mayus(sub.titulo);
   return `
-    <th class="bg-purple-50 text-purple-950 p-1 text-center text-[10px] border-r border-purple-200 min-w-[54px] align-bottom" title="${subMayus}">
+    <th class="bg-purple-50 text-purple-950 p-1 text-center text-[10px] border-r border-purple-200 min-w-[54px] align-bottom" title="${esc(subMayus)}">
       <div class="flex flex-col items-center justify-between h-[88px]">
         <div class="flex items-center justify-center gap-1 w-full pb-0.5 border-b border-purple-200">
-          <button data-edit-sub="${grupo.ID_GRUPO}__${sub.id}" title="Editar subcriterio"
+          <button data-edit-sub="${esc(grupo.ID_GRUPO)}__${esc(sub.id)}" title="Editar subcriterio"
             class="text-purple-700 hover:bg-purple-200/70 rounded px-1 leading-none text-[10px] font-bold">✏️</button>
-          <button data-del-sub="${grupo.ID_GRUPO}__${sub.id}" title="Eliminar subcriterio"
+          <button data-del-sub="${esc(grupo.ID_GRUPO)}__${esc(sub.id)}" title="Eliminar subcriterio"
             class="text-rose-500 hover:bg-rose-100 rounded px-1 leading-none text-[11px] font-black">×</button>
         </div>
         <div class="flex-1 flex items-center justify-center w-full overflow-hidden py-0.5 px-0.5">
-          <span class="texto-criterio-vertical font-bold">${subMayus}</span>
+          <span class="texto-criterio-vertical font-bold">${esc(subMayus)}</span>
         </div>
       </div>
     </th>
@@ -643,8 +643,8 @@ export function renderizarGrillaSabana(focoDestino = null) {
     thGrupos += `
       <th colspan="${colspan}" class="${bgHeader} py-1 px-2 text-center border-r border-indigo-700 uppercase">
         <div class="flex items-center justify-center gap-1.5">
-          <span title="${mayus(dim.NOMBRE)}">${dimNombreCorto} (${dim.PUNTAJE_MAX})</span>
-          <button data-nueva-act="${dim.ID_DIM}" title="Agregar actividad en ${mayus(dim.NOMBRE)}"
+          <span title="${esc(mayus(dim.NOMBRE))}">${esc(dimNombreCorto)} (${esc(dim.PUNTAJE_MAX)})</span>
+          <button data-nueva-act="${esc(dim.ID_DIM)}" title="Agregar actividad en ${esc(mayus(dim.NOMBRE))}"
             class="bg-white/20 hover:bg-white/30 text-white px-1.5 py-0.5 rounded text-[11px] font-black leading-none">+</button>
         </div>
       </th>
@@ -658,7 +658,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
     thSubcolumnas += `
       <th class="bg-indigo-100 text-indigo-950 py-1 px-1 text-center font-black border-r border-slate-300 min-w-[30px] align-middle">
         <div class="flex items-center justify-center h-[88px]">
-          <span class="texto-vertical-fijo font-black">TOTAL ${dimNombreCorto}</span>
+          <span class="texto-vertical-fijo font-black">TOTAL ${esc(dimNombreCorto)}</span>
         </div>
       </th>
     `;
@@ -702,7 +702,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
     const colsResumen = resumenAnual.periodos.length + 1;
     thGrupos += `<th colspan="${colsResumen}" class="bg-slate-800 text-amber-300 py-1 px-2 text-center border-r border-slate-700 uppercase">RESUMEN ACUMULADO</th>`;
     resumenAnual.periodos.forEach((p, idxP) => {
-      thSubcolumnas += `<th title="${mayus(p.NOMBRE)}" class="bg-slate-700 text-white py-1 px-2 text-center text-[11px] font-extrabold border-r border-slate-600 align-bottom pb-2 uppercase">${idxP + 1}T</th>`;
+      thSubcolumnas += `<th title="${esc(mayus(p.NOMBRE))}" class="bg-slate-700 text-white py-1 px-2 text-center text-[11px] font-extrabold border-r border-slate-600 align-bottom pb-2 uppercase">${idxP + 1}T</th>`;
     });
     thSubcolumnas += `<th title="PROMEDIO ANUAL" class="bg-slate-900 text-amber-300 py-1 px-2.5 text-center text-[11px] font-black border-r border-slate-700 align-bottom pb-2 uppercase">A</th>`;
   }
@@ -726,12 +726,12 @@ export function renderizarGrillaSabana(focoDestino = null) {
         thGrupos += `
           <th colspan="${spanG}" class="bg-purple-900 text-white py-1 px-2 text-center border-r border-purple-700 uppercase">
             <div class="flex items-center justify-center gap-1 flex-wrap">
-              <span class="truncate max-w-[130px]" title="${tituloGrupoMayus}">${tituloGrupoMayus}</span>
-              <button data-toggle-calc-aux="${g.ID_GRUPO}" title="Cambiar fórmula entre Suma y Promedio redondeado"
+              <span class="truncate max-w-[130px]" title="${esc(tituloGrupoMayus)}">${esc(tituloGrupoMayus)}</span>
+              <button data-toggle-calc-aux="${esc(g.ID_GRUPO)}" title="Cambiar fórmula entre Suma y Promedio redondeado"
                 class="bg-purple-700 hover:bg-purple-600 text-amber-200 px-1.5 py-0.5 rounded text-[9px] font-black uppercase">${etiquetaCalc}</button>
-              <button data-nuevo-sub="${g.ID_GRUPO}" title="Agregar subcriterio"
+              <button data-nuevo-sub="${esc(g.ID_GRUPO)}" title="Agregar subcriterio"
                 class="bg-white/20 hover:bg-white/35 text-white px-1.5 py-0.5 rounded text-[10px] font-black uppercase">+SUB</button>
-              <button data-del-aux-grupo="${g.ID_GRUPO}" title="Eliminar rúbrica"
+              <button data-del-aux-grupo="${esc(g.ID_GRUPO)}" title="Eliminar rúbrica"
                 class="text-rose-300 hover:text-white px-1 text-[11px] font-black">×</button>
               ${idxG === auxGrupos.length - 1 ? `<button data-nuevo-aux-grupo="1" title="Nueva rúbrica auxiliar" class="bg-emerald-500/80 hover:bg-emerald-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black uppercase">+RÚB</button>` : ''}
             </div>
@@ -745,7 +745,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         thSubcolumnas += `
           <th class="bg-purple-200 text-purple-950 p-1 text-center text-[10px] font-black border-r border-purple-300 min-w-[60px] align-bottom uppercase">
             <div class="flex flex-col items-center justify-between h-[88px]">
-              <button data-transferir-aux="${g.ID_GRUPO}" title="Copiar esta columna hacia un criterio oficial de la sábana"
+              <button data-transferir-aux="${esc(g.ID_GRUPO)}" title="Copiar esta columna hacia un criterio oficial de la sábana"
                 class="bg-purple-800 hover:bg-purple-950 text-white px-1.5 py-0.5 rounded text-[9px] font-black leading-tight uppercase">
                 ⬅ PASAR
               </button>
@@ -767,7 +767,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
     let colIdx = 0;
     let celdas = `
       <td class="sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200 select-none">${rowIdx + 1}</td>
-      <td class="sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap select-none">${mayus(est.APELLIDOS_NOMBRES)}</td>
+      <td class="sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap select-none">${esc(mayus(est.APELLIDOS_NOMBRES))}</td>
     `;
 
     // Celdas Asistencia Semanal
@@ -777,7 +777,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         const clsColor = COLORES_ASISTENCIA[estAsis] || COLORES_ASISTENCIA[''];
         celdas += `
           <td class="py-0.5 px-1 text-center border-r border-slate-200 bg-sky-50/30">
-            <button data-asis-est="${est.ID_EST}" data-asis-fecha="${f.fecha}"
+            <button data-asis-est="${esc(est.ID_EST)}" data-asis-fecha="${f.fecha}"
               class="w-8 h-6 rounded border text-[11px] font-black transition ${clsColor}">
               ${estAsis || '·'}
             </button>
@@ -797,7 +797,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         celdas += `
           <td class="p-0 text-center border-r border-slate-200 min-w-[54px]">
             <input type="number" min="0" max="${maxPermitido}" step="1"
-              data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
+              data-nota-est="${esc(est.ID_EST)}" data-nota-act="${esc(act.ID_ACT)}"
               data-row="${rowIdx}" data-col="${cActual}" data-max="${maxPermitido}"
               value="${val !== undefined ? val : ''}"
               class="celda-nota-excel w-full h-6.5 text-center ${clsNota} text-xs font-bold outline-none">
@@ -806,7 +806,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       });
       const subDim = res.detalleDimensiones[dim.ID_DIM] ?? 0;
       const clsSub = claseSubtotalDimension(subDim, dim.PUNTAJE_MAX);
-      celdas += `<td data-sub-dim="${dim.ID_DIM}" class="py-0.5 px-1.5 text-center font-black ${clsSub} border-r border-slate-200 select-none">${subDim}</td>`;
+      celdas += `<td data-sub-dim="${esc(dim.ID_DIM)}" class="py-0.5 px-1.5 text-center font-black ${clsSub} border-r border-slate-200 select-none">${subDim}</td>`;
     });
 
     // Celdas Extracurricular Directo (Colapsable)
@@ -817,7 +817,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         celdas += `
           <td class="p-0 text-center border-r border-amber-200 bg-amber-50/20 min-w-[54px]">
             <input type="number" min="0" max="100" step="1"
-              data-nota-est="${est.ID_EST}" data-nota-act="${act.ID_ACT}"
+              data-nota-est="${esc(est.ID_EST)}" data-nota-act="${esc(act.ID_ACT)}"
               data-row="${rowIdx}" data-col="${cActual}" data-max="100"
               value="${val !== undefined ? val : ''}"
               class="celda-nota-excel w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none">
@@ -837,7 +837,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       resumenAnual.periodos.forEach(p => {
         const nPer = infoAnual?.notasPeriodos[p.ID_PERIODO] ?? 0;
         const clsPer = nPer === 50 ? 'bg-slate-50 text-amber-700' : (nPer < 51 ? 'bg-slate-50 text-rose-600' : 'bg-slate-50 text-slate-700');
-        celdas += `<td data-res-per="${p.ID_PERIODO}" class="py-0.5 px-2 text-center font-bold ${clsPer} border-r border-slate-200 select-none">${nPer}</td>`;
+        celdas += `<td data-res-per="${esc(p.ID_PERIODO)}" class="py-0.5 px-2 text-center font-bold ${clsPer} border-r border-slate-200 select-none">${nPer}</td>`;
       });
       const nAnual = infoAnual?.promedioAnual ?? 0;
       const colorAnual = nAnual === 50 ? 'bg-slate-100 text-amber-700' : (nAnual >= 51 ? 'bg-slate-100 text-emerald-700' : 'bg-slate-100 text-rose-600');
@@ -862,7 +862,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
             celdas += `
               <td class="p-0 text-center border-r border-purple-200 bg-purple-50/15 min-w-[54px]">
                 <input type="number" min="0" max="100" step="any"
-                  data-aux-est="${est.ID_EST}" data-aux-sub="${sub.id}"
+                  data-aux-est="${esc(est.ID_EST)}" data-aux-sub="${esc(sub.id)}"
                   data-row="${rowIdx}" data-col="${cActual}" data-max="100"
                   value="${val !== undefined ? val : ''}"
                   class="celda-nota-excel w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none">
@@ -872,12 +872,12 @@ export function renderizarGrillaSabana(focoDestino = null) {
           const resultadoAux = count === 0
             ? ''
             : (g.TIPO_CALCULO === 'PROMEDIO' ? Math.round(suma / count) : Math.round(suma));
-          celdas += `<td data-aux-res="${g.ID_GRUPO}" class="py-0.5 px-2 text-center font-black text-purple-950 bg-purple-100/80 border-r border-purple-300 select-none">${resultadoAux}</td>`;
+          celdas += `<td data-aux-res="${esc(g.ID_GRUPO)}" class="py-0.5 px-2 text-center font-black text-purple-950 bg-purple-100/80 border-r border-purple-300 select-none">${resultadoAux}</td>`;
         });
       }
     }
 
-    return `<tr data-est-row="${est.ID_EST}" class="hover:bg-slate-50/90 border-b border-slate-200">${celdas}</tr>`;
+    return `<tr data-est-row="${esc(est.ID_EST)}" class="hover:bg-slate-50/90 border-b border-slate-200">${celdas}</tr>`;
   }).join('');
 
   contenedor.innerHTML = `

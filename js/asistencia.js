@@ -26,7 +26,7 @@ export function refrescarFiltrosAsistencia() {
   const colActual = selCol.value;
 
   selCol.innerHTML = db.colegios.length
-    ? db.colegios.map(c => `<option value="${c.ID_COLEGIO}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
+    ? db.colegios.map(c => `<option value="${esc(c.ID_COLEGIO)}">${esc(c.NOMBRE)} (${esc(c.GESTION)})</option>`).join('')
     : '<option value="">-- Sin colegios --</option>';
 
   if (colActual && db.colegios.some(c => c.ID_COLEGIO === colActual)) {
@@ -45,7 +45,7 @@ function actualizarCursosYPeriodosAsistencia() {
 
   const cursos = db.cursos.filter(c => c.ID_COLEGIO === idCol);
   selCur.innerHTML = cursos.length
-    ? cursos.map(c => `<option value="${c.ID_CURSO}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
+    ? cursos.map(c => `<option value="${esc(c.ID_CURSO)}">${esc(c.CURSO)} — ${esc(c.AREA)}</option>`).join('')
     : '<option value="">-- Sin cursos --</option>';
 
   if (curActual && cursos.some(c => c.ID_CURSO === curActual)) {
@@ -54,7 +54,7 @@ function actualizarCursosYPeriodosAsistencia() {
 
   const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
   selPer.innerHTML = periodos.length
-    ? periodos.map(p => `<option value="${p.ID_PERIODO}">${esc(p.NOMBRE)} (${esc(p.FECHA_INICIO)} al ${esc(p.FECHA_FIN)})</option>`).join('')
+    ? periodos.map(p => `<option value="${esc(p.ID_PERIODO)}">${esc(p.NOMBRE)} (${esc(p.FECHA_INICIO)} al ${esc(p.FECHA_FIN)})</option>`).join('')
     : '<option value="">-- Sin periodos configurados --</option>';
 
   if (perActual && periodos.some(p => p.ID_PERIODO === perActual)) {
@@ -104,7 +104,7 @@ export function renderizarVistaAsistencia() {
       const cls = activo
         ? `${colorActivo} text-white font-black shadow-xs`
         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold';
-      return `<button type="button" data-pase-est="${est.ID_EST}" data-pase-val="${cod}" class="px-2.5 py-1 rounded-lg text-xs transition ${cls}">${label}</button>`;
+      return `<button type="button" data-pase-est="${esc(est.ID_EST)}" data-pase-val="${cod}" class="px-2.5 py-1 rounded-lg text-xs transition ${cls}">${label}</button>`;
     };
 
     return `
