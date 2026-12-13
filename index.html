@@ -404,6 +404,24 @@
           </form>
         </div>
 
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.0.2 Respaldos de Seguridad</h2>
+            <span id="lblRespaldoDrive" class="hidden text-[11px] font-bold text-emerald-700"></span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnRespaldoJson"
+              class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+              ⬇️ Descargar respaldo (JSON)
+            </button>
+            <button type="button" id="btnRespaldoDrive"
+              class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+              ☁️ Copia en Drive
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500">Haga un respaldo antes de eliminar cursos, periodos o estudiantes: el borrado incluye sus notas y asistencia.</p>
+        </div>
+
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.1 Unidades Educativas y Régimen</h2>
           <form id="formColegio" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
