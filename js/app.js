@@ -11,6 +11,7 @@ import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
 import { inicializarModuloAsistencia, refrescarFiltrosAsistencia } from './asistencia.js';
 import { inicializarModuloComportamiento, refrescarFiltrosComportamiento } from './comportamiento.js';
+import { inicializarModuloAsesor, refrescarFiltrosAsesor } from './asesor.js';
 import {
   inicializarModuloRendimiento,
   refrescarFiltrosRendimiento,
@@ -174,6 +175,7 @@ function refrescarTodasLasVistas() {
   refrescarFiltrosAsistencia();
   refrescarFiltrosComportamiento();
   refrescarFiltrosRendimiento();
+  refrescarFiltrosAsesor();
   actualizarBannerPeriodo();
   actualizarEstadoRed();
 }
@@ -219,6 +221,7 @@ function configurarMenuLateral() {
       if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
       if (target === 'vistaComportamiento') refrescarFiltrosComportamiento();
       if (target === 'vistaRendimiento') refrescarFiltrosRendimiento();
+      if (target === 'vistaAsesor') refrescarFiltrosAsesor();
       cerrarMenu();
     });
   });
@@ -308,7 +311,6 @@ function configurarLogin() {
     avisarPinPorDefecto(resp);
   });
 
-  // Consulta Pública Completa para Familias y Estudiantes + Descarga de Ficha PDF con QR
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
@@ -374,6 +376,7 @@ async function arrancar() {
   inicializarModuloAsistencia();
   inicializarModuloComportamiento();
   inicializarModuloRendimiento();
+  inicializarModuloAsesor();
 
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
