@@ -272,8 +272,11 @@ function asignarEventosAdmin() {
       const btn = document.getElementById('btnGuardarNuevoPin');
       const lbl = document.getElementById('lblPinActualizado');
 
-      if (nuevoPin.length < 4) {
-        return alert('El PIN debe tener al menos 4 caracteres.');
+      if (nuevoPin.length < 6) {
+        return alert('El PIN debe tener al menos 6 caracteres.');
+      }
+      if (nuevoPin === '2026') {
+        return alert('Ese PIN es el de fábrica. Elija otro.');
       }
       if (nuevoPin !== confPin) {
         return alert('Los PIN ingresados no coinciden.');
@@ -290,6 +293,7 @@ function asignarEventosAdmin() {
         } else {
           guardarPin(nuevoPin);
           formPin.reset();
+          document.getElementById('bloqueoPinDefecto')?.classList.add('hidden');
           if (lbl) {
             lbl.classList.remove('hidden');
             setTimeout(() => lbl.classList.add('hidden'), 4000);
