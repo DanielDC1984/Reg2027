@@ -15,7 +15,9 @@ const DB_VACIA = {
   asistencia: [],
   comportamiento: [],
   auxGrupos: [],
-  auxNotas: []
+  auxNotas: [],
+  asesorAreas: [],
+  asesorNotas: []
 };
 
 export function obtenerDBLocal() {
