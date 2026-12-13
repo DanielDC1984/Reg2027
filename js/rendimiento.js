@@ -1,5 +1,5 @@
 import { obtenerDBLocal } from './storage.js';
-import { calcularRendimientoPeriodo } from './calculos.js';
+import { calcularRendimientoPeriodo, promedioAnualDesdePeriodos } from './calculos.js';
 import { llamarServidor } from './api.js';
 import { esc, hoyLocal } from './utils.js';
 
@@ -174,6 +174,7 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
       actividadesExtra,
       extracurricular: resEst?.sumaExtracurricular ?? 0,
       notaFinal: resEst?.notaFinalPeriodo ?? 0,
+      conDatos: calc.periodoConDatos,
       asistenciaPeriodo: {
         totalDias: totPer,
         p: pPer,
@@ -186,8 +187,9 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
     };
   });
 
-  const sumaAnual = boletinPeriodos.reduce((acc, b) => acc + b.notaFinal, 0);
-  const promedioAnual = boletinPeriodos.length > 0 ? Math.round(sumaAnual / boletinPeriodos.length) : 0;
+  const promedioAnual = promedioAnualDesdePeriodos(
+    boletinPeriodos.map(b => ({ nota: b.notaFinal, conDatos: b.conDatos }))
+  );
 
   let p = 0, f = 0, r = 0, l = 0;
   asisCursoEst.forEach(a => {

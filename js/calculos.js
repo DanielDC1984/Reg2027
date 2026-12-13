@@ -83,10 +83,20 @@ export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
   return {
     dimensiones: dimensionesCol,
     actividadesPeriodo,
+    periodoConDatos: actividadesActivas.size > 0,
     actividadesActivas,
     mapaNotas,
     resultadosEstudiantes
   };
+}
+
+// Promedio anual: solo cuentan los periodos que ya tienen actividades con notas
+// (así el promedio no se "diluye" con trimestres futuros). Debe coincidir con codigo.gs.
+export function promedioAnualDesdePeriodos(lista) {
+  const evaluados = lista.filter(p => p.conDatos);
+  if (evaluados.length === 0) return 0;
+  const suma = evaluados.reduce((acc, p) => acc + Number(p.nota || 0), 0);
+  return redondearEntero(suma / evaluados.length);
 }
 
 export function calcularResumenAnualCurso(db, idColegio, idCurso) {
@@ -96,30 +106,26 @@ export function calcularResumenAnualCurso(db, idColegio, idCurso) {
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
   const porPeriodo = {};
+  const conDatosPeriodo = {};
   periodos.forEach(p => {
     const calc = calcularRendimientoPeriodo(db, idColegio, idCurso, p.ID_PERIODO);
     const mapa = new Map();
     calc.resultadosEstudiantes.forEach(r => mapa.set(r.estudiante.ID_EST, r.notaFinalPeriodo));
     porPeriodo[p.ID_PERIODO] = mapa;
+    conDatosPeriodo[p.ID_PERIODO] = calc.periodoConDatos;
   });
 
   const resumen = estudiantes.map(est => {
     const notasPeriodos = {};
-    let suma = 0;
-    let conteo = 0;
+    const lista = [];
 
     periodos.forEach(p => {
       const nota = porPeriodo[p.ID_PERIODO]?.get(est.ID_EST) ?? 0;
       notasPeriodos[p.ID_PERIODO] = nota;
-      if (nota > 0) {
-        suma += nota;
-        conteo++;
-      }
+      lista.push({ nota, conDatos: conDatosPeriodo[p.ID_PERIODO] });
     });
 
-    const promedioAnual = periodos.length > 0
-      ? redondearEntero(suma / periodos.length)
-      : 0;
+    const promedioAnual = promedioAnualDesdePeriodos(lista);
 
     return {
       estudiante: est,
