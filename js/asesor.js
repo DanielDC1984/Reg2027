@@ -22,7 +22,8 @@ const AREAS_BASE_SECUNDARIA = [
 
 let estadoAsesor = {
   colsActivas: { t1: true, t2: true, t3: true, pa: true },
-  busqueda: ''
+  busqueda: '',
+  celdaActiva: { r: 0, c: 0 }
 };
 
 function mayus(v) {
@@ -160,7 +161,6 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     };
   });
 
-  // Promedios de las columnas resumen (PROM de 1T, 2T, 3T, AN)
   const promediosResumenCurso = {};
   ['t1', 't2', 't3', 'pa'].forEach(k => {
     const nums = filas
@@ -249,6 +249,52 @@ function etiquetaResumenPeriodo(k) {
   return k === 'pa' ? 'AN' : k.toUpperCase();
 }
 
+function renderizarPanelMejoresPromediosHTML(db, idCol, idCur, datos) {
+  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
+  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
+  const gestion = colegio ? mayus(colegio.GESTION || '') : '';
+  const nombreCurso = curso ? mayus(curso.CURSO || '') : '';
+
+  const filasTop = datos.mejoresPromedios.length
+    ? datos.mejoresPromedios.map((m, i) => `
+        <tr class="border-b border-slate-200">
+          <td class="py-1 px-2 text-center font-black text-slate-700 border-r border-slate-200">${i + 1}</td>
+          <td class="py-1 px-2.5 font-semibold text-slate-800 border-r border-slate-200">${esc(mayus(m.estudiante.APELLIDOS_NOMBRES))}</td>
+          <td class="py-1 px-2 text-center font-black text-indigo-950">${Number(m.promGeneral).toFixed(2).replace('.', ',')}</td>
+        </tr>
+      `).join('')
+    : `<tr><td colspan="3" class="py-3 px-3 text-center text-slate-400 italic">Ingrese notas trimestrales para calcular los mejores promedios.</td></tr>`;
+
+  return `
+    <div class="mt-3 p-3 bg-slate-50 border-t-2 border-slate-300 grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+      <div class="md:col-span-4 bg-white border border-slate-300 rounded-xl p-3 space-y-1.5">
+        <div class="text-xs font-black text-slate-900">GESTIÓN ${esc(gestion)}</div>
+        <div class="text-xs font-black text-indigo-950">CURSO: ${esc(nombreCurso)}</div>
+        <div class="pt-1 border-t border-slate-200 flex items-center justify-between text-xs">
+          <span class="font-extrabold text-slate-700">PROMEDIO GENERAL DEL CURSO:</span>
+          <span class="font-black text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">${esc(datos.promedioGeneralCurso)}</span>
+        </div>
+      </div>
+
+      <div class="md:col-span-8 bg-white border border-slate-300 rounded-xl overflow-hidden">
+        <div class="bg-slate-800 text-white px-3 py-1.5 text-xs font-black tracking-wide">
+          MEJORES PROMEDIOS
+        </div>
+        <table class="w-full text-xs border-collapse">
+          <thead class="bg-slate-100 text-slate-800 border-b border-slate-300">
+            <tr>
+              <th class="py-1 px-2 text-center border-r border-slate-300 w-10">N°</th>
+              <th class="py-1 px-2.5 text-left border-r border-slate-300">APELLIDOS Y NOMBRES</th>
+              <th class="py-1 px-2 text-center w-20">P. A.</th>
+            </tr>
+          </thead>
+          <tbody>${filasTop}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
 function renderizarGrillaAsesor(db, idCol, idCur) {
   const cont = document.getElementById('contenedorTablaAsesor');
   if (!cont) return;
@@ -278,16 +324,20 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     });
   });
 
-  // Columnas PROM y REP por cada periodo seleccionado (1T, 2T, 3T, AN)
+  // Encabezados PROM y REP en formato vertical y compacto (sin OBS)
   colsArea.forEach(k => {
     const etq = etiquetaResumenPeriodo(k);
     th1 += `
-      <th class="bg-emerald-900 text-white py-1 px-1 text-center border-r border-emerald-700 text-[10px] font-black">PROM</th>
-      <th class="bg-rose-900 text-white py-1 px-1 text-center border-r border-rose-700 text-[10px] font-black">REP</th>
-    `;
-    th2 += `
-      <th class="bg-emerald-800 text-emerald-100 py-1 px-1 text-center border-r border-emerald-700 text-[10px] font-bold min-w-[34px]">${etq}</th>
-      <th class="bg-rose-800 text-rose-100 py-1 px-1 text-center border-r border-rose-700 text-[10px] font-bold min-w-[28px]">${etq}</th>
+      <th rowspan="2" class="bg-slate-800 text-white py-2 px-0.5 text-center border-r border-slate-600 min-w-[26px] align-bottom">
+        <div class="flex flex-col items-center justify-end h-12">
+          <span class="[writing-mode:vertical-rl] rotate-180 text-[9px] font-black tracking-wider leading-none">PROM ${etq}</span>
+        </div>
+      </th>
+      <th rowspan="2" class="bg-slate-700 text-amber-200 py-2 px-0.5 text-center border-r border-slate-600 min-w-[24px] align-bottom">
+        <div class="flex flex-col items-center justify-end h-12">
+          <span class="[writing-mode:vertical-rl] rotate-180 text-[9px] font-black tracking-wider leading-none">REP ${etq}</span>
+        </div>
+      </th>
     `;
   });
 
@@ -312,19 +362,26 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
         if (c === 'pa') {
           const valPA = reg.pa;
           const clsPA = valPA === '' ? 'text-slate-400' : (Number(valPA) < 51 ? 'text-rose-600 font-black' : 'text-slate-900 font-black');
-          celdas += `<td class="py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 ${clsPA}">${valPA}</td>`;
+          celdas += `
+            <td class="p-0 text-center bg-slate-100 border-r border-slate-300 min-w-[36px]">
+              <button type="button" tabindex="0"
+                data-asesor-celda="1" data-row="${rIdx}" data-col="${cIdx++}"
+                class="celda-grid-asesor w-full h-6.5 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsPA}">${valPA}</button>
+            </td>
+          `;
         } else {
           const val = reg[c];
           const clsInput = val !== '' && Number(val) < 51 ? 'text-rose-600' : 'text-slate-800';
           celdas += `
             <td class="p-0 text-center border-r border-slate-200 min-w-[36px]">
               <input type="number" min="0" max="100" step="1"
+                data-asesor-celda="1"
                 data-asesor-est="${esc(est.ID_EST)}"
                 data-asesor-area="${esc(area.ID_AREA_ASESOR)}"
                 data-asesor-trim="${c}"
                 data-row="${rIdx}" data-col="${cIdx++}"
                 value="${val}"
-                class="celda-nota-asesor w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-600 ${clsInput}">
+                class="celda-grid-asesor celda-nota-asesor w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-600 ${clsInput}">
             </td>
           `;
         }
@@ -333,11 +390,19 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
 
     colsArea.forEach(k => {
       const resP = f.resumenPeriodosEst[k] || { prom: '', rep: '' };
-      const clsProm = resP.prom === '' ? 'text-slate-400' : (Number(resP.prom) < 51 ? 'text-rose-700 font-black bg-rose-50' : 'text-emerald-950 font-black bg-emerald-50/60');
-      const clsRep = resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400';
+      const clsProm = resP.prom === '' ? 'text-slate-400 bg-emerald-50/30' : (Number(resP.prom) < 51 ? 'text-rose-700 font-black bg-rose-50' : 'text-emerald-950 font-black bg-emerald-50/70');
+      const clsRep = resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white';
       celdas += `
-        <td class="py-0.5 px-1 text-center border-r border-slate-200 ${clsProm}">${resP.prom}</td>
-        <td class="py-0.5 px-1 text-center border-r border-slate-300 ${clsRep}">${resP.rep}</td>
+        <td class="p-0 text-center border-r border-slate-200 min-w-[34px]">
+          <button type="button" tabindex="0"
+            data-asesor-celda="1" data-row="${rIdx}" data-col="${cIdx++}"
+            class="celda-grid-asesor w-full h-6.5 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsProm}">${resP.prom}</button>
+        </td>
+        <td class="p-0 text-center border-r border-slate-300 min-w-[28px]">
+          <button type="button" tabindex="0"
+            data-asesor-celda="1" data-row="${rIdx}" data-col="${cIdx++}"
+            class="celda-grid-asesor w-full h-6.5 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsRep}">${resP.rep}</button>
+        </td>
       `;
     });
 
@@ -373,7 +438,19 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
         ${filasFiltradas.length ? filaPromedios : ''}
       </tbody>
     </table>
+    ${renderizarPanelMejoresPromediosHTML(db, idCol, idCur, datos)}
   `;
+}
+
+function moverFocoCeldaAsesor(contTabla, r, c) {
+  const dest = contTabla.querySelector(`[data-asesor-celda="1"][data-row="${r}"][data-col="${c}"]`);
+  if (!dest) return false;
+  estadoAsesor.celdaActiva = { r, c };
+  dest.focus({ preventScroll: false });
+  if (dest.tagName === 'INPUT' && typeof dest.select === 'function') {
+    dest.select();
+  }
+  return true;
 }
 
 function asignarEventosAsesor() {
@@ -611,7 +688,6 @@ function asignarEventosAsesor() {
 
     exportarCentralizadorAsesorPDF(db, idCol, idCur, {
       colsArea: obtenerColsAreaSeleccionadas(),
-      mostrarCuadroHonor: Boolean(estadoAsesor.colsActivas.pa),
       datos
     });
   });
@@ -696,23 +772,37 @@ function asignarEventosAsesor() {
     }
   });
 
+  // Navegación estilo Excel arriba / abajo / izquierda / derecha sobre toda la cuadrícula
   const contTabla = document.getElementById('contenedorTablaAsesor');
   contTabla?.addEventListener('focusin', (e) => {
-    if (e.target.classList.contains('celda-nota-asesor')) e.target.select();
+    const celda = e.target.closest('[data-asesor-celda="1"]');
+    if (!celda) return;
+    estadoAsesor.celdaActiva = {
+      r: Number(celda.dataset.row),
+      c: Number(celda.dataset.col)
+    };
+    if (celda.tagName === 'INPUT' && typeof celda.select === 'function') {
+      celda.select();
+    }
   });
 
   contTabla?.addEventListener('keydown', (e) => {
-    if (!e.target.classList.contains('celda-nota-asesor')) return;
+    const celda = e.target.closest('[data-asesor-celda="1"]');
+    if (!celda) return;
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
+
+    // En inputs numéricos, evitar que ArrowUp/ArrowDown incrementen/decrementen el valor en vez de moverse
     e.preventDefault();
-    const r = Number(e.target.dataset.row);
-    const c = Number(e.target.dataset.col);
-    const nr = e.key === 'ArrowUp' ? r - 1 : (e.key === 'ArrowDown' || e.key === 'Enter' ? r + 1 : r);
-    const nc = e.key === 'ArrowLeft' ? c - 1 : (e.key === 'ArrowRight' ? c + 1 : c);
-    const dest = contTabla.querySelector(`input.celda-nota-asesor[data-row="${nr}"][data-col="${nc}"]`);
-    if (dest) dest.focus();
+    const r = Number(celda.dataset.row);
+    const c = Number(celda.dataset.col);
+
+    if (e.key === 'ArrowUp') moverFocoCeldaAsesor(contTabla, r - 1, c);
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') moverFocoCeldaAsesor(contTabla, r + 1, c);
+    else if (e.key === 'ArrowLeft') moverFocoCeldaAsesor(contTabla, r, c - 1);
+    else if (e.key === 'ArrowRight') moverFocoCeldaAsesor(contTabla, r, c + 1);
   });
 
+  // Pegar bloque de notas desde Excel
   contTabla?.addEventListener('paste', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const texto = (e.clipboardData || window.clipboardData).getData('text');
@@ -750,16 +840,20 @@ function asignarEventosAsesor() {
     if (modificados.size) {
       guardarDBLocal(db);
       renderizarTodoAsesor();
+      moverFocoCeldaAsesor(contTabla, rIni, cIni);
       await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: Array.from(modificados.values()) });
     }
   });
 
+  // Guardado individual al cambiar celda manteniendo la posición activa
   contTabla?.addEventListener('change', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const raw = e.target.value.trim();
     const val = raw === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(raw))));
     e.target.value = val;
 
+    const rAct = Number(e.target.dataset.row);
+    const cAct = Number(e.target.dataset.col);
     const idEst = e.target.dataset.asesorEst;
     const idArea = e.target.dataset.asesorArea;
     const trim = e.target.dataset.asesorTrim.toUpperCase();
@@ -774,6 +868,7 @@ function asignarEventosAsesor() {
     reg[trim] = val;
     guardarDBLocal(db);
     renderizarTodoAsesor();
+    moverFocoCeldaAsesor(contTabla, rAct, cAct);
     await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: [reg] });
   });
 }
