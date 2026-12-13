@@ -1,4 +1,4 @@
-import { calcularRendimientoPeriodo } from './calculos.js';
+import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -25,6 +25,23 @@ function obtenerFechaHoraExportacion() {
   const hh = String(ahora.getHours()).padStart(2, '0');
   const min = String(ahora.getMinutes()).padStart(2, '0');
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+}
+
+function expandirAnioEscolaridad(cursoStr) {
+  const limpio = textoMayus(cursoStr).replace(/\s+/g, ' ');
+  const partes = limpio.split(/[\s-]+/).filter(Boolean);
+  const mapa = {
+    '1RO': 'PRIMERO', '1°': 'PRIMERO', '1': 'PRIMERO', 'PRIMERO': 'PRIMERO',
+    '2DO': 'SEGUNDO', '2°': 'SEGUNDO', '2': 'SEGUNDO', 'SEGUNDO': 'SEGUNDO',
+    '3RO': 'TERCERO', '3°': 'TERCERO', '3': 'TERCERO', 'TERCERO': 'TERCERO',
+    '4TO': 'CUARTO',  '4°': 'CUARTO',  '4': 'CUARTO',  'CUARTO': 'CUARTO',
+    '5TO': 'QUINTO',  '5°': 'QUINTO',  '5': 'QUINTO',  'QUINTO': 'QUINTO',
+    '6TO': 'SEXTO',   '6°': 'SEXTO',   '6': 'SEXTO',   'SEXTO': 'SEXTO'
+  };
+  if (partes.length >= 2 && mapa[partes[0]]) {
+    return `${mapa[partes[0]]} - ${partes.slice(1).join(' ')}`;
+  }
+  return limpio;
 }
 
 function dibujarBannerInstitucionalPDF(doc, tituloReporte, colegio, curso, periodo, docente, marginX, anchoUtilTabla) {
@@ -484,6 +501,313 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
+// 1B. EXPORTAR PDF — BOLETÍN ANUAL DE CALIFICACIONES CON GRÁFICO ESTADÍSTICO
+// ============================================================================
+export function exportarBoletinAnualPDF(db, idCol, idCur) {
+  if (!window.jspdf) return alert('Librería jsPDF no disponible.');
+  const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
+  const curso = db.cursos.find(c => c.ID_CURSO === idCur);
+  if (!colegio || !curso) return alert('Seleccione Unidad Educativa y Curso.');
+
+  const resumenAnual = calcularResumenAnualCurso(db, idCol, idCur);
+  const periodos = resumenAnual.periodos || [];
+  const filasEstudiantes = resumenAnual.resumen || [];
+  if (!filasEstudiantes.length) return alert('No hay estudiantes registrados en este curso.');
+
+  const docente = obtenerNombreDocente();
+  const gestion = textoMayus(colegio.GESTION || new Date().getFullYear());
+  const nombreColegio = textoMayus(colegio.NOMBRE);
+  const areaCurso = textoMayus(curso.AREA || 'MATEMÁTICA');
+  const anioEscolaridad = expandirAnioEscolaridad(curso.CURSO);
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 9;
+  const anchoUtil = pageWidth - marginX * 2;
+
+  // --- Título Principal ---
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`BOLETÍN DE CALIFICACIONES - ${gestion}`, pageWidth / 2, 11.5, { align: 'center' });
+
+  // --- Bloque Izquierdo: Datos Institucionales ---
+  const topBloque = 15.5;
+  const anchoIzq = anchoUtil * 0.56;
+  const anchoDer = anchoUtil - anchoIzq - 3;
+  const xDer = marginX + anchoIzq + 3;
+  const altoBloque = 31;
+
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.25);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(marginX, topBloque, anchoIzq, altoBloque, 1.5, 1.5, 'FD');
+
+  const datosMeta = [
+    { k: 'UNIDAD EDUCATIVA:', v: nombreColegio },
+    { k: 'MAESTRA(O):', v: docente },
+    { k: 'ÁREA:', v: areaCurso },
+    { k: 'NIVEL:', v: 'SECUNDARIA COMUNITARIA PRODUCTIVA' },
+    { k: 'AÑO DE ESCOLARIDAD:', v: anioEscolaridad }
+  ];
+
+  let yMeta = topBloque + 5;
+  datosMeta.forEach(item => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(71, 85, 105);
+    doc.text(item.k, marginX + 3, yMeta);
+    const wK = doc.getTextWidth(item.k + ' ');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(15, 23, 42);
+    const maxWVal = anchoIzq - wK - 5;
+    const valRecortado = doc.splitTextToSize(item.v, maxWVal)[0] || '';
+    doc.text(valRecortado, marginX + 3 + wK, yMeta);
+    yMeta += 5.4;
+  });
+
+  // --- Bloque Derecho: Gráfico Comparativo Aprobados vs Reprobados ---
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(xDer, topBloque, anchoDer, altoBloque, 1.5, 1.5, 'FD');
+
+  const categoriasGrafico = periodos.slice(0, 3).map((p, i) => {
+    const total = filasEstudiantes.length;
+    const aprob = filasEstudiantes.filter(r => Number(r.notasPeriodos[p.ID_PERIODO] ?? 0) >= 51).length;
+    const pctAprob = total > 0 ? Math.round((aprob / total) * 100) : 0;
+    return {
+      etiqueta: `${i + 1} TRIM`,
+      pctAprob,
+      pctReprob: total > 0 ? 100 - pctAprob : 0
+    };
+  });
+
+  const totalEst = filasEstudiantes.length;
+  const aprobAnual = filasEstudiantes.filter(r => Number(r.promedioAnual ?? 0) >= 51).length;
+  const pctAprobAnual = totalEst > 0 ? Math.round((aprobAnual / totalEst) * 100) : 0;
+  categoriasGrafico.push({
+    etiqueta: 'ANUAL',
+    pctAprob: pctAprobAnual,
+    pctReprob: totalEst > 0 ? 100 - pctAprobAnual : 0
+  });
+
+  // Leyenda superior del gráfico
+  const legY = topBloque + 3.4;
+  doc.setFillColor(37, 99, 235);
+  doc.rect(xDer + 14, legY - 2.1, 2.3, 2.3, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text('APROBADOS', xDer + 17.2, legY);
+
+  doc.setFillColor(220, 38, 38);
+  doc.rect(xDer + 42, legY - 2.1, 2.3, 2.3, 'F');
+  doc.text('REPROBADOS', xDer + 45.2, legY);
+
+  // Área de barras
+  const chartBaseY = topBloque + altoBloque - 5.2;
+  const chartMaxH = 16.5;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.2);
+  doc.line(xDer + 5, chartBaseY, xDer + anchoDer - 5, chartBaseY);
+
+  const numCats = categoriasGrafico.length;
+  const slotW = (anchoDer - 12) / Math.max(1, numCats);
+  const barW = 4.2;
+
+  categoriasGrafico.forEach((cat, idx) => {
+    const centroX = xDer + 6 + slotW * idx + slotW / 2;
+    const hAprob = (cat.pctAprob / 100) * chartMaxH;
+    const hReprob = (cat.pctReprob / 100) * chartMaxH;
+
+    // Barra Aprobados (Azul)
+    doc.setFillColor(37, 99, 235);
+    if (hAprob > 0) {
+      doc.rect(centroX - barW - 0.5, chartBaseY - hAprob, barW, hAprob, 'F');
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.2);
+    doc.setTextColor(30, 58, 138);
+    doc.text(`${cat.pctAprob}%`, centroX - barW / 2 - 0.5, chartBaseY - hAprob - 0.9, { align: 'center' });
+
+    // Barra Reprobados (Rojo)
+    doc.setFillColor(220, 38, 38);
+    if (hReprob > 0) {
+      doc.rect(centroX + 0.5, chartBaseY - hReprob, barW, hReprob, 'F');
+    }
+    doc.setTextColor(153, 27, 27);
+    doc.text(`${cat.pctReprob}%`, centroX + barW / 2 + 0.5, chartBaseY - hReprob - 0.9, { align: 'center' });
+
+    // Etiqueta eje X
+    doc.setTextColor(51, 65, 85);
+    doc.setFontSize(5.4);
+    doc.text(cat.etiqueta, centroX, chartBaseY + 3.2, { align: 'center' });
+  });
+
+  // --- Preparación de Tabla Consolidada ---
+  const per1 = periodos[0];
+  const per2 = periodos[1];
+  const per3 = periodos[2];
+
+  const headBoletin = [[
+    { content: 'N°', styles: { halign: 'center' } },
+    { content: 'APELLIDOS Y NOMBRES', styles: { halign: 'center' } },
+    { content: 'GÉN.', styles: { halign: 'center' } },
+    { content: 'RUDE', styles: { halign: 'center' } },
+    { content: '1T\nNOTA', styles: { halign: 'center' } },
+    { content: '2T\nNOTA', styles: { halign: 'center' } },
+    { content: '3T\nNOTA', styles: { halign: 'center' } },
+    { content: 'ANUAL\nNOTA', styles: { halign: 'center' } },
+    { content: 'ESTADO\nANUAL', styles: { halign: 'center' } },
+    { content: 'OBS', styles: { halign: 'center' } }
+  ]];
+
+  let suma1T = 0, suma2T = 0, suma3T = 0, sumaAnual = 0;
+
+  const bodyBoletin = filasEstudiantes.map((r, idx) => {
+    const est = r.estudiante;
+    const n1 = per1 ? Number(r.notasPeriodos[per1.ID_PERIODO] ?? 0) : 0;
+    const n2 = per2 ? Number(r.notasPeriodos[per2.ID_PERIODO] ?? 0) : 0;
+    const n3 = per3 ? Number(r.notasPeriodos[per3.ID_PERIODO] ?? 0) : 0;
+    const nAnual = Number(r.promedioAnual ?? 0);
+    const promovido = nAnual >= 51;
+
+    suma1T += n1;
+    suma2T += n2;
+    suma3T += n3;
+    sumaAnual += nAnual;
+
+    const estiloNota = (val, esAnual = false) => ({
+      halign: 'center',
+      fontStyle: esAnual || val < 51 ? 'bold' : 'normal',
+      fillColor: esAnual ? [241, 245, 249] : [255, 255, 255],
+      textColor: val < 51 ? [220, 38, 38] : [15, 23, 42]
+    });
+
+    return [
+      { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold', textColor: [30, 41, 59] } },
+      { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left', textColor: [15, 23, 42] } },
+      { content: textoMayus(est.GENERO || '-'), styles: { halign: 'center', textColor: [51, 65, 85] } },
+      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 6.2, textColor: [51, 65, 85] } },
+      { content: per1 ? String(n1) : '—', styles: estiloNota(n1, false) },
+      { content: per2 ? String(n2) : '—', styles: estiloNota(n2, false) },
+      { content: per3 ? String(n3) : '—', styles: estiloNota(n3, false) },
+      { content: String(nAnual), styles: estiloNota(nAnual, true) },
+      {
+        content: promovido ? 'PROMOVIDO' : 'REPROBADO',
+        styles: {
+          halign: 'center',
+          fontStyle: 'bold',
+          fontSize: 6.2,
+          fillColor: promovido ? [236, 253, 245] : [254, 242, 242],
+          textColor: promovido ? [6, 95, 70] : [185, 28, 28]
+        }
+      },
+      { content: '', styles: { halign: 'center' } }
+    ];
+  });
+
+  const cant = filasEstudiantes.length;
+  const prom1T = per1 && cant ? Math.round(suma1T / cant) : 0;
+  const prom2T = per2 && cant ? Math.round(suma2T / cant) : 0;
+  const prom3T = per3 && cant ? Math.round(suma3T / cant) : 0;
+  const promAnualCurso = cant ? Math.round(sumaAnual / cant) : 0;
+
+  bodyBoletin.push([
+    { content: '', styles: { fillColor: [226, 232, 240] } },
+    { content: 'PROMEDIO DEL CURSO', styles: { halign: 'right', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
+    { content: '', styles: { fillColor: [226, 232, 240] } },
+    { content: '', styles: { fillColor: [226, 232, 240] } },
+    { content: per1 ? String(prom1T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
+    { content: per2 ? String(prom2T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
+    { content: per3 ? String(prom3T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
+    { content: String(promAnualCurso), styles: { halign: 'center', fontStyle: 'bold', fillColor: [203, 213, 225], textColor: [15, 23, 42] } },
+    { content: '', styles: { fillColor: [226, 232, 240] } },
+    { content: '', styles: { fillColor: [226, 232, 240] } }
+  ]);
+
+  // Ajuste compacto de fila para que 32-38 estudiantes quepan en 1 sola hoja Carta
+  const fontBody = cant > 36 ? 6.2 : 6.8;
+  const padV = cant > 36 ? 0.55 : 0.85;
+
+  doc.autoTable({
+    startY: topBloque + altoBloque + 3,
+    margin: { left: marginX, right: marginX, bottom: 24 },
+    tableWidth: anchoUtil,
+    head: headBoletin,
+    body: bodyBoletin,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [30, 41, 59],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 6.4,
+      valign: 'middle',
+      cellPadding: { top: 1.1, bottom: 1.1, left: 0.4, right: 0.4 }
+    },
+    styles: {
+      fontSize: fontBody,
+      cellPadding: { top: padV, bottom: padV, left: 0.5, right: 0.5 },
+      lineColor: [100, 116, 139],
+      lineWidth: 0.2,
+      valign: 'middle'
+    },
+    columnStyles: {
+      0: { cellWidth: 7 },
+      1: { cellWidth: 66 },
+      2: { cellWidth: 8.5 },
+      3: { cellWidth: 26 },
+      4: { cellWidth: 11.5 },
+      5: { cellWidth: 11.5 },
+      6: { cellWidth: 11.5 },
+      7: { cellWidth: 13 },
+      8: { cellWidth: 23 },
+      9: { cellWidth: anchoUtil - 178 }
+    }
+  });
+
+  // --- Firmas al pie (MAESTRA(O) y DIRECTOR(A)) ---
+  let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 200;
+  if (finalY + 20 > pageHeight - 8) {
+    doc.addPage();
+    finalY = 20;
+  }
+
+  const firmaY = finalY + 14;
+  const anchoLinea = 60;
+  const xIzq = marginX + anchoUtil * 0.28;
+  const xDerFirma = marginX + anchoUtil * 0.72;
+
+  doc.setDrawColor(51, 65, 85);
+  doc.setLineWidth(0.3);
+  doc.line(xIzq - anchoLinea / 2, firmaY, xIzq + anchoLinea / 2, firmaY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('MAESTRA (O)', xIzq, firmaY + 3.6, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.2);
+  doc.setTextColor(71, 85, 105);
+  doc.text(docente, xIzq, firmaY + 6.6, { align: 'center' });
+
+  doc.line(xDerFirma - anchoLinea / 2, firmaY, xDerFirma + anchoLinea / 2, firmaY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text('DIRECTOR (A)', xDerFirma, firmaY + 3.6, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.2);
+  doc.setTextColor(71, 85, 105);
+  doc.text('SELLO Y FIRMA', xDerFirma, firmaY + 6.6, { align: 'center' });
+
+  const nombreArchivoCurso = textoMayus(curso.CURSO).replace(/\s+/g, '_');
+  doc.save(`Boletin_Anual_${nombreArchivoCurso}_${gestion}.pdf`);
+}
+
+// ============================================================================
 // 2. EXPORTAR EXCEL (.XLSX) — REGISTRO CENTRAL DE CALIFICACIONES
 // ============================================================================
 export function exportarSabanaExcel(db, idCol, idCur, idPer) {
@@ -839,11 +1163,10 @@ export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
     });
   });
 
-  // Distribución automática al 100% del ancho de la hoja horizontal
   const numFechas = fechasUnicas.length;
   const anchoColNum = 6.5;
   const anchoColNombre = numFechas > 24 ? 50 : (numFechas > 16 ? 56 : 64);
-  const anchoResumenTotal = 36; // P, F, R, L, %
+  const anchoResumenTotal = 36;
   const espacioFechas = Math.max(20, anchoUtilTabla - anchoColNum - anchoColNombre - anchoResumenTotal);
   const anchoCadaFecha = numFechas > 0 ? espacioFechas / numFechas : 0;
 
@@ -1027,7 +1350,6 @@ export function exportarAsistenciaExcel(db, idCol, idCur, idPer) {
   merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: totalColumnas - 1 } });
   merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: totalColumnas - 1 } });
 
-  // Fila 3 y Fila 4: Cabecera de tabla
   const rowGrupo = ['N°', 'ESTUDIANTE'];
   const rowSub = ['', ''];
 
@@ -1069,7 +1391,6 @@ export function exportarAsistenciaExcel(db, idCol, idCur, idPer) {
 
   const idxFinEstudiantes = wsData.length - 1;
 
-  // Firmas al pie del Excel
   wsData.push([]);
   wsData.push([]);
   const idxFilaLineaFirma = wsData.length;
