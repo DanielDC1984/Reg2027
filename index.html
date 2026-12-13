@@ -168,7 +168,23 @@
           </span>
         </div>
       </div>
+      <div id="bannerCola" class="hidden"></div>
     </header>
+
+    <div id="bloqueoPinDefecto" class="hidden fixed inset-0 z-[60] bg-slate-950/80 flex items-center justify-center p-4">
+      <form id="formPinObligatorio" class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 space-y-3">
+        <h2 class="text-sm font-black text-indigo-950">Cambie el PIN de fábrica</h2>
+        <p class="text-xs text-slate-600">Sigue activo el PIN <strong>2026</strong>. Elija otro de al menos 6 caracteres para entrar a las notas.</p>
+        <input type="password" id="txtPinObligatorio" required minlength="6" autocomplete="new-password" placeholder="Nuevo PIN (mín. 6)"
+          class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
+        <input type="password" id="txtPinObligatorio2" required minlength="6" autocomplete="new-password" placeholder="Confirmar PIN"
+          class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
+        <p id="msgPinObligatorio" class="hidden text-xs font-bold text-rose-600"></p>
+        <button type="submit" id="btnPinObligatorio" class="w-full bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold py-2.5 rounded-xl">
+          Guardar PIN y continuar
+        </button>
+      </form>
+    </div>
 
     <main id="mainContenedorDocente" class="max-w-full w-full mx-auto px-2 sm:px-4 pt-2 pb-2 space-y-2 flex-1">
       <div id="bannerAlertaPeriodo" class="hidden"></div>
@@ -393,9 +409,9 @@
             <span id="lblPinActualizado" class="hidden text-[11px] font-bold text-emerald-700">✅ PIN actualizado</span>
           </div>
           <form id="formCambiarPinDocente" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input type="password" id="txtNuevoPinAdmin" required minlength="4" placeholder="Nuevo PIN (mín. 4 dígitos)"
+            <input type="password" id="txtNuevoPinAdmin" required minlength="6" placeholder="Nuevo PIN (mín. 6 caracteres)"
               class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
-            <input type="password" id="txtConfirmarPinAdmin" required minlength="4" placeholder="Confirmar nuevo PIN"
+            <input type="password" id="txtConfirmarPinAdmin" required minlength="6" placeholder="Confirmar nuevo PIN"
               class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
             <button type="submit" id="btnGuardarNuevoPin"
               class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
