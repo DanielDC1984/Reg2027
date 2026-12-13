@@ -182,23 +182,37 @@ function renderizarTablaEstudiantes(db, idCurso) {
     .filter(e => e.ID_CURSO === idCurso)
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
 
-  document.getElementById('lblTotalEstudiantesCurso').textContent = `${ests.length} estudiantes`;
+  const activos = ests.filter(e => String(e.ESTADO || 'EFECTIVO').toUpperCase() !== 'RETIRADO').length;
+  const retirados = ests.length - activos;
+  document.getElementById('lblTotalEstudiantesCurso').textContent = retirados > 0
+    ? `${activos} efectivos (${retirados} retirados)`
+    : `${ests.length} estudiantes`;
 
   tbody.innerHTML = ests.length
-    ? ests.map((e, idx) => `
-      <tr class="hover:bg-slate-50">
-        <td class="py-1.5 px-2 text-slate-400 font-mono">${idx + 1}</td>
-        <td class="py-1.5 px-2 font-mono text-[11px] text-slate-500">${esc(e.RUDE || '-')}</td>
-        <td class="py-1.5 px-2 font-semibold text-slate-800">${esc(e.APELLIDOS_NOMBRES)}</td>
-        <td class="py-1.5 px-2 text-center font-bold text-slate-600">${esc(e.GENERO || '-')}</td>
-        <td class="py-1.5 px-2 font-mono text-slate-600">${esc(e.CI || '-')}</td>
-        <td class="py-1.5 px-2 font-mono text-slate-600">${esc(e.FECHA_NAC || '-')}</td>
-        <td class="py-1.5 px-2 text-right space-x-1 whitespace-nowrap">
-          <button data-edit-est="${esc(e.ID_EST)}" class="text-indigo-600 hover:underline font-bold">Editar</button>
-          <button data-del-est="${esc(e.ID_EST)}" class="text-rose-600 hover:underline font-bold">Quitar</button>
-        </td>
-      </tr>
-    `).join('')
+    ? ests.map((e, idx) => {
+      const esRetirado = String(e.ESTADO || 'EFECTIVO').toUpperCase() === 'RETIRADO';
+      const claseFila = esRetirado ? 'bg-rose-50/50 opacity-70' : 'hover:bg-slate-50';
+      const claseNombre = esRetirado ? 'line-through text-slate-400' : 'text-slate-800';
+      const btnEstado = esRetirado
+        ? `<button data-toggle-estado-est="${esc(e.ID_EST)}" title="Clic para reactivar estudiante" class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 hover:bg-rose-200 font-bold text-[10px]">Retirado</button>`
+        : `<button data-toggle-estado-est="${esc(e.ID_EST)}" title="Clic para marcar como Retirado" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 hover:bg-emerald-200 font-bold text-[10px]">Efectivo</button>`;
+
+      return `
+        <tr class="${claseFila}">
+          <td class="py-1.5 px-2 text-slate-400 font-mono">${idx + 1}</td>
+          <td class="py-1.5 px-2 font-mono text-[11px] text-slate-500">${esc(e.RUDE || '-')}</td>
+          <td class="py-1.5 px-2 font-semibold ${claseNombre}">${esc(e.APELLIDOS_NOMBRES)}</td>
+          <td class="py-1.5 px-2 text-center font-bold text-slate-600">${esc(e.GENERO || '-')}</td>
+          <td class="py-1.5 px-2 font-mono text-slate-600">${esc(e.CI || '-')}</td>
+          <td class="py-1.5 px-2 font-mono text-slate-600">${esc(e.FECHA_NAC || '-')}</td>
+          <td class="py-1.5 px-2 text-right space-x-1.5 whitespace-nowrap">
+            ${btnEstado}
+            <button data-edit-est="${esc(e.ID_EST)}" class="text-indigo-600 hover:underline font-bold">Editar</button>
+            <button data-del-est="${esc(e.ID_EST)}" class="text-rose-600 hover:underline font-bold">Quitar</button>
+          </td>
+        </tr>
+      `;
+    }).join('')
     : '<tr><td colspan="7" class="py-4 text-center text-slate-400 italic">Sin estudiantes en este curso.</td></tr>';
 }
 
@@ -444,7 +458,10 @@ function asignarEventosAdmin() {
     const idCurso = document.getElementById('selectCursoEstudiantes').value;
     if (!idCurso) return alert('Seleccione un curso primero.');
 
+    const db = obtenerDBLocal();
     const idEdit = document.getElementById('hdnIdEst').value;
+    const existente = idEdit ? db.estudiantes.find(st => st.ID_EST === idEdit) : null;
+
     const registro = {
       ID_EST: idEdit || generarId('EST'),
       ID_CURSO: idCurso,
@@ -453,10 +470,9 @@ function asignarEventosAdmin() {
       GENERO: document.getElementById('selGeneroEst').value,
       CI: document.getElementById('txtCiEst').value.trim(),
       FECHA_NAC: document.getElementById('txtNacEst').value,
-      ESTADO: 'EFECTIVO'
+      ESTADO: existente?.ESTADO || 'EFECTIVO'
     };
 
-    const db = obtenerDBLocal();
     const idx = db.estudiantes.findIndex(st => st.ID_EST === registro.ID_EST);
     if (idx >= 0) db.estudiantes[idx] = registro;
     else db.estudiantes.push(registro);
@@ -465,6 +481,7 @@ function asignarEventosAdmin() {
     e.target.reset();
     document.getElementById('hdnIdEst').value = '';
     renderizarTablaEstudiantes(db, idCurso);
+    if (onCambioGlobal) onCambioGlobal();
     await enviarConRespaldoOffline('guardarEstudiante', { payload: registro });
   });
 
@@ -649,7 +666,7 @@ function asignarEventosAdmin() {
     }
   });
 
-  // Delegación de botones Editar / Eliminar
+  // Delegación de botones Editar / Estado / Eliminar
   document.getElementById('vistaAdmin').addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
 
@@ -738,6 +755,25 @@ function asignarEventosAdmin() {
       await enviarConRespaldoOffline('eliminarCurso', { id });
     }
 
+    if (e.target.dataset.toggleEstadoEst) {
+      const est = db.estudiantes.find(x => x.ID_EST === e.target.dataset.toggleEstadoEst);
+      if (!est) return;
+      const esRetiradoActual = String(est.ESTADO || 'EFECTIVO').toUpperCase() === 'RETIRADO';
+      const nuevoEstado = esRetiradoActual ? 'EFECTIVO' : 'RETIRADO';
+      const mensajeConf = nuevoEstado === 'RETIRADO'
+        ? `¿Marcar a ${est.APELLIDOS_NOMBRES} como RETIRADO?\n\nDejará de aparecer en la Sábana, Asistencia, Boletín Anual y Portal de Familias, pero conservará sus notas históricas por si vuelve a activarlo.`
+        : `¿Reactivar a ${est.APELLIDOS_NOMBRES} como EFECTIVO?`;
+
+      if (!confirm(mensajeConf)) return;
+
+      est.ESTADO = nuevoEstado;
+      guardarDBLocal(db);
+      renderizarTablaEstudiantes(db, document.getElementById('selectCursoEstudiantes').value);
+      if (onCambioGlobal) onCambioGlobal();
+      await enviarConRespaldoOffline('guardarEstudiante', { payload: est });
+      return;
+    }
+
     if (e.target.dataset.editEst) {
       const est = db.estudiantes.find(x => x.ID_EST === e.target.dataset.editEst);
       if (est) {
@@ -756,6 +792,7 @@ function asignarEventosAdmin() {
       aplicarCascadaLocal(db, 'estudiante', [id]);
       guardarDBLocal(db);
       renderizarTablaEstudiantes(db, document.getElementById('selectCursoEstudiantes').value);
+      if (onCambioGlobal) onCambioGlobal();
       await enviarConRespaldoOffline('eliminarEstudiante', { id });
     }
   });
