@@ -501,7 +501,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 }
 
 // ============================================================================
-// 1B. EXPORTAR PDF — BOLETÍN ANUAL DE CALIFICACIONES CON GRÁFICO ESTADÍSTICO
+// 1B. EXPORTAR PDF — BOLETÍN ANUAL DE CALIFICACIONES (BICROMÁTICO + GRÁFICO)
 // ============================================================================
 export function exportarBoletinAnualPDF(db, idCol, idCur) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
@@ -527,22 +527,22 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   const marginX = 9;
   const anchoUtil = pageWidth - marginX * 2;
 
-  // --- Título Principal ---
+  // --- Título Principal (Bicromático) ---
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(0, 0, 0);
   doc.text(`BOLETÍN DE CALIFICACIONES - ${gestion}`, pageWidth / 2, 11.5, { align: 'center' });
 
-  // --- Bloque Izquierdo: Datos Institucionales ---
+  // --- Bloque Izquierdo: Datos Institucionales (Bicromático) ---
   const topBloque = 15.5;
   const anchoIzq = anchoUtil * 0.56;
   const anchoDer = anchoUtil - anchoIzq - 3;
   const xDer = marginX + anchoIzq + 3;
   const altoBloque = 31;
 
-  doc.setDrawColor(148, 163, 184);
+  doc.setDrawColor(60, 60, 60);
   doc.setLineWidth(0.25);
-  doc.setFillColor(248, 250, 252);
+  doc.setFillColor(245, 245, 245);
   doc.roundedRect(marginX, topBloque, anchoIzq, altoBloque, 1.5, 1.5, 'FD');
 
   const datosMeta = [
@@ -557,20 +557,21 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   datosMeta.forEach(item => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.6);
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(60, 60, 60);
     doc.text(item.k, marginX + 3, yMeta);
     const wK = doc.getTextWidth(item.k + ' ');
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.8);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(0, 0, 0);
     const maxWVal = anchoIzq - wK - 5;
     const valRecortado = doc.splitTextToSize(item.v, maxWVal)[0] || '';
     doc.text(valRecortado, marginX + 3 + wK, yMeta);
     yMeta += 5.4;
   });
 
-  // --- Bloque Derecho: Gráfico Comparativo Aprobados vs Reprobados ---
+  // --- Bloque Derecho: Gráfico Comparativo Aprobados vs Reprobados (A COLOR) ---
+  doc.setDrawColor(60, 60, 60);
   doc.setFillColor(255, 255, 255);
   doc.roundedRect(xDer, topBloque, anchoDer, altoBloque, 1.5, 1.5, 'FD');
 
@@ -600,7 +601,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   doc.rect(xDer + 14, legY - 2.1, 2.3, 2.3, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(5.5);
-  doc.setTextColor(30, 41, 59);
+  doc.setTextColor(20, 20, 20);
   doc.text('APROBADOS', xDer + 17.2, legY);
 
   doc.setFillColor(220, 38, 38);
@@ -610,7 +611,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   // Área de barras
   const chartBaseY = topBloque + altoBloque - 5.2;
   const chartMaxH = 16.5;
-  doc.setDrawColor(203, 213, 225);
+  doc.setDrawColor(160, 160, 160);
   doc.setLineWidth(0.2);
   doc.line(xDer + 5, chartBaseY, xDer + anchoDer - 5, chartBaseY);
 
@@ -642,12 +643,12 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     doc.text(`${cat.pctReprob}%`, centroX + barW / 2 + 0.5, chartBaseY - hReprob - 0.9, { align: 'center' });
 
     // Etiqueta eje X
-    doc.setTextColor(51, 65, 85);
+    doc.setTextColor(30, 30, 30);
     doc.setFontSize(5.4);
     doc.text(cat.etiqueta, centroX, chartBaseY + 3.2, { align: 'center' });
   });
 
-  // --- Preparación de Tabla Consolidada ---
+  // --- Preparación de Tabla Consolidada (Estrictamente Bicromática) ---
   const per1 = periodos[0];
   const per2 = periodos[1];
   const per3 = periodos[2];
@@ -683,15 +684,15 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     const estiloNota = (val, esAnual = false) => ({
       halign: 'center',
       fontStyle: esAnual || val < 51 ? 'bold' : 'normal',
-      fillColor: esAnual ? [241, 245, 249] : [255, 255, 255],
-      textColor: val < 51 ? [220, 38, 38] : [15, 23, 42]
+      fillColor: esAnual ? [238, 238, 238] : [255, 255, 255],
+      textColor: [0, 0, 0]
     });
 
     return [
-      { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold', textColor: [30, 41, 59] } },
-      { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left', textColor: [15, 23, 42] } },
-      { content: textoMayus(est.GENERO || '-'), styles: { halign: 'center', textColor: [51, 65, 85] } },
-      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 6.2, textColor: [51, 65, 85] } },
+      { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold', textColor: [20, 20, 20] } },
+      { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left', textColor: [0, 0, 0] } },
+      { content: textoMayus(est.GENERO || '-'), styles: { halign: 'center', textColor: [20, 20, 20] } },
+      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 6.2, textColor: [20, 20, 20] } },
       { content: per1 ? String(n1) : '—', styles: estiloNota(n1, false) },
       { content: per2 ? String(n2) : '—', styles: estiloNota(n2, false) },
       { content: per3 ? String(n3) : '—', styles: estiloNota(n3, false) },
@@ -702,8 +703,8 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
           halign: 'center',
           fontStyle: 'bold',
           fontSize: 6.2,
-          fillColor: promovido ? [236, 253, 245] : [254, 242, 242],
-          textColor: promovido ? [6, 95, 70] : [185, 28, 28]
+          fillColor: promovido ? [255, 255, 255] : [232, 232, 232],
+          textColor: [0, 0, 0]
         }
       },
       { content: '', styles: { halign: 'center' } }
@@ -717,19 +718,18 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   const promAnualCurso = cant ? Math.round(sumaAnual / cant) : 0;
 
   bodyBoletin.push([
-    { content: '', styles: { fillColor: [226, 232, 240] } },
-    { content: 'PROMEDIO DEL CURSO', styles: { halign: 'right', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
-    { content: '', styles: { fillColor: [226, 232, 240] } },
-    { content: '', styles: { fillColor: [226, 232, 240] } },
-    { content: per1 ? String(prom1T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
-    { content: per2 ? String(prom2T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
-    { content: per3 ? String(prom3T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
-    { content: String(promAnualCurso), styles: { halign: 'center', fontStyle: 'bold', fillColor: [203, 213, 225], textColor: [15, 23, 42] } },
-    { content: '', styles: { fillColor: [226, 232, 240] } },
-    { content: '', styles: { fillColor: [226, 232, 240] } }
+    { content: '', styles: { fillColor: [230, 230, 230] } },
+    { content: 'PROMEDIO DEL CURSO', styles: { halign: 'right', fontStyle: 'bold', fillColor: [230, 230, 230], textColor: [0, 0, 0] } },
+    { content: '', styles: { fillColor: [230, 230, 230] } },
+    { content: '', styles: { fillColor: [230, 230, 230] } },
+    { content: per1 ? String(prom1T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [230, 230, 230], textColor: [0, 0, 0] } },
+    { content: per2 ? String(prom2T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [230, 230, 230], textColor: [0, 0, 0] } },
+    { content: per3 ? String(prom3T) : '—', styles: { halign: 'center', fontStyle: 'bold', fillColor: [230, 230, 230], textColor: [0, 0, 0] } },
+    { content: String(promAnualCurso), styles: { halign: 'center', fontStyle: 'bold', fillColor: [215, 215, 215], textColor: [0, 0, 0] } },
+    { content: '', styles: { fillColor: [230, 230, 230] } },
+    { content: '', styles: { fillColor: [230, 230, 230] } }
   ]);
 
-  // Ajuste compacto de fila para que 32-38 estudiantes quepan en 1 sola hoja Carta
   const fontBody = cant > 36 ? 6.2 : 6.8;
   const padV = cant > 36 ? 0.55 : 0.85;
 
@@ -741,7 +741,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     body: bodyBoletin,
     theme: 'grid',
     headStyles: {
-      fillColor: [30, 41, 59],
+      fillColor: [35, 35, 35],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 6.4,
@@ -751,7 +751,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     styles: {
       fontSize: fontBody,
       cellPadding: { top: padV, bottom: padV, left: 0.5, right: 0.5 },
-      lineColor: [100, 116, 139],
+      lineColor: [70, 70, 70],
       lineWidth: 0.2,
       valign: 'middle'
     },
@@ -769,7 +769,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
     }
   });
 
-  // --- Firmas al pie (MAESTRA(O) y DIRECTOR(A)) ---
+  // --- Firmas al pie (Bicromático) ---
   let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 200;
   if (finalY + 20 > pageHeight - 8) {
     doc.addPage();
@@ -781,26 +781,26 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   const xIzq = marginX + anchoUtil * 0.28;
   const xDerFirma = marginX + anchoUtil * 0.72;
 
-  doc.setDrawColor(51, 65, 85);
+  doc.setDrawColor(40, 40, 40);
   doc.setLineWidth(0.3);
   doc.line(xIzq - anchoLinea / 2, firmaY, xIzq + anchoLinea / 2, firmaY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(0, 0, 0);
   doc.text('MAESTRA (O)', xIzq, firmaY + 3.6, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(60, 60, 60);
   doc.text(docente, xIzq, firmaY + 6.6, { align: 'center' });
 
   doc.line(xDerFirma - anchoLinea / 2, firmaY, xDerFirma + anchoLinea / 2, firmaY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(0, 0, 0);
   doc.text('DIRECTOR (A)', xDerFirma, firmaY + 3.6, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(60, 60, 60);
   doc.text('SELLO Y FIRMA', xDerFirma, firmaY + 6.6, { align: 'center' });
 
   const nombreArchivoCurso = textoMayus(curso.CURSO).replace(/\s+/g, '_');
