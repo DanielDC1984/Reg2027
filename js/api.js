@@ -78,6 +78,19 @@ export async function enviarConRespaldoOffline(action, extraData = {}) {
   }
 }
 
+export function obtenerColaErrores() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CLAVE_COLA_ERRORES) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+export function limpiarColaErrores() {
+  localStorage.removeItem(CLAVE_COLA_ERRORES);
+}
+
 export async function procesarColaPendiente() {
   if (procesandoCola || !navigator.onLine) return 0;
   const cola = obtenerColaOffline();
