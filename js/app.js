@@ -6,7 +6,7 @@ import {
   cerrarSesionDocente
 } from './storage.js';
 import { esc, hoyLocal } from './utils.js';
-import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor } from './api.js';
+import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, obtenerColaErrores, limpiarColaErrores } from './api.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
 import { inicializarModuloAsistencia, refrescarFiltrosAsistencia } from './asistencia.js';
@@ -127,19 +127,59 @@ function verificarParametroQR() {
 
 function actualizarEstadoRed() {
   const badge = document.getElementById('badgeConexion');
-  if (!badge) return;
+  const banner = document.getElementById('bannerCola');
   const cola = obtenerColaOffline().length;
+  const errores = obtenerColaErrores();
 
-  if (!navigator.onLine) {
-    badge.className = 'bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
-    badge.textContent = `🔴 Offline (${cola} pend.)`;
-  } else if (cola > 0) {
-    badge.className = 'bg-sky-500/20 text-sky-200 border border-sky-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
-    badge.textContent = `🔄 Sincronizando (${cola})...`;
-  } else {
-    badge.className = 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
-    badge.textContent = '🟢 Sincronizado';
+  if (badge) {
+    if (!navigator.onLine) {
+      badge.className = 'bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
+      badge.textContent = `Offline (${cola} pend.)`;
+    } else if (cola > 0) {
+      badge.className = 'bg-sky-500/20 text-sky-200 border border-sky-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
+      badge.textContent = `Pendiente (${cola})`;
+    } else if (errores.length) {
+      badge.className = 'bg-rose-500/20 text-rose-200 border border-rose-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
+      badge.textContent = `Error al guardar (${errores.length})`;
+    } else {
+      badge.className = 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
+      badge.textContent = 'Sincronizado';
+    }
   }
+
+  if (!banner) return;
+  if (!cola && !errores.length) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    return;
+  }
+
+  banner.classList.remove('hidden');
+  const partes = [];
+  if (cola) partes.push(`${cola} cambio(s) sin enviar`);
+  if (errores.length) {
+    const ultimo = errores[errores.length - 1];
+    partes.push(`${errores.length} rechazado(s): ${esc(ultimo.error || 'error')}`);
+  }
+  banner.className = errores.length
+    ? 'mx-3 mb-2 rounded-lg px-3 py-2 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 bg-rose-50 text-rose-800 border border-rose-200'
+    : 'mx-3 mb-2 rounded-lg px-3 py-2 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 bg-amber-50 text-amber-900 border border-amber-200';
+  banner.innerHTML = `
+    <span>${partes.join(' · ')}</span>
+    <span class="flex gap-1.5">
+      <button type="button" id="btnReintentarCola" class="bg-indigo-700 text-white px-2.5 py-1 rounded-lg">Reintentar</button>
+      ${errores.length ? '<button type="button" id="btnOlvidarErrores" class="bg-white border border-rose-300 text-rose-700 px-2.5 py-1 rounded-lg">Ocultar rechazos</button>' : ''}
+    </span>
+  `;
+  document.getElementById('btnReintentarCola')?.addEventListener('click', async () => {
+    await procesarColaPendiente();
+    if (navigator.onLine) await sincronizarTodoDesdeNube();
+    refrescarTodasLasVistas();
+  });
+  document.getElementById('btnOlvidarErrores')?.addEventListener('click', () => {
+    limpiarColaErrores();
+    actualizarEstadoRed();
+  });
 }
 
 export function actualizarBannerPeriodo() {
@@ -225,9 +265,45 @@ function configurarMenuLateral() {
 }
 
 function avisarPinPorDefecto(resp) {
-  if (!resp || !resp.pinPorDefecto || sessionStorage.getItem('aviso_pin_defecto')) return;
-  sessionStorage.setItem('aviso_pin_defecto', '1');
-  alert('⚠️ Está usando el PIN por defecto. Cámbielo ahora en Administración → Cambiar PIN.');
+  const capa = document.getElementById('bloqueoPinDefecto');
+  if (!capa) return;
+  if (resp && resp.pinPorDefecto) capa.classList.remove('hidden');
+  else capa.classList.add('hidden');
+}
+
+function configurarPinObligatorio() {
+  const form = document.getElementById('formPinObligatorio');
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const a = document.getElementById('txtPinObligatorio').value.trim();
+    const b = document.getElementById('txtPinObligatorio2').value.trim();
+    const msg = document.getElementById('msgPinObligatorio');
+    const btn = document.getElementById('btnPinObligatorio');
+    const mostrar = (texto) => {
+      msg.textContent = texto;
+      msg.classList.remove('hidden');
+    };
+    msg.classList.add('hidden');
+    if (a.length < 6) return mostrar('El PIN debe tener al menos 6 caracteres.');
+    if (a === '2026') return mostrar('Ese PIN es el de fábrica. Elija otro.');
+    if (a !== b) return mostrar('Los PIN no coinciden.');
+    if (!navigator.onLine) return mostrar('Hace falta internet para guardar el PIN.');
+    btn.disabled = true;
+    btn.textContent = 'Guardando...';
+    try {
+      const resp = await llamarServidor('cambiarPinDocente', { nuevoPin: a });
+      if (!resp.ok) return mostrar(resp.error || 'No se pudo cambiar el PIN.');
+      guardarPin(a);
+      form.reset();
+      document.getElementById('bloqueoPinDefecto').classList.add('hidden');
+    } catch {
+      mostrar('Error de conexión al guardar el PIN.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Guardar PIN y continuar';
+    }
+  });
 }
 
 function mostrarPantallaDocente() {
@@ -368,6 +444,7 @@ async function arrancar() {
 
   configurarLogin();
   configurarMenuLateral();
+  configurarPinObligatorio();
 
   inicializarModuloAdmin(refrescarTodasLasVistas);
   inicializarModuloSabana();
