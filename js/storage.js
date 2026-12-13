@@ -37,14 +37,23 @@ export function limpiarDBLocal() {
 }
 
 export function obtenerPinGuardado() {
-  return localStorage.getItem(KEYS_LOCAL.PIN) || '';
+  const enSesion = sessionStorage.getItem(KEYS_LOCAL.PIN);
+  if (enSesion) return enSesion;
+  // El PIN ya no vive entre sesiones. Si quedó uno viejo en localStorage, se usa solo en esta pestaña y se borra.
+  const viejo = localStorage.getItem(KEYS_LOCAL.PIN);
+  if (!viejo) return '';
+  sessionStorage.setItem(KEYS_LOCAL.PIN, viejo);
+  localStorage.removeItem(KEYS_LOCAL.PIN);
+  return viejo;
 }
 
 export function guardarPin(pin) {
-  localStorage.setItem(KEYS_LOCAL.PIN, pin);
+  sessionStorage.setItem(KEYS_LOCAL.PIN, pin);
+  localStorage.removeItem(KEYS_LOCAL.PIN);
 }
 
 export function cerrarSesionDocente() {
+  sessionStorage.removeItem(KEYS_LOCAL.PIN);
   localStorage.removeItem(KEYS_LOCAL.PIN);
 }
 
