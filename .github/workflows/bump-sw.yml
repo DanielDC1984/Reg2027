@@ -1,0 +1,32 @@
+name: Actualizar versión de caché PWA automáticamente
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - 'sw.js'
+
+permissions:
+  contents: write
+
+jobs:
+  bump-sw:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Actualizar CACHE_NAME en sw.js con fecha y commit
+        run: |
+          VER="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          sed -i "s/const CACHE_NAME = '.*';/const CACHE_NAME = 'reg-calificaciones-${VER}';/" sw.js
+
+      - name: Guardar sw.js actualizado
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add sw.js
+          git diff --cached --quiet || git commit -m "chore: auto-actualizar cache PWA [skip ci]"
+          git push
