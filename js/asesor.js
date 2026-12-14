@@ -43,6 +43,10 @@ function esMenor51(val) {
   return !isNaN(n) && n < 51;
 }
 
+function tieneNumero(val) {
+  return val !== '' && val !== null && val !== undefined && !isNaN(Number(val));
+}
+
 export function inicializarModuloAsesor() {
   asignarEventosAsesor();
   refrescarFiltrosAsesor();
@@ -95,17 +99,47 @@ function obtenerColsAreaSeleccionadas() {
   return sel.length ? sel : ['t1', 't2', 't3', 'pa'];
 }
 
-function calcularPA(n1, n2, n3) {
-  const vals = [n1, n2, n3]
-    .filter(v => v !== '' && v !== null && v !== undefined && !isNaN(Number(v)))
-    .map(Number);
-  if (!vals.length) return '';
-  const suma = vals.reduce((a, b) => a + b, 0);
-  return Math.round(suma / vals.length);
+// Determina si el curso está en 1er, 2do o 3er trimestre según exista al menos una nota en T3 o T2
+function obtenerDivisorTrimestresCurso(db, idCur, areasCurso) {
+  const idsArea = new Set(areasCurso.map(a => String(a.ID_AREA_ASESOR)));
+  const idsEst = new Set(
+    db.estudiantes
+      .filter(e => e.ID_CURSO === idCur && String(e.ESTADO || 'EFECTIVO').toUpperCase() !== 'RETIRADO')
+      .map(e => String(e.ID_EST))
+  );
+
+  let hayT3 = false;
+  let hayT2 = false;
+  let hayT1 = false;
+
+  (db.asesorNotas || []).forEach(n => {
+    if (!idsArea.has(String(n.ID_AREA_ASESOR)) || !idsEst.has(String(n.ID_EST))) return;
+    if (tieneNumero(n.T3)) hayT3 = true;
+    if (tieneNumero(n.T2)) hayT2 = true;
+    if (tieneNumero(n.T1)) hayT1 = true;
+  });
+
+  if (hayT3) return 3;
+  if (hayT2) return 2;
+  if (hayT1) return 1;
+  return 1;
+}
+
+function calcularPA(n1, n2, n3, divisor) {
+  const hayAlguna = tieneNumero(n1) || tieneNumero(n2) || tieneNumero(n3);
+  if (!hayAlguna) return '';
+  const v1 = tieneNumero(n1) ? Number(n1) : 0;
+  const v2 = tieneNumero(n2) ? Number(n2) : 0;
+  const v3 = tieneNumero(n3) ? Number(n3) : 0;
+
+  const suma = divisor >= 3 ? (v1 + v2 + v3) : (divisor === 2 ? (v1 + v2) : v1);
+  return Math.round(suma / divisor);
 }
 
 function calcularDatosCentralizador(db, idCol, idCur) {
   const areasTodas = obtenerAreasOrdenadas(db, idCur);
+  const divisorTrimestres = obtenerDivisorTrimestresCurso(db, idCur, areasTodas);
+
   const estudiantes = db.estudiantes
     .filter(e => e.ID_CURSO === idCur && String(e.ESTADO || 'EFECTIVO').toUpperCase() !== 'RETIRADO')
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
@@ -113,9 +147,9 @@ function calcularDatosCentralizador(db, idCol, idCur) {
   const mapaNotas = new Map();
   (db.asesorNotas || []).forEach(n => {
     mapaNotas.set(`${n.ID_EST}__${n.ID_AREA_ASESOR}`, {
-      t1: n.T1 !== '' && n.T1 !== null && n.T1 !== undefined ? Number(n.T1) : '',
-      t2: n.T2 !== '' && n.T2 !== null && n.T2 !== undefined ? Number(n.T2) : '',
-      t3: n.T3 !== '' && n.T3 !== null && n.T3 !== undefined ? Number(n.T3) : ''
+      t1: tieneNumero(n.T1) ? Number(n.T1) : '',
+      t2: tieneNumero(n.T2) ? Number(n.T2) : '',
+      t3: tieneNumero(n.T3) ? Number(n.T3) : ''
     });
   });
 
@@ -125,17 +159,17 @@ function calcularDatosCentralizador(db, idCol, idCur) {
 
     areasTodas.forEach(area => {
       const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`) || { t1: '', t2: '', t3: '' };
-      const pa = calcularPA(reg.t1, reg.t2, reg.t3);
+      const pa = calcularPA(reg.t1, reg.t2, reg.t3, divisorTrimestres);
       porArea[area.ID_AREA_ASESOR] = { ...reg, pa };
 
       ['t1', 't2', 't3'].forEach(k => {
-        if (reg[k] !== '' && !isNaN(Number(reg[k]))) notasPorPeriodo[k].push(Number(reg[k]));
+        if (tieneNumero(reg[k])) notasPorPeriodo[k].push(Number(reg[k]));
       });
-      if (pa !== '' && !isNaN(Number(pa))) notasPorPeriodo.pa.push(Number(pa));
+      if (tieneNumero(pa)) notasPorPeriodo.pa.push(Number(pa));
     });
 
     const resumenPeriodosEst = {};
-    ['t1', 't2', 't3', 'pa'].forEach(k => {
+    ['t1', 't2', 't3'].forEach(k => {
       const arr = notasPorPeriodo[k];
       if (!arr.length) {
         resumenPeriodosEst[k] = { prom: '', rep: '' };
@@ -149,9 +183,27 @@ function calcularDatosCentralizador(db, idCol, idCur) {
       }
     });
 
-    const pasValidas = notasPorPeriodo.pa;
-    const promGeneral = pasValidas.length
-      ? Number((pasValidas.reduce((a, b) => a + b, 0) / pasValidas.length).toFixed(2))
+    const p1 = tieneNumero(resumenPeriodosEst.t1.prom) ? Number(resumenPeriodosEst.t1.prom) : 0;
+    const p2 = tieneNumero(resumenPeriodosEst.t2.prom) ? Number(resumenPeriodosEst.t2.prom) : 0;
+    const p3 = tieneNumero(resumenPeriodosEst.t3.prom) ? Number(resumenPeriodosEst.t3.prom) : 0;
+    const hayAlgoEnTrimestres = notasPorPeriodo.t1.length > 0 || notasPorPeriodo.t2.length > 0 || notasPorPeriodo.t3.length > 0;
+
+    if (!hayAlgoEnTrimestres) {
+      resumenPeriodosEst.pa = { prom: '', rep: '' };
+    } else {
+      const sumaTrimActivos = divisorTrimestres >= 3
+        ? (p1 + p2 + p3)
+        : (divisorTrimestres === 2 ? (p1 + p2) : p1);
+      const promAnualEst = Math.round(sumaTrimActivos / divisorTrimestres);
+      const cantRepAnual = notasPorPeriodo.pa.filter(v => v < 51).length;
+      resumenPeriodosEst.pa = {
+        prom: promAnualEst,
+        rep: cantRepAnual > 0 ? cantRepAnual : ''
+      };
+    }
+
+    const promGeneral = resumenPeriodosEst.pa.prom !== ''
+      ? Number(resumenPeriodosEst.pa.prom).toFixed(2)
       : '';
 
     return { estudiante: est, porArea, resumenPeriodosEst, promGeneral };
@@ -162,7 +214,7 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     const calcCol = (campo) => {
       const nums = filas
         .map(f => f.porArea[area.ID_AREA_ASESOR]?.[campo])
-        .filter(v => v !== '' && v !== null && v !== undefined && !isNaN(Number(v)))
+        .filter(tieneNumero)
         .map(Number);
       return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : '—';
     };
@@ -178,26 +230,27 @@ function calcularDatosCentralizador(db, idCol, idCur) {
   ['t1', 't2', 't3', 'pa'].forEach(k => {
     const nums = filas
       .map(f => f.resumenPeriodosEst[k]?.prom)
-      .filter(v => v !== '' && !isNaN(Number(v)))
+      .filter(tieneNumero)
       .map(Number);
     promediosResumenCurso[k] = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : '—';
   });
 
   const promsEstudiantes = filas
     .map(f => f.promGeneral)
-    .filter(v => v !== '' && !isNaN(Number(v)))
+    .filter(tieneNumero)
     .map(Number);
   const promedioGeneralCurso = promsEstudiantes.length
     ? Math.round(promsEstudiantes.reduce((a, b) => a + b, 0) / promsEstudiantes.length)
     : '—';
 
   const mejoresPromedios = [...filas]
-    .filter(f => f.promGeneral !== '' && Number(f.promGeneral) > 0)
+    .filter(f => tieneNumero(f.promGeneral) && Number(f.promGeneral) > 0)
     .sort((a, b) => Number(b.promGeneral) - Number(a.promGeneral))
     .slice(0, 10);
 
   return {
     areasTodas,
+    divisorTrimestres,
     filas,
     promediosPorArea,
     promediosResumenCurso,
@@ -438,8 +491,9 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
   cont.innerHTML = `
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
       <div class="xl:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div class="bg-slate-800 text-white px-3.5 py-2 text-xs font-black tracking-wide">
-          ÁREAS / MATERIAS DEL CURSO (${areas.length})
+        <div class="bg-slate-800 text-white px-3.5 py-2 text-xs font-black tracking-wide flex items-center justify-between">
+          <span>ÁREAS / MATERIAS DEL CURSO (${areas.length})</span>
+          <span class="text-[10px] font-bold text-amber-300">CÁLCULO ENTRE ${datos.divisorTrimestres}</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs border-collapse">
@@ -548,7 +602,6 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
       }
     });
 
-    // Actualizar fila inferior de promedios por área
     const areas = datos.areasTodas;
     const colsArea = obtenerColsAreaSeleccionadas();
     const filaPromTr = contTabla.querySelector('tbody tr:last-child');
