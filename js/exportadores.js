@@ -1532,12 +1532,13 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
-  const marginX = 6;
+  const marginX = 5;
   const marginBottom = 13;
   const anchoTotalHoja = pageWidth - marginX * 2;
 
-  const anchoPanelLateral = 72;
-  const gapPanel = 3;
+  // Panel lateral compacto para ceder más espacio horizontal a la sábana
+  const anchoPanelLateral = 56;
+  const gapPanel = 2.5;
   const anchoTablaCentral = anchoTotalHoja - anchoPanelLateral - gapPanel;
 
   const etiquetaFiltro = colsArea.map(c => (c === 'pa' ? 'ANUAL' : c.toUpperCase())).join(' + ');
@@ -1555,7 +1556,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const head1 = [
     { content: 'N°', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
     { content: 'APELLIDOS Y NOMBRES', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
-    { content: 'CÓDIGO\nRUDE', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fontSize: 5 } },
+    { content: 'CÓDIGO\nRUDE', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fontSize: 4.8 } },
     { content: 'G', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } }
   ];
   const head2 = [];
@@ -1595,7 +1596,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     const fila = [
       { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold' } },
       { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left' } },
-      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 4.6 } },
+      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 4.5 } },
       { content: textoMayus(est.GENERO || '-'), styles: { halign: 'center' } }
     ];
 
@@ -1663,9 +1664,9 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   body.push(filaProm);
 
   const totalColsNotas = areas.length * colsArea.length + colsArea.length * 2;
-  const wNum = 5.5;
-  const wNombre = totalColsNotas > 40 ? 45 : 53;
-  const wRude = 18.5;
+  const wNum = 5;
+  const wNombre = totalColsNotas > 40 ? 48 : 56;
+  const wRude = 17.5;
   const wGen = 4.5;
   const espacioNotas = Math.max(60, anchoTablaCentral - (wNum + wNombre + wRude + wGen));
   const wCadaNota = totalColsNotas > 0 ? espacioNotas / totalColsNotas : 5;
@@ -1684,7 +1685,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const startYTabla = 22.8;
   const cantFilas = body.length;
   const padV = cantFilas > 35 ? 0.42 : 0.65;
-  const fontBody = totalColsNotas > 40 ? 5.0 : 5.8;
+  const fontBody = totalColsNotas > 40 ? 5.1 : 5.8;
 
   doc.autoTable({
     startY: startYTabla,
@@ -1734,16 +1735,16 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const centroPanel = xPanel + anchoPanelLateral / 2;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(6.8);
   doc.setTextColor(15, 23, 42);
-  doc.text(`GESTIÓN ${gestion}`, centroPanel, startYTabla + 4, { align: 'center' });
-  doc.text(`CURSO: ${textoMayus(curso.CURSO)}`, centroPanel, startYTabla + 8.5, { align: 'center' });
+  doc.text(`GESTIÓN ${gestion}`, centroPanel, startYTabla + 3.5, { align: 'center' });
+  doc.text(`CURSO: ${textoMayus(curso.CURSO)}`, centroPanel, startYTabla + 7.2, { align: 'center' });
 
-  doc.setFontSize(7.2);
-  doc.text(`PROMEDIO GENERAL DEL CURSO: ${datos.promedioGeneralCurso}`, centroPanel, startYTabla + 13.5, { align: 'center' });
+  doc.setFontSize(5.4);
+  doc.text(`PROM. GRAL. CURSO: ${datos.promedioGeneralCurso}`, centroPanel, startYTabla + 11.2, { align: 'center' });
 
-  doc.setFontSize(7.2);
-  doc.text('MEJORES PROMEDIOS', centroPanel, startYTabla + 19, { align: 'center' });
+  doc.setFontSize(6.2);
+  doc.text('MEJORES PROMEDIOS', centroPanel, startYTabla + 15.5, { align: 'center' });
 
   const filasHonor = datos.mejoresPromedios.length
     ? datos.mejoresPromedios.map((m, i) => [
@@ -1753,12 +1754,12 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
       ])
     : [[
         { content: '—', styles: { halign: 'center' } },
-        { content: 'SIN NOTAS REGISTRADAS', styles: { halign: 'left' } },
+        { content: 'SIN NOTAS', styles: { halign: 'left' } },
         { content: '—', styles: { halign: 'center' } }
       ]];
 
   doc.autoTable({
-    startY: startYTabla + 21,
+    startY: startYTabla + 17.2,
     margin: { left: xPanel, right: marginX, bottom: marginBottom },
     tableWidth: anchoPanelLateral,
     head: [[
@@ -1771,21 +1772,21 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     headStyles: {
       fillColor: [30, 41, 59],
       textColor: [255, 255, 255],
-      fontSize: 5.8,
+      fontSize: 4.9,
       fontStyle: 'bold',
-      cellPadding: { top: 0.7, bottom: 0.7, left: 0.3, right: 0.3 }
+      cellPadding: { top: 0.6, bottom: 0.6, left: 0.2, right: 0.2 }
     },
     styles: {
-      fontSize: 5.4,
-      cellPadding: { top: 0.65, bottom: 0.65, left: 0.35, right: 0.35 },
+      fontSize: 4.6,
+      cellPadding: { top: 0.6, bottom: 0.6, left: 0.25, right: 0.25 },
       lineColor: [71, 85, 105],
       lineWidth: 0.18,
       valign: 'middle'
     },
     columnStyles: {
-      0: { cellWidth: 6.5 },
-      1: { cellWidth: anchoPanelLateral - 18.5 },
-      2: { cellWidth: 12 }
+      0: { cellWidth: 5 },
+      1: { cellWidth: anchoPanelLateral - 14.5 },
+      2: { cellWidth: 9.5 }
     }
   });
 
