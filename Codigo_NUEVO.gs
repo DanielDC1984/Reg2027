@@ -54,6 +54,14 @@ const ESTRUCTURA_HOJAS = {
   Informes: {
     prefijo: '12_INFORMES',
     cols: ['COD', 'ID_EST', 'EMITIDO', 'SNAPSHOT_JSON']
+  },
+  AsesorAreas: {
+    prefijo: '13_ASESOR_AREAS',
+    cols: ['ID_AREA_ASESOR', 'ID_CURSO', 'NOMBRE', 'SIGLA', 'ORDEN']
+  },
+  AsesorNotas: {
+    prefijo: '14_ASESOR_NOTAS',
+    cols: ['ID_EST', 'ID_AREA_ASESOR', 'T1', 'T2', 'T3']
   }
 };
 
@@ -81,7 +89,6 @@ function doPost(e) {
     const pin = body.pin || pUrl.pin || '';
     const params = body.params || body.payload || body.data || body;
 
-    // ---- Acciones públicas (no requieren PIN; tienen su propio límite de intentos)
     if (accion === 'consultarPortalEstudiante') {
       return responderJSON(consultarPortalEstudiante(params));
     }
@@ -92,7 +99,6 @@ function doPost(e) {
       return responderJSON(conCandado(() => emitirInforme(params, false)));
     }
 
-    // ---- Acciones docentes: PIN con bloqueo por intentos fallidos
     const chequeo = comprobarPinConLimite(pin);
     if (!chequeo.ok) return responderJSON(chequeo);
 
@@ -106,7 +112,6 @@ function doPost(e) {
       return responderJSON(conCandado(() => emitirInforme(params, true)));
     }
 
-    // Toda escritura se serializa con un candado: evita que dos guardados simultáneos se pisen.
     return responderJSON(conCandado(() => {
       asegurarHojasYCabeceras(ss);
       return ejecutarAccionDocente(ss, accion, params);
@@ -205,6 +210,15 @@ function ejecutarAccionDocente(ss, accion, params) {
     case 'eliminarComportamiento':
       return eliminarFila(ss, 'Comportamiento', 'ID_COMP', params.id || params.ID_COMP);
 
+    case 'guardarAsesorArea':
+      return upsertFila(ss, 'AsesorAreas', 'ID_AREA_ASESOR', params.payload || params);
+    case 'eliminarAsesorArea':
+      eliminarFila(ss, 'AsesorAreas', 'ID_AREA_ASESOR', params.id || params.ID_AREA_ASESOR);
+      eliminarFila(ss, 'AsesorNotas', 'ID_AREA_ASESOR', params.id || params.ID_AREA_ASESOR);
+      return { ok: true };
+    case 'guardarAsesorNotasLote':
+      return guardarAsesorNotasLote(ss, params.notas || []);
+
     default:
       return { ok: false, error: `Acción no reconocida: ${accion}` };
   }
@@ -227,13 +241,11 @@ function obtenerHojaReal(ss, clave) {
   const nombrePrefijo = def ? def.prefijo : '';
   const todas = ss.getSheets();
 
-  // 1. Prioriza la pestaña numerada (ej. 5_ESTUDIANTES) si existe y tiene datos o si no existe la otra
   if (nombrePrefijo) {
     const hPref = todas.find(h => h.getName().trim().toUpperCase() === nombrePrefijo.toUpperCase());
     if (hPref) return hPref;
   }
 
-  // 2. Busca por nombre exacto (ej. Estudiantes) o sufijo _ESTUDIANTES
   const objetivo = String(clave).trim().toUpperCase();
   const hMatch = todas.find(h => {
     const n = h.getName().trim().toUpperCase();
@@ -342,13 +354,13 @@ function obtenerTodoElSistema(ss) {
       asistencia: leerTablaCompleta(ss, 'Asistencia'),
       comportamiento: leerTablaCompleta(ss, 'Comportamiento'),
       auxGrupos: leerTablaCompleta(ss, 'AuxGrupos'),
-      auxNotas: leerTablaCompleta(ss, 'AuxNotas')
+      auxNotas: leerTablaCompleta(ss, 'AuxNotas'),
+      asesorAreas: leerTablaCompleta(ss, 'AsesorAreas'),
+      asesorNotas: leerTablaCompleta(ss, 'AsesorNotas')
     }
   };
 }
 
-// Devuelve los encabezados REALES de la hoja (por nombre, no por posición).
-// Si falta alguna columna esperada, la agrega al final.
 function cabecerasReales(hoja, clave) {
   const esperadas = ESTRUCTURA_HOJAS[clave].cols;
   const lastCol = Math.max(hoja.getLastColumn(), 1);
@@ -361,7 +373,6 @@ function cabecerasReales(hoja, clave) {
   return headers;
 }
 
-// Arma una fila respetando el orden real de columnas; las columnas ajenas al sistema se conservan.
 function armarFila(headers, esperadas, payload, actual) {
   return headers.map((h, i) => {
     if (esperadas.indexOf(h) === -1) return actual ? actual[i] : '';
@@ -370,7 +381,6 @@ function armarFila(headers, esperadas, payload, actual) {
   });
 }
 
-// Escribe primero y recién después limpia el sobrante (nunca deja la hoja vacía si algo falla).
 function reescribirTabla(hoja, filasFinales, numCols, lastRowAnterior) {
   if (filasFinales.length > 0) {
     hoja.getRange(2, 1, filasFinales.length, numCols).setValues(filasFinales);
@@ -547,6 +557,30 @@ function guardarAuxNotasLote(ss, notas) {
   return { ok: true };
 }
 
+function guardarAsesorNotasLote(ss, notas) {
+  if (!notas.length) return { ok: true };
+  const hoja = obtenerHojaReal(ss, 'AsesorNotas');
+  const lastRow = hoja.getLastRow();
+  const mapa = new Map();
+
+  if (lastRow >= 2) {
+    hoja.getRange(2, 1, lastRow - 1, 5).getValues().forEach(r => {
+      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}`;
+      mapa.set(k, [r[0], r[1], r[2], r[3], r[4]]);
+    });
+  }
+
+  notas.forEach(n => {
+    const k = `${String(n.ID_EST).trim()}__${String(n.ID_AREA_ASESOR).trim()}`;
+    const vacio = (n.T1 === '' || n.T1 === undefined) && (n.T2 === '' || n.T2 === undefined) && (n.T3 === '' || n.T3 === undefined);
+    if (vacio) mapa.delete(k);
+    else mapa.set(k, [n.ID_EST, n.ID_AREA_ASESOR, n.T1 ?? '', n.T2 ?? '', n.T3 ?? '']);
+  });
+
+  reescribirTabla(hoja, Array.from(mapa.values()), 5, lastRow);
+  return { ok: true };
+}
+
 function guardarAsistenciaLote(ss, registros) {
   if (!registros.length) return { ok: true };
   const hoja = obtenerHojaReal(ss, 'Asistencia');
@@ -577,9 +611,6 @@ function guardarAsistenciaLote(ss, registros) {
   return { ok: true };
 }
 
-// ============================================================================
-// PORTAL PÚBLICO PARA FAMILIAS Y ESTUDIANTES (BOLETÍN DETALLADO + ASISTENCIA)
-// ============================================================================
 function consultarPortalEstudiante(params) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const b = buscarEstudiantePortal(ss, params);
@@ -587,7 +618,6 @@ function consultarPortalEstudiante(params) {
   return construirFichaServidor(ss, b.est);
 }
 
-// Autentica a la familia con CI + fecha de nacimiento, con bloqueo por intentos fallidos (por CI).
 function buscarEstudiantePortal(ss, params) {
   const ciBuscado = String(params.ci || '').replace(/\s+/g, '').trim();
   const fechaNacBuscada = parsearFechaFlexible(params.fechaNac);
@@ -622,8 +652,6 @@ function buscarEstudiantePortal(ss, params) {
   return { ok: true, est: est };
 }
 
-// Promedio anual: solo cuentan los periodos que ya tienen actividades con notas
-// (así el promedio no se "diluye" con trimestres futuros). Idéntico a js/calculos.js.
 function promedioAnualDesdePeriodos(lista) {
   const evaluados = lista.filter(p => p.conDatos);
   if (evaluados.length === 0) return 0;
@@ -631,7 +659,6 @@ function promedioAnualDesdePeriodos(lista) {
   return Math.round(suma / evaluados.length);
 }
 
-// Arma el boletín completo de un estudiante ya autenticado.
 function construirFichaServidor(ss, est) {
   const cursos = leerTablaCompleta(ss, 'Cursos');
   const colegios = leerTablaCompleta(ss, 'Colegios');
@@ -667,8 +694,6 @@ function construirFichaServidor(ss, est) {
     }
   });
 
-  // Mismo criterio que el cuaderno del docente (js/calculos.js):
-  // una actividad cuenta si AL MENOS un estudiante del curso tiene nota; sin nota = 0.
   const estudiantesCurso = leerTablaCompleta(ss, 'Estudiantes')
     .filter(e => e.ID_CURSO === curso.ID_CURSO && e.ESTADO !== 'RETIRADO');
 
@@ -830,10 +855,7 @@ function construirFichaServidor(ss, est) {
     }
   };
 }
-// ============================================================================
-// INFORMES VERIFICABLES (QR): el servidor emite y guarda el código; el QR solo
-// lleva el código. Nadie puede fabricar un informe "verificado" con datos falsos.
-// ============================================================================
+
 function generarCodigoInforme() {
   const hex = Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
   return `CP-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
@@ -919,11 +941,6 @@ function verificarInforme(params) {
   return { ok: false, error: 'Este código NO corresponde a ningún informe emitido por el sistema.' };
 }
 
-// ============================================================================
-// BORRADO EN CASCADA: al eliminar algo se eliminan también sus datos dependientes
-// (así no quedan notas, asistencia ni conductas "huérfanas").
-// Misma regla que js/cascada.js en el cliente.
-// ============================================================================
 function borrarFilasSi(ss, clave, pred) {
   const hoja = obtenerHojaReal(ss, clave);
   if (!hoja) return 0;
@@ -949,7 +966,7 @@ function eliminarConCascada(ss, tipo, ids) {
   const en = (set, v) => set.has(String(v).trim());
 
   const cursos = new Set(), periodos = new Set(), dims = new Set(), estudiantes = new Set();
-  const acts = new Set(), grupos = new Set(), subs = new Set();
+  const acts = new Set(), grupos = new Set(), subs = new Set(), areasAsesor = new Set();
   const colegios = new Set();
 
   if (tipo === 'colegio') {
@@ -979,12 +996,17 @@ function eliminarConCascada(ss, tipo, ids) {
       grupos.add(String(g.ID_GRUPO).trim());
       try {
         JSON.parse(g.SUBCRITERIOS_JSON || '[]').forEach(sc => { if (sc && sc.id) subs.add(String(sc.id).trim()); });
-      } catch (err) { /* JSON dañado: se ignoran sus subcriterios */ }
+      } catch (err) { /* JSON dañado */ }
     });
+  t('AsesorAreas')
+    .filter(a => en(cursos, a.ID_CURSO))
+    .forEach(a => areasAsesor.add(String(a.ID_AREA_ASESOR).trim()));
 
   let borrados = 0;
   borrados += borrarFilasSi(ss, 'Calificaciones', r => en(estudiantes, r.ID_EST) || en(acts, r.ID_ACT));
   borrados += borrarFilasSi(ss, 'AuxNotas', r => en(estudiantes, r.ID_EST) || en(subs, r.ID_SUB));
+  borrados += borrarFilasSi(ss, 'AsesorNotas', r => en(estudiantes, r.ID_EST) || en(areasAsesor, r.ID_AREA_ASESOR));
+  borrados += borrarFilasSi(ss, 'AsesorAreas', r => en(areasAsesor, r.ID_AREA_ASESOR));
   borrados += borrarFilasSi(ss, 'Asistencia', r => en(estudiantes, r.ID_EST) || en(cursos, r.ID_CURSO));
   borrados += borrarFilasSi(ss, 'Comportamiento', r => en(estudiantes, r.ID_EST) || en(cursos, r.ID_CURSO));
   borrados += borrarFilasSi(ss, 'AuxGrupos', r => en(grupos, r.ID_GRUPO));
@@ -1005,11 +1027,6 @@ function eliminarConCascada(ss, tipo, ids) {
   return { ok: true, borrados: borrados };
 }
 
-// ============================================================================
-// RESPALDOS: copia completa del Google Sheet en Drive (carpeta propia).
-// - crearRespaldoDrive: se dispara desde la app (botón) o por el disparador semanal.
-// - instalarRespaldoAutomatico: ejecutar UNA vez desde el editor de Apps Script.
-// ============================================================================
 const CARPETA_RESPALDOS = 'Respaldos Cuaderno Pedagógico';
 const RESPALDOS_A_CONSERVAR = 8;
 
