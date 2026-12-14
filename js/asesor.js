@@ -133,7 +133,7 @@ function obtenerDivisorTrimestresCurso(db, idCur, areasCurso) {
   return 1;
 }
 
-function calcularPA(n1, n2, n3, divisor) {
+export function calcularPA(n1, n2, n3, divisor) {
   const hayAlguna = tieneNumero(n1) || tieneNumero(n2) || tieneNumero(n3);
   if (!hayAlguna) return '';
   const v1 = tieneNumero(n1) ? Number(n1) : 0;

@@ -1,0 +1,146 @@
+// Integración cliente ↔ servidor simulado: sesión por token, cola sin conexión y sincronización.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { crearServidor } from './helpers/servidor-falso.mjs';
+import { tablasBase } from './helpers/datos.mjs';
+
+const memoria = new Map();
+globalThis.localStorage = {
+  getItem: k => (memoria.has(k) ? memoria.get(k) : null),
+  setItem: (k, v) => { memoria.set(k, String(v)); },
+  removeItem: k => { memoria.delete(k); }
+};
+const ventana = new EventTarget();
+globalThis.window = ventana;
+globalThis.CustomEvent = class extends Event { constructor(t, o) { super(t); this.detail = o?.detail; } };
+const red = { enLinea: true, caida: false, llamadas: [] };
+Object.defineProperty(globalThis, 'navigator', { value: { get onLine() { return red.enLinea; } }, configurable: true });
+
+let servidor;
+globalThis.fetch = async (_url, opciones) => {
+  if (red.caida) throw new Error('sin red');
+  const cuerpo = JSON.parse(opciones.body);
+  red.llamadas.push(cuerpo.action);
+  const respuesta = servidor.llamar(cuerpo);
+  return { json: async () => respuesta };
+};
+
+const api = await import('../js/api.js');
+const storage = await import('../js/storage.js');
+
+function reiniciar() {
+  memoria.clear();
+  red.enLinea = true; red.caida = false; red.llamadas.length = 0;
+  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: '7777' } });
+}
+const iniciarSesion = async () => {
+  const r = await api.iniciarSesionServidor('7777');
+  storage.guardarToken(r.token);
+  return r;
+};
+
+test('login por token y sincronización completa guarda la base local (sin enviar el PIN después)', async () => {
+  reiniciar();
+  const r = await iniciarSesion();
+  assert.ok(r.ok);
+  const sync = await api.sincronizarTodoDesdeNube();
+  assert.ok(sync.ok);
+  assert.equal(storage.obtenerDBLocal().colegios.length, 1);
+  assert.equal(storage.obtenerDBLocal().estudiantes.length, 5);
+});
+
+test('sin sesión no se llama al servidor al sincronizar', async () => {
+  reiniciar();
+  const r = await api.sincronizarTodoDesdeNube();
+  assert.equal(r.sinSesion, true);
+  assert.equal(red.llamadas.length, 0);
+});
+
+test('sesión "local" (ingreso sin internet): los cambios se encolan sin tocar la red', async () => {
+  reiniciar();
+  storage.guardarToken('local');
+  const r = await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'c9', NOMBRE: 'X' } });
+  assert.equal(r.encolado, true);
+  assert.equal(red.llamadas.length, 0);
+  assert.equal(storage.obtenerColaOffline().length, 1);
+});
+
+test('sin internet los cambios quedan en cola y al volver se envían EN ORDEN', async () => {
+  reiniciar();
+  await iniciarSesion();
+  red.enLinea = false;
+  await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cA', NOMBRE: 'A' } });
+  await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cB', NOMBRE: 'B' } });
+  assert.equal(storage.obtenerColaOffline().length, 2);
+
+  red.enLinea = true; red.llamadas.length = 0;
+  const enviados = await api.procesarColaPendiente();
+  assert.equal(enviados, 2);
+  assert.deepEqual(red.llamadas, ['guardarColegio', 'guardarColegio']);
+  assert.deepEqual(servidor.tabla('Colegios').map(c => c.ID_COLEGIO), ['c1', 'cA', 'cB']);
+  assert.equal(storage.obtenerColaOffline().length, 0);
+});
+
+test('si la red se cae a mitad, lo pendiente se conserva y una operación nueva no se salta la fila', async () => {
+  reiniciar();
+  await iniciarSesion();
+  red.enLinea = false;
+  await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cA', NOMBRE: 'A' } });
+  red.enLinea = true; red.caida = true;
+  assert.equal(await api.procesarColaPendiente(), 0);
+  assert.equal(storage.obtenerColaOffline().length, 1);
+
+  const r = await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cB', NOMBRE: 'B' } });
+  assert.equal(r.encolado, true);
+  assert.equal(storage.obtenerColaOffline().length, 2);
+  assert.ok(!servidor.tabla('Colegios').some(c => c.ID_COLEGIO === 'cB'));
+});
+
+test('la sincronización NO pisa cambios locales que aún no se pudieron subir', async () => {
+  reiniciar();
+  await iniciarSesion();
+  await api.sincronizarTodoDesdeNube();
+  const local = storage.obtenerDBLocal();
+  local.colegios.push({ ID_COLEGIO: 'cLocal', NOMBRE: 'SOLO LOCAL', GESTION: '2027', TIPO_PERIODO: 'T' });
+  storage.guardarDBLocal(local);
+  red.enLinea = false;
+  await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cLocal', NOMBRE: 'SOLO LOCAL' } });
+
+  red.enLinea = true; red.caida = false;
+  servidor.ctx.eliminarConCascada(servidor.ss, 'colegio', ['c1']); // el servidor cambió mientras tanto
+  // Se simula que la subida falla (el servidor responde "ocupado"): la cola no se vacía
+  servidor.ctx.conCandado = () => ({ ok: false, error: 'Servidor ocupado, reintente en unos segundos.' });
+  const sync = await api.sincronizarTodoDesdeNube();
+  assert.ok(sync.ok);
+  assert.ok(storage.obtenerDBLocal().colegios.some(c => c.ID_COLEGIO === 'cLocal'), 'el cambio local sigue ahí');
+  assert.equal(sync.pendientes, 1);
+});
+
+test('sesión vencida: se avisa a la app, se cierra la sesión y el cambio queda en cola', async () => {
+  reiniciar();
+  await iniciarSesion();
+  servidor.ctx.invalidarTodasLasSesiones();
+  let avisos = 0;
+  const oyente = () => { avisos++; };
+  ventana.addEventListener('sesion-expirada', oyente);
+
+  const r = await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cZ', NOMBRE: 'Z' } });
+  ventana.removeEventListener('sesion-expirada', oyente);
+  assert.equal(r.encolado, true);
+  assert.equal(avisos, 1);
+  assert.equal(storage.obtenerToken(), '');
+  assert.equal(storage.obtenerColaOffline().length, 1);
+  assert.ok(!servidor.tabla('Colegios').some(c => c.ID_COLEGIO === 'cZ'));
+});
+
+test('al volver a iniciar sesión, la cola pendiente se envía sola', async () => {
+  reiniciar();
+  await iniciarSesion();
+  servidor.ctx.invalidarTodasLasSesiones();
+  await api.enviarConRespaldoOffline('guardarColegio', { payload: { ID_COLEGIO: 'cZ', NOMBRE: 'Z' } });
+  await iniciarSesion();
+  const sync = await api.sincronizarTodoDesdeNube();
+  assert.ok(sync.ok);
+  assert.ok(servidor.tabla('Colegios').some(c => c.ID_COLEGIO === 'cZ'));
+  assert.equal(storage.obtenerColaOffline().length, 0);
+});

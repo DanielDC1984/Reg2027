@@ -1,5 +1,6 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarPin } from './storage.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken } from './storage.js';
+import { guardarVerificadorPin } from './seguridad.js';
 import { enviarConRespaldoOffline, llamarServidor } from './api.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
 import { esc } from './utils.js';
@@ -302,7 +303,8 @@ function asignarEventosAdmin() {
         if (!resp.ok) {
           alert(resp.error || 'No se pudo cambiar el PIN.');
         } else {
-          guardarPin(nuevoPin);
+          if (resp.token) guardarToken(resp.token);
+          await guardarVerificadorPin(nuevoPin);
           formPin.reset();
           if (lbl) {
             lbl.classList.remove('hidden');

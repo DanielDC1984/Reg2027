@@ -1,0 +1,111 @@
+// Simulador mínimo de Google Apps Script: ejecuta backend/codigo.gs REAL con hojas,
+// caché, propiedades y candado falsos. Permite probar el servidor sin tocar Google.
+import vm from 'node:vm';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+
+const RUTA_GS = new URL('../../backend/codigo.gs', import.meta.url);
+
+function hojaFalsa(nombre, cols, filas) {
+  const m = [cols.slice(), ...filas.map(f => cols.map(c => (f[c] === undefined ? '' : f[c])))];
+  return {
+    nombre, m,
+    getName() { return this.nombre; },
+    getLastRow() { return this.m.length; },
+    getLastColumn() { return this.m[0].length; },
+    setFrozenRows() {},
+    appendRow(fila) { this.m.push(fila.slice()); },
+    deleteRow(n) { this.m.splice(n - 1, 1); },
+    getRange(r, c, nr = 1, nc = 1) {
+      const self = this;
+      return {
+        getValues() {
+          const out = [];
+          for (let i = 0; i < nr; i++) {
+            const fila = [];
+            for (let j = 0; j < nc; j++) fila.push((self.m[r - 1 + i] || [])[c - 1 + j] ?? '');
+            out.push(fila);
+          }
+          return out;
+        },
+        getValue() { return this.getValues()[0][0]; },
+        setValues(v) {
+          for (let i = 0; i < nr; i++) {
+            self.m[r - 1 + i] = self.m[r - 1 + i] || [];
+            for (let j = 0; j < nc; j++) self.m[r - 1 + i][c - 1 + j] = v[i][j];
+          }
+        },
+        clearContent() {
+          for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (self.m[r - 1 + i]) self.m[r - 1 + i][c - 1 + j] = '';
+        }
+      };
+    }
+  };
+}
+
+function formatearFecha(d, patron) {
+  const p = n => String(n).padStart(2, '0');
+  return patron
+    .replace('yyyy', d.getFullYear()).replace('MM', p(d.getMonth() + 1)).replace('dd', p(d.getDate()))
+    .replace('HH', p(d.getHours())).replace('mm', p(d.getMinutes()));
+}
+
+export function crearServidor({ tablas = {}, propiedades = {} } = {}) {
+  const cache = new Map();
+  const props = new Map(Object.entries(propiedades));
+  const hojas = [];
+  const ss = {
+    getSheets: () => hojas,
+    getId: () => 'ss-falso',
+    insertSheet(nombre) { const h = hojaFalsa(nombre, [], []); h.m = []; hojas.push(h); return h; }
+  };
+
+  const ctx = {
+    console, Set, Map, JSON, Number, String, Array, Object, Date, Math, isNaN, Boolean, RegExp, Error,
+    Session: { getScriptTimeZone: () => 'America/La_Paz' },
+    Utilities: {
+      getUuid: () => crypto.randomUUID(),
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      computeDigest: (_alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt)).digest()),
+      base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString('base64url'),
+      formatDate: (d, _tz, patron) => formatearFecha(d, patron)
+    },
+    CacheService: { getScriptCache: () => ({
+      get: k => (cache.has(k) ? cache.get(k) : null),
+      put: (k, v) => { cache.set(k, String(v)); },
+      remove: k => { cache.delete(k); }
+    }) },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: k => (props.has(k) ? props.get(k) : null),
+      setProperty: (k, v) => { props.set(k, String(v)); },
+      deleteProperty: k => { props.delete(k); }
+    }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    ContentService: {
+      MimeType: { JSON: 'json' },
+      createTextOutput: (txt) => ({ txt, setMimeType() { return this; }, getContent() { return this.txt; } })
+    },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(RUTA_GS, 'utf8'), ctx);
+
+  const estructura = vm.runInContext('ESTRUCTURA_HOJAS', ctx);
+  for (const [clave, def] of Object.entries(estructura)) {
+    hojas.push(hojaFalsa(def.prefijo, def.cols, tablas[clave] || []));
+  }
+
+  const tabla = (clave) => {
+    const def = estructura[clave];
+    const h = hojas.find(x => x.nombre === def.prefijo);
+    return h.m.slice(1)
+      .filter(r => r.some(v => v !== ''))
+      .map(r => Object.fromEntries(def.cols.map((c, i) => [c, r[i]])));
+  };
+
+  const llamar = (cuerpo) => JSON.parse(
+    ctx.doPost({ postData: { contents: JSON.stringify(cuerpo) }, parameter: {} }).getContent()
+  );
+
+  return { ctx, ss, hojas, tabla, llamar, props, cache };
+}

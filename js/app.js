@@ -1,12 +1,13 @@
 import {
   obtenerDBLocal,
   obtenerColaOffline,
-  obtenerPinGuardado,
-  guardarPin,
+  obtenerToken,
+  guardarToken,
   cerrarSesionDocente
 } from './storage.js';
+import { guardarVerificadorPin, verificarPinLocal, hayVerificadorPin } from './seguridad.js';
 import { esc, hoyLocal } from './utils.js';
-import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor } from './api.js';
+import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, iniciarSesionServidor } from './api.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
 import { inicializarModuloAsistencia, refrescarFiltrosAsistencia } from './asistencia.js';
@@ -279,36 +280,68 @@ function configurarLogin() {
 
     if (!pin) return;
     msg.classList.add('hidden');
-    guardarPin(pin);
+
+    const mostrarError = (texto) => {
+      msg.textContent = texto;
+      msg.classList.remove('hidden');
+    };
 
     const dbLocal = obtenerDBLocal();
     if (!navigator.onLine) {
-      if (dbLocal.colegios.length > 0) {
-        mostrarPantallaDocente();
-        refrescarTodasLasVistas();
-        return;
+      // Sin internet: se verifica el PIN contra el verificador local (nunca se guarda el PIN).
+      if (dbLocal.colegios.length === 0) {
+        return mostrarError('Sin conexión y sin datos locales previos. Conéctese a internet la primera vez.');
       }
-      msg.textContent = 'Sin conexión y sin datos locales previos. Conéctese a internet la primera vez.';
-      msg.classList.remove('hidden');
+      if (!hayVerificadorPin()) {
+        return mostrarError('Conéctese a internet una vez para activar el ingreso sin conexión.');
+      }
+      if (!(await verificarPinLocal(pin))) {
+        return mostrarError('PIN incorrecto.');
+      }
+      guardarToken('local'); // sesión local; los cambios se encolan hasta iniciar sesión en línea
+      mostrarPantallaDocente();
+      refrescarTodasLasVistas();
       return;
     }
 
     btn.disabled = true;
     btn.textContent = 'Verificando...';
+    let respSesion;
+    try {
+      respSesion = await iniciarSesionServidor(pin);
+    } catch {
+      respSesion = { ok: false, error: 'Error de conexión. Intente nuevamente.' };
+    }
+    if (!respSesion.ok) {
+      btn.disabled = false;
+      btn.textContent = 'Ingresar al Sistema';
+      return mostrarError(respSesion.error || 'PIN incorrecto o error de conexión.');
+    }
+
+    guardarToken(respSesion.token);
+    await guardarVerificadorPin(pin);
     const resp = await sincronizarTodoDesdeNube();
     btn.disabled = false;
     btn.textContent = 'Ingresar al Sistema';
 
     if (!resp.ok) {
       cerrarSesionDocente();
-      msg.textContent = resp.error || 'PIN incorrecto o error de conexión.';
-      msg.classList.remove('hidden');
-      return;
+      return mostrarError(resp.error || 'No se pudo sincronizar. Intente nuevamente.');
     }
 
     mostrarPantallaDocente();
     refrescarTodasLasVistas();
-    avisarPinPorDefecto(resp);
+    avisarPinPorDefecto({ ...resp, pinPorDefecto: resp.pinPorDefecto || respSesion.pinPorDefecto });
+  });
+
+  // El servidor dejó de reconocer la sesión (venció o se cambió el PIN): pedir el PIN de nuevo.
+  window.addEventListener('sesion-expirada', () => {
+    mostrarPantallaLogin();
+    const msg = document.getElementById('msgLoginDocente');
+    if (msg) {
+      msg.textContent = 'Ingrese su PIN para volver a sincronizar con la nube (sus datos locales están a salvo).';
+      msg.classList.remove('hidden');
+    }
   });
 
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
@@ -354,6 +387,9 @@ function configurarLogin() {
   });
 
   document.getElementById('btnCerrarSesion').addEventListener('click', () => {
+    if (navigator.onLine && obtenerToken() && obtenerToken() !== 'local') {
+      llamarServidor('cerrarSesion').catch(() => {}); // invalida el token en el servidor
+    }
     cerrarSesionDocente();
     document.getElementById('loginPinDocente').value = '';
     mostrarPantallaLogin();
@@ -391,17 +427,24 @@ async function arrancar() {
   });
 
   window.addEventListener('online', async () => {
+    if (obtenerToken() === 'local') {
+      window.dispatchEvent(new CustomEvent('sesion-expirada'));
+      return;
+    }
     await procesarColaPendiente();
     actualizarEstadoRed();
   });
   window.addEventListener('offline', actualizarEstadoRed);
 
-  const pinGuardado = obtenerPinGuardado();
-  if (pinGuardado) {
+  if (obtenerToken()) {
     mostrarPantallaDocente();
     refrescarTodasLasVistas();
     if (navigator.onLine) {
       const respInicial = await sincronizarTodoDesdeNube();
+      if (respInicial.sinSesion) {
+        window.dispatchEvent(new CustomEvent('sesion-expirada'));
+        return;
+      }
       refrescarTodasLasVistas();
       avisarPinPorDefecto(respInicial);
     }

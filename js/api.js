@@ -5,33 +5,52 @@ import {
   obtenerColaOffline,
   guardarColaOffline,
   encolarOperacion,
-  obtenerPinGuardado
+  obtenerToken,
+  cerrarSesionDocente
 } from './storage.js';
 
-// Acciones públicas: NO se les adjunta el PIN docente.
-const ACCIONES_PUBLICAS = new Set(['consultarPortalEstudiante', 'verificarInforme']);
+// Acciones públicas: NO se les adjunta el token de sesión docente.
+const ACCIONES_PUBLICAS = new Set(['consultarPortalEstudiante', 'verificarInforme', 'iniciarSesion']);
 const CLAVE_COLA_ERRORES = 'reg_pedagogico_cola_errores_v1';
 
 let procesandoCola = false;
 
+// 'local' = ingreso sin internet: todavía no hay sesión en la nube.
+const tokenNube = () => {
+  const t = obtenerToken();
+  return t === 'local' ? '' : t;
+};
+
 export async function llamarServidor(action, extraData = {}) {
   const payload = { action, ...extraData };
-  if (!ACCIONES_PUBLICAS.has(action)) payload.pin = obtenerPinGuardado();
+  if (!ACCIONES_PUBLICAS.has(action)) payload.token = tokenNube();
 
   const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(payload)
   });
-  return await res.json();
+  const data = await res.json();
+  if (data && data.sesionInvalida) {
+    // El servidor ya no reconoce la sesión: se cierra y la app pide el PIN de nuevo.
+    cerrarSesionDocente();
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sesion-expirada'));
+  }
+  return data;
+}
+
+export function iniciarSesionServidor(pin) {
+  return llamarServidor('iniciarSesion', { pin });
 }
 
 function esErrorDePin(resp) {
-  return Boolean(resp && resp.error && /PIN|intentos|ocupado/i.test(String(resp.error)));
+  if (resp && resp.sesionInvalida) return true;
+  return Boolean(resp && resp.error && /PIN|intentos|ocupado|sesi[oó]n/i.test(String(resp.error)));
 }
 
 export async function sincronizarTodoDesdeNube() {
   if (!navigator.onLine) return { ok: false, offline: true };
+  if (!tokenNube()) return { ok: false, sinSesion: true, error: 'Sin sesión. Ingrese su PIN.' };
   await procesarColaPendiente();
 
   const resp = await llamarServidor('obtenerTodo');
@@ -51,7 +70,7 @@ export async function sincronizarTodoDesdeNube() {
 }
 
 export async function enviarConRespaldoOffline(action, extraData = {}) {
-  if (!navigator.onLine) {
+  if (!navigator.onLine || !tokenNube()) {
     encolarOperacion({ action, extraData });
     return { ok: true, encolado: true };
   }
@@ -79,7 +98,7 @@ export async function enviarConRespaldoOffline(action, extraData = {}) {
 }
 
 export async function procesarColaPendiente() {
-  if (procesandoCola || !navigator.onLine) return 0;
+  if (procesandoCola || !navigator.onLine || !tokenNube()) return 0;
   const cola = obtenerColaOffline();
   if (!cola.length) return 0;
 

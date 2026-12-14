@@ -1,0 +1,23 @@
+# Registro de Calificaciones 2027 — guía rápida
+
+## Estructura
+- `index.html`, `js/`, `css/`, `vendor/` → la app (PWA, funciona sin internet).
+- `backend/codigo.gs` → copia del código de Google Apps Script. **Es la fuente de verdad en el repo**:
+  cuando lo cambies, pégalo en Apps Script y crea una *nueva versión* del despliegue.
+- `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
+  (si fallan, el flujo se detiene y no se publica).
+
+## Seguridad (resumen)
+- El PIN se envía **una sola vez** al iniciar sesión; después se usa un token temporal (6 h sin uso).
+- Sin internet, el PIN se verifica localmente con un derivado (nunca se guarda el PIN).
+- 5 intentos fallidos de PIN bloquean 15 minutos (también por CI en el portal de familias).
+- Si olvidas el PIN o quedas bloqueado, en Apps Script ejecuta:
+  - `desbloquearPinDocente` → quita el bloqueo.
+  - `restablecerPinPorDefecto` → vuelve al PIN `2026` y cierra todas las sesiones.
+
+## Respaldo
+- Administración → Respaldos: JSON local y copia del Sheet en Drive. Para el respaldo semanal
+  automático ejecuta una vez `instalarRespaldoAutomatico` en Apps Script.
+
+## Si agregas clases de Tailwind nuevas
+El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `npm run build:css`.

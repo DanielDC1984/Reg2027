@@ -1,6 +1,7 @@
 const KEYS_LOCAL = {
   DB: 'reg_pedagogico_db_v1',
-  PIN: 'reg_pedagogico_pin_v1',
+  PIN: 'reg_pedagogico_pin_v1',     // heredado: ya no se guarda el PIN
+  TOKEN: 'reg_pedagogico_token_v1',
   QUEUE: 'reg_pedagogico_cola_v1'
 };
 
@@ -38,16 +39,18 @@ export function limpiarDBLocal() {
   localStorage.removeItem(KEYS_LOCAL.DB);
 }
 
-export function obtenerPinGuardado() {
-  return localStorage.getItem(KEYS_LOCAL.PIN) || '';
+export function obtenerToken() {
+  return localStorage.getItem(KEYS_LOCAL.TOKEN) || '';
 }
 
-export function guardarPin(pin) {
-  localStorage.setItem(KEYS_LOCAL.PIN, pin);
+export function guardarToken(token) {
+  localStorage.setItem(KEYS_LOCAL.TOKEN, token);
 }
 
+// Cierra la sesión local. Conserva los datos del cuaderno y la cola de cambios pendientes.
 export function cerrarSesionDocente() {
-  localStorage.removeItem(KEYS_LOCAL.PIN);
+  localStorage.removeItem(KEYS_LOCAL.TOKEN);
+  localStorage.removeItem(KEYS_LOCAL.PIN); // PIN en texto plano de versiones anteriores
 }
 
 export function obtenerColaOffline() {
