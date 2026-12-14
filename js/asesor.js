@@ -48,9 +48,12 @@ function tieneNumero(val) {
   return !isNaN(Number(String(val).replace(',', '.')));
 }
 
+function redondearDosDecimales(num) {
+  return Math.round(Number(num) * 100) / 100;
+}
+
 function formatearHastaDosDecimales(num) {
-  const redondeadoDos = Math.round(Number(num) * 100) / 100;
-  return String(redondeadoDos).replace('.', ',');
+  return redondearDosDecimales(num).toFixed(2).replace('.', ',');
 }
 
 export function inicializarModuloAsesor() {
@@ -217,9 +220,8 @@ function calcularDatosCentralizador(db, idCol, idCur) {
       };
     }
 
-    // Promedio exclusivo para el cuadro de Mejores Promedios (hasta 2 decimales)
     const promedioHonorNum = paExactosPorArea.length
-      ? (paExactosPorArea.reduce((a, b) => a + b, 0) / paExactosPorArea.length)
+      ? redondearDosDecimales(paExactosPorArea.reduce((a, b) => a + b, 0) / paExactosPorArea.length)
       : '';
 
     return {
