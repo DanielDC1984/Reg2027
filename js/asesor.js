@@ -39,12 +39,18 @@ function sanearNotaCien(raw) {
 
 function esMenor51(val) {
   if (val === '' || val === null || val === undefined || val === '—') return false;
-  const n = Number(val);
+  const n = Number(String(val).replace(',', '.'));
   return !isNaN(n) && n < 51;
 }
 
 function tieneNumero(val) {
-  return val !== '' && val !== null && val !== undefined && !isNaN(Number(val));
+  if (val === '' || val === null || val === undefined) return false;
+  return !isNaN(Number(String(val).replace(',', '.')));
+}
+
+function formatearHastaDosDecimales(num) {
+  const redondeadoDos = Math.round(Number(num) * 100) / 100;
+  return String(redondeadoDos).replace('.', ',');
 }
 
 export function inicializarModuloAsesor() {
@@ -99,7 +105,6 @@ function obtenerColsAreaSeleccionadas() {
   return sel.length ? sel : ['t1', 't2', 't3', 'pa'];
 }
 
-// Determina si el curso está en 1er, 2do o 3er trimestre según exista al menos una nota en T3 o T2
 function obtenerDivisorTrimestresCurso(db, idCur, areasCurso) {
   const idsArea = new Set(areasCurso.map(a => String(a.ID_AREA_ASESOR)));
   const idsEst = new Set(
@@ -156,6 +161,7 @@ function calcularDatosCentralizador(db, idCol, idCur) {
   const filas = estudiantes.map(est => {
     const porArea = {};
     const notasPorPeriodo = { t1: [], t2: [], t3: [], pa: [] };
+    const paExactosPorArea = [];
 
     areasTodas.forEach(area => {
       const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`) || { t1: '', t2: '', t3: '' };
@@ -166,6 +172,15 @@ function calcularDatosCentralizador(db, idCol, idCur) {
         if (tieneNumero(reg[k])) notasPorPeriodo[k].push(Number(reg[k]));
       });
       if (tieneNumero(pa)) notasPorPeriodo.pa.push(Number(pa));
+
+      const hayAlgoArea = tieneNumero(reg.t1) || tieneNumero(reg.t2) || tieneNumero(reg.t3);
+      if (hayAlgoArea) {
+        const v1 = tieneNumero(reg.t1) ? Number(reg.t1) : 0;
+        const v2 = tieneNumero(reg.t2) ? Number(reg.t2) : 0;
+        const v3 = tieneNumero(reg.t3) ? Number(reg.t3) : 0;
+        const sumaArea = divisorTrimestres >= 3 ? (v1 + v2 + v3) : (divisorTrimestres === 2 ? (v1 + v2) : v1);
+        paExactosPorArea.push(sumaArea / divisorTrimestres);
+      }
     });
 
     const resumenPeriodosEst = {};
@@ -202,11 +217,17 @@ function calcularDatosCentralizador(db, idCol, idCur) {
       };
     }
 
-    const promGeneral = resumenPeriodosEst.pa.prom !== ''
-      ? Number(resumenPeriodosEst.pa.prom).toFixed(2)
+    // Promedio exclusivo para el cuadro de Mejores Promedios (hasta 2 decimales)
+    const promedioHonorNum = paExactosPorArea.length
+      ? (paExactosPorArea.reduce((a, b) => a + b, 0) / paExactosPorArea.length)
       : '';
 
-    return { estudiante: est, porArea, resumenPeriodosEst, promGeneral };
+    return {
+      estudiante: est,
+      porArea,
+      resumenPeriodosEst,
+      promedioHonorNum
+    };
   });
 
   const promediosPorArea = {};
@@ -236,7 +257,7 @@ function calcularDatosCentralizador(db, idCol, idCur) {
   });
 
   const promsEstudiantes = filas
-    .map(f => f.promGeneral)
+    .map(f => f.resumenPeriodosEst.pa?.prom)
     .filter(tieneNumero)
     .map(Number);
   const promedioGeneralCurso = promsEstudiantes.length
@@ -244,8 +265,8 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     : '—';
 
   const mejoresPromedios = [...filas]
-    .filter(f => tieneNumero(f.promGeneral) && Number(f.promGeneral) > 0)
-    .sort((a, b) => Number(b.promGeneral) - Number(a.promGeneral))
+    .filter(f => tieneNumero(f.promedioHonorNum) && Number(f.promedioHonorNum) > 0)
+    .sort((a, b) => Number(b.promedioHonorNum) - Number(a.promedioHonorNum))
     .slice(0, 10);
 
   return {
@@ -483,7 +504,7 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
         <tr class="border-b border-slate-200 hover:bg-slate-50">
           <td class="py-1.5 px-2 text-center font-black text-slate-700 border-r border-slate-200">${i + 1}</td>
           <td class="py-1.5 px-3 font-semibold text-slate-800 border-r border-slate-200">${esc(mayus(m.estudiante.APELLIDOS_NOMBRES))}</td>
-          <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promGeneral) ? 'text-rose-600' : 'text-indigo-950'}">${Number(m.promGeneral).toFixed(2).replace('.', ',')}</td>
+          <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promedioHonorNum) ? 'text-rose-600' : 'text-indigo-950'}">${formatearHastaDosDecimales(m.promedioHonorNum)}</td>
         </tr>
       `).join('')
     : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Ingrese notas trimestrales para calcular los mejores promedios.</td></tr>`;
