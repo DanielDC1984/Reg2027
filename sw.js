@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reg-calificaciones-20261214-031220-ed509d1';
+const CACHE_NAME = 'reg-calificaciones-20261214-032144-cbc87e2';
 const ASSETS = [
   './',
   './index.html',
