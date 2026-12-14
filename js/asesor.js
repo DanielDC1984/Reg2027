@@ -164,7 +164,6 @@ function calcularDatosCentralizador(db, idCol, idCur) {
   const filas = estudiantes.map(est => {
     const porArea = {};
     const notasPorPeriodo = { t1: [], t2: [], t3: [], pa: [] };
-    const paExactosPorArea = [];
 
     areasTodas.forEach(area => {
       const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`) || { t1: '', t2: '', t3: '' };
@@ -175,15 +174,6 @@ function calcularDatosCentralizador(db, idCol, idCur) {
         if (tieneNumero(reg[k])) notasPorPeriodo[k].push(Number(reg[k]));
       });
       if (tieneNumero(pa)) notasPorPeriodo.pa.push(Number(pa));
-
-      const hayAlgoArea = tieneNumero(reg.t1) || tieneNumero(reg.t2) || tieneNumero(reg.t3);
-      if (hayAlgoArea) {
-        const v1 = tieneNumero(reg.t1) ? Number(reg.t1) : 0;
-        const v2 = tieneNumero(reg.t2) ? Number(reg.t2) : 0;
-        const v3 = tieneNumero(reg.t3) ? Number(reg.t3) : 0;
-        const sumaArea = divisorTrimestres >= 3 ? (v1 + v2 + v3) : (divisorTrimestres === 2 ? (v1 + v2) : v1);
-        paExactosPorArea.push(sumaArea / divisorTrimestres);
-      }
     });
 
     const resumenPeriodosEst = {};
@@ -206,12 +196,13 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     const p3 = tieneNumero(resumenPeriodosEst.t3.prom) ? Number(resumenPeriodosEst.t3.prom) : 0;
     const hayAlgoEnTrimestres = notasPorPeriodo.t1.length > 0 || notasPorPeriodo.t2.length > 0 || notasPorPeriodo.t3.length > 0;
 
+    const sumaTrimActivos = divisorTrimestres >= 3
+      ? (p1 + p2 + p3)
+      : (divisorTrimestres === 2 ? (p1 + p2) : p1);
+
     if (!hayAlgoEnTrimestres) {
       resumenPeriodosEst.pa = { prom: '', rep: '' };
     } else {
-      const sumaTrimActivos = divisorTrimestres >= 3
-        ? (p1 + p2 + p3)
-        : (divisorTrimestres === 2 ? (p1 + p2) : p1);
       const promAnualEst = Math.round(sumaTrimActivos / divisorTrimestres);
       const cantRepAnual = notasPorPeriodo.pa.filter(v => v < 51).length;
       resumenPeriodosEst.pa = {
@@ -220,8 +211,9 @@ function calcularDatosCentralizador(db, idCol, idCur) {
       };
     }
 
-    const promedioHonorNum = paExactosPorArea.length
-      ? redondearDosDecimales(paExactosPorArea.reduce((a, b) => a + b, 0) / paExactosPorArea.length)
+    // Cálculo exclusivo para Mejores Promedios usando únicamente PROM T1, PROM T2 y PROM T3
+    const promedioHonorNum = hayAlgoEnTrimestres
+      ? redondearDosDecimales(sumaTrimActivos / divisorTrimestres)
       : '';
 
     return {
