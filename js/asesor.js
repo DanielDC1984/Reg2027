@@ -37,6 +37,12 @@ function sanearNotaCien(raw) {
   return Math.max(0, Math.min(100, Math.round(num)));
 }
 
+function esMenor51(val) {
+  if (val === '' || val === null || val === undefined || val === '—') return false;
+  const n = Number(val);
+  return !isNaN(n) && n < 51;
+}
+
 export function inicializarModuloAsesor() {
   asignarEventosAsesor();
   refrescarFiltrosAsesor();
@@ -221,6 +227,23 @@ function etiquetaResumenPeriodo(k) {
   return k === 'pa' ? 'AN' : k.toUpperCase();
 }
 
+function clasesNotaInput(val) {
+  if (val === '' || val === null || val === undefined) return 'text-slate-800';
+  return esMenor51(val) ? 'text-rose-600' : 'text-slate-800';
+}
+
+function clasesPA(val) {
+  if (val === '' || val === null || val === undefined) return 'text-slate-400';
+  return esMenor51(val) ? 'text-rose-600 font-black' : 'text-slate-900 font-black';
+}
+
+function clasesPromResumen(val) {
+  if (val === '' || val === null || val === undefined) return 'text-slate-400 bg-emerald-50/30';
+  return esMenor51(val)
+    ? 'text-rose-700 font-black bg-rose-50'
+    : 'text-emerald-950 font-black bg-emerald-50/70';
+}
+
 function renderizarGrillaAsesor(db, idCol, idCur) {
   const cont = document.getElementById('contenedorTablaAsesor');
   if (!cont) return;
@@ -302,11 +325,9 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
       colsArea.forEach(c => {
         if (c === 'pa') {
           const valPA = reg.pa;
-          const clsPA = valPA === '' ? 'text-slate-400' : (Number(valPA) < 51 ? 'text-rose-600 font-black' : 'text-slate-900 font-black');
-          celdas += `<td data-pa-celda="${esc(est.ID_EST)}__${esc(area.ID_AREA_ASESOR)}" class="py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clsPA}">${valPA}</td>`;
+          celdas += `<td data-pa-celda="${esc(est.ID_EST)}__${esc(area.ID_AREA_ASESOR)}" class="py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}">${valPA}</td>`;
         } else {
           const val = reg[c];
-          const clsInput = val !== '' && Number(val) < 51 ? 'text-rose-600' : 'text-slate-800';
           celdas += `
             <td class="p-0 text-center border-r border-slate-200 min-w-[50px]">
               <input type="text" inputmode="numeric" maxlength="3" autocomplete="off"
@@ -315,7 +336,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
                 data-asesor-trim="${c}"
                 data-row="${rIdx}" data-col="${cIdx++}"
                 value="${val}"
-                class="celda-nota-asesor w-full h-7 px-0 text-center bg-transparent text-[11px] font-bold outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-600 ${clsInput}">
+                class="celda-nota-asesor w-full h-7 px-0 text-center bg-transparent text-[11px] font-bold outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-600 ${clasesNotaInput(val)}">
             </td>
           `;
         }
@@ -324,10 +345,9 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
 
     colsArea.forEach(k => {
       const resP = f.resumenPeriodosEst[k] || { prom: '', rep: '' };
-      const clsProm = resP.prom === '' ? 'text-slate-400 bg-emerald-50/30' : (Number(resP.prom) < 51 ? 'text-rose-700 font-black bg-rose-50' : 'text-emerald-950 font-black bg-emerald-50/70');
       const clsRep = resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white';
       celdas += `
-        <td data-prom-celda="${esc(est.ID_EST)}__${k}" class="py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clsProm}">${resP.prom}</td>
+        <td data-prom-celda="${esc(est.ID_EST)}__${k}" class="py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}">${resP.prom}</td>
         <td data-rep-celda="${esc(est.ID_EST)}__${k}" class="py-0.5 px-1 text-center border-r border-slate-300 min-w-[30px] text-[11px] ${clsRep}">${resP.rep}</td>
       `;
     });
@@ -342,12 +362,16 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
   areas.forEach(area => {
     const pArea = datos.promediosPorArea[area.ID_AREA_ASESOR] || {};
     colsArea.forEach(c => {
-      filaPromedios += `<td class="py-1.5 px-1 text-center border-r border-slate-300 ${c === 'pa' ? 'bg-slate-300' : ''}">${pArea[c] ?? '—'}</td>`;
+      const vProm = pArea[c] ?? '—';
+      const rojo = esMenor51(vProm);
+      filaPromedios += `<td class="py-1.5 px-1 text-center border-r border-slate-300 ${c === 'pa' ? 'bg-slate-300' : ''} ${rojo ? 'text-rose-600 font-black' : 'text-slate-900 font-black'}">${vProm}</td>`;
     });
   });
   colsArea.forEach(k => {
+    const vRes = datos.promediosResumenCurso[k] ?? '—';
+    const rojoRes = esMenor51(vRes);
     filaPromedios += `
-      <td class="py-1.5 px-1 text-center bg-emerald-800 text-white border-r border-emerald-700">${datos.promediosResumenCurso[k] ?? '—'}</td>
+      <td class="py-1.5 px-1 text-center bg-slate-300 border-r border-slate-400 font-black ${rojoRes ? 'text-rose-600' : 'text-slate-900'}">${vRes}</td>
       <td class="py-1.5 px-1 text-center bg-slate-300 border-r border-slate-400"></td>
     `;
   });
@@ -382,48 +406,49 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
   const gestion = colegio ? mayus(colegio.GESTION || '') : '';
   const nombreCurso = curso ? mayus(curso.CURSO || '') : '';
+  const rojoPromGral = esMenor51(datos.promedioGeneralCurso);
 
   const filasMaterias = areas.length
     ? areas.map((a, idx) => `
-        <tr class="border-b border-slate-200">
-          <td class="py-1 px-2 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">${idx + 1}</td>
-          <td class="py-1 px-2 text-center font-black text-indigo-950 border-r border-slate-200">${esc(a.SIGLA)}</td>
-          <td class="py-1 px-2.5 font-semibold text-slate-800 border-r border-slate-200">${esc(a.NOMBRE)}</td>
-          <td class="py-1 px-2 text-center whitespace-nowrap">
-            <button type="button" data-asesor-subir="${esc(a.ID_AREA_ASESOR)}" ${idx === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▲</button>
-            <button type="button" data-asesor-bajar="${esc(a.ID_AREA_ASESOR)}" ${idx === areas.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▼</button>
-            <button type="button" data-asesor-jalar="${esc(a.ID_AREA_ASESOR)}" class="px-1.5 py-0.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100 rounded">⚡</button>
-            <button type="button" data-asesor-edit-area="${esc(a.ID_AREA_ASESOR)}" class="px-1.5 py-0.5 text-[11px] font-bold text-indigo-600 hover:bg-indigo-100 rounded">✏️</button>
-            <button type="button" data-asesor-del-area="${esc(a.ID_AREA_ASESOR)}" class="px-1.5 py-0.5 text-xs font-black text-rose-600 hover:bg-rose-100 rounded">×</button>
+        <tr class="border-b border-slate-200 hover:bg-slate-50">
+          <td class="py-1.5 px-2 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">${idx + 1}</td>
+          <td class="py-1.5 px-2 text-center font-black text-indigo-950 border-r border-slate-200 whitespace-nowrap">${esc(a.SIGLA)}</td>
+          <td class="py-1.5 px-3 font-semibold text-slate-800 border-r border-slate-200">${esc(a.NOMBRE)}</td>
+          <td class="py-1.5 px-2 text-center whitespace-nowrap">
+            <button type="button" data-asesor-subir="${esc(a.ID_AREA_ASESOR)}" ${idx === 0 ? 'disabled' : ''} title="Subir" class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▲</button>
+            <button type="button" data-asesor-bajar="${esc(a.ID_AREA_ASESOR)}" ${idx === areas.length - 1 ? 'disabled' : ''} title="Bajar" class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▼</button>
+            <button type="button" data-asesor-jalar="${esc(a.ID_AREA_ASESOR)}" title="Jalar notas" class="px-1.5 py-0.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100 rounded">⚡</button>
+            <button type="button" data-asesor-edit-area="${esc(a.ID_AREA_ASESOR)}" title="Editar" class="px-1.5 py-0.5 text-[11px] font-bold text-indigo-600 hover:bg-indigo-100 rounded">✏️</button>
+            <button type="button" data-asesor-del-area="${esc(a.ID_AREA_ASESOR)}" title="Eliminar" class="px-1.5 py-0.5 text-xs font-black text-rose-600 hover:bg-rose-100 rounded">×</button>
           </td>
         </tr>
       `).join('')
-    : `<tr><td colspan="4" class="py-3 px-3 text-center text-slate-400 italic">Sin áreas registradas en este curso.</td></tr>`;
+    : `<tr><td colspan="4" class="py-4 px-3 text-center text-slate-400 italic">Sin áreas registradas en este curso.</td></tr>`;
 
   const filasTop = datos.mejoresPromedios.length
     ? datos.mejoresPromedios.map((m, i) => `
-        <tr class="border-b border-slate-200">
-          <td class="py-1 px-2 text-center font-black text-slate-700 border-r border-slate-200">${i + 1}</td>
-          <td class="py-1 px-2.5 font-semibold text-slate-800 border-r border-slate-200">${esc(mayus(m.estudiante.APELLIDOS_NOMBRES))}</td>
-          <td class="py-1 px-2 text-center font-black text-indigo-950">${Number(m.promGeneral).toFixed(2).replace('.', ',')}</td>
+        <tr class="border-b border-slate-200 hover:bg-slate-50">
+          <td class="py-1.5 px-2 text-center font-black text-slate-700 border-r border-slate-200">${i + 1}</td>
+          <td class="py-1.5 px-3 font-semibold text-slate-800 border-r border-slate-200">${esc(mayus(m.estudiante.APELLIDOS_NOMBRES))}</td>
+          <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promGeneral) ? 'text-rose-600' : 'text-indigo-950'}">${Number(m.promGeneral).toFixed(2).replace('.', ',')}</td>
         </tr>
       `).join('')
-    : `<tr><td colspan="3" class="py-3 px-3 text-center text-slate-400 italic">Ingrese notas trimestrales para calcular los mejores promedios.</td></tr>`;
+    : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Ingrese notas trimestrales para calcular los mejores promedios.</td></tr>`;
 
   cont.innerHTML = `
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-      <div class="lg:col-span-6 bg-white border border-slate-300 rounded-xl overflow-hidden shadow-xs">
-        <div class="bg-slate-800 text-white px-3 py-1.5 text-xs font-black tracking-wide">
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+      <div class="xl:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+        <div class="bg-slate-800 text-white px-3.5 py-2 text-xs font-black tracking-wide">
           ÁREAS / MATERIAS DEL CURSO (${areas.length})
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs border-collapse">
             <thead class="bg-slate-100 text-slate-800 border-b border-slate-300">
               <tr>
-                <th class="py-1 px-2 text-center border-r border-slate-300 w-9">#</th>
-                <th class="py-1 px-2 text-center border-r border-slate-300 w-16">SIGLA</th>
-                <th class="py-1 px-2.5 text-left border-r border-slate-300">ÁREA / MATERIA</th>
-                <th class="py-1 px-2 text-center w-28">ACCIONES</th>
+                <th class="py-1.5 px-2 text-center border-r border-slate-300 w-10">#</th>
+                <th class="py-1.5 px-2 text-center border-r border-slate-300 w-16">SIGLA</th>
+                <th class="py-1.5 px-3 text-left border-r border-slate-300">ÁREA / MATERIA</th>
+                <th class="py-1.5 px-2 text-center w-28">ACCIONES</th>
               </tr>
             </thead>
             <tbody>${filasMaterias}</tbody>
@@ -431,35 +456,37 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
         </div>
       </div>
 
-      <div class="lg:col-span-6 space-y-2">
-        <div class="bg-white border border-slate-300 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+      <div class="xl:col-span-6 space-y-3">
+        <div class="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
           <div class="text-xs font-black text-slate-900">GESTIÓN ${esc(gestion)} • CURSO: ${esc(nombreCurso)}</div>
-          <div class="text-xs font-extrabold text-slate-700">
-            PROMEDIO GENERAL: <span class="font-black text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">${esc(datos.promedioGeneralCurso)}</span>
+          <div class="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+            <span>PROMEDIO GENERAL:</span>
+            <span class="font-black text-sm px-2.5 py-0.5 rounded-lg border ${rojoPromGral ? 'text-rose-700 bg-rose-50 border-rose-200' : 'text-emerald-800 bg-emerald-50 border-emerald-200'}">${esc(datos.promedioGeneralCurso)}</span>
           </div>
         </div>
 
-        <div class="bg-white border border-slate-300 rounded-xl overflow-hidden shadow-xs">
-          <div class="bg-indigo-950 text-white px-3 py-1.5 text-xs font-black tracking-wide">
+        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+          <div class="bg-indigo-950 text-white px-3.5 py-2 text-xs font-black tracking-wide">
             MEJORES PROMEDIOS
           </div>
-          <table class="w-full text-xs border-collapse">
-            <thead class="bg-slate-100 text-slate-800 border-b border-slate-300">
-              <tr>
-                <th class="py-1 px-2 text-center border-r border-slate-300 w-10">N°</th>
-                <th class="py-1 px-2.5 text-left border-r border-slate-300">APELLIDOS Y NOMBRES</th>
-                <th class="py-1 px-2 text-center w-20">P. A.</th>
-              </tr>
-            </thead>
-            <tbody>${filasTop}</tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+              <thead class="bg-slate-100 text-slate-800 border-b border-slate-300">
+                <tr>
+                  <th class="py-1.5 px-2 text-center border-r border-slate-300 w-10">N°</th>
+                  <th class="py-1.5 px-3 text-left border-r border-slate-300">APELLIDOS Y NOMBRES</th>
+                  <th class="py-1.5 px-2 text-center w-24">P. A.</th>
+                </tr>
+              </thead>
+              <tbody>${filasTop}</tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
   `;
 }
 
-// Busca la celda editable más cercana en la dirección indicada (saltando PA, PROM y REP)
 function moverAceldaEditable(contTabla, rInicio, cInicio, dir) {
   const maxRows = contTabla.querySelectorAll('tbody tr').length - 1;
   const inputs = Array.from(contTabla.querySelectorAll('input.celda-nota-asesor'));
@@ -501,9 +528,7 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
     if (paCelda) {
       const valPA = filaEst.porArea[idArea]?.pa ?? '';
       paCelda.textContent = valPA;
-      paCelda.className = `py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${
-        valPA === '' ? 'text-slate-400' : (Number(valPA) < 51 ? 'text-rose-600 font-black' : 'text-slate-900 font-black')
-      }`;
+      paCelda.className = `py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}`;
     }
 
     ['t1', 't2', 't3', 'pa'].forEach(k => {
@@ -512,9 +537,7 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
       const promEl = contTabla.querySelector(`[data-prom-celda="${idEst}__${k}"]`);
       if (promEl) {
         promEl.textContent = resP.prom;
-        promEl.className = `py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${
-          resP.prom === '' ? 'text-slate-400 bg-emerald-50/30' : (Number(resP.prom) < 51 ? 'text-rose-700 font-black bg-rose-50' : 'text-emerald-950 font-black bg-emerald-50/70')
-        }`;
+        promEl.className = `py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}`;
       }
       const repEl = contTabla.querySelector(`[data-rep-celda="${idEst}__${k}"]`);
       if (repEl) {
@@ -524,6 +547,35 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
         }`;
       }
     });
+
+    // Actualizar fila inferior de promedios por área
+    const areas = datos.areasTodas;
+    const colsArea = obtenerColsAreaSeleccionadas();
+    const filaPromTr = contTabla.querySelector('tbody tr:last-child');
+    if (filaPromTr) {
+      const celdasProm = filaPromTr.querySelectorAll('td');
+      let idxTd = 1;
+      areas.forEach(area => {
+        const pA = datos.promediosPorArea[area.ID_AREA_ASESOR] || {};
+        colsArea.forEach(c => {
+          const td = celdasProm[idxTd++];
+          if (td) {
+            const v = pA[c] ?? '—';
+            td.textContent = v;
+            td.className = `py-1.5 px-1 text-center border-r border-slate-300 ${c === 'pa' ? 'bg-slate-300' : ''} ${esMenor51(v) ? 'text-rose-600 font-black' : 'text-slate-900 font-black'}`;
+          }
+        });
+      });
+      colsArea.forEach(k => {
+        const tdProm = celdasProm[idxTd++];
+        if (tdProm) {
+          const v = datos.promediosResumenCurso[k] ?? '—';
+          tdProm.textContent = v;
+          tdProm.className = `py-1.5 px-1 text-center bg-slate-300 border-r border-slate-400 font-black ${esMenor51(v) ? 'text-rose-600' : 'text-slate-900'}`;
+        }
+        idxTd++;
+      });
+    }
   }
 
   renderizarPieInferiorAsesor(db, idCol, idCur);
@@ -768,7 +820,7 @@ function asignarEventosAsesor() {
     });
   });
 
-  document.getElementById('vistaAsesor')?.addEventListener('click', async (e) => {
+  const manejarAccionArea = async (e) => {
     const db = obtenerDBLocal();
     const idCol = document.getElementById('asesorSelectColegio').value;
     const idCur = document.getElementById('asesorSelectCurso').value;
@@ -846,7 +898,10 @@ function asignarEventosAsesor() {
         await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: lote });
       }
     }
-  });
+  };
+
+  document.getElementById('contenedorTablaAsesor')?.addEventListener('click', manejarAccionArea);
+  document.getElementById('pieInferiorAsesor')?.addEventListener('click', manejarAccionArea);
 
   const contTabla = document.getElementById('contenedorTablaAsesor');
 
@@ -857,9 +912,10 @@ function asignarEventosAsesor() {
     if (textoLimpio !== e.target.value) {
       e.target.value = textoLimpio;
     }
+    e.target.classList.remove('text-rose-600', 'text-slate-800');
+    e.target.classList.add(esMenor51(textoLimpio) ? 'text-rose-600' : 'text-slate-800');
   });
 
-  // Movimiento directo en un solo paso entre celdas editables (saltando promedios)
   contTabla?.addEventListener('keydown', (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const r = Number(e.target.dataset.row);
@@ -925,11 +981,12 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Guarda y actualiza cálculos sin destruir el input activo
   contTabla?.addEventListener('change', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const val = sanearNotaCien(e.target.value);
     e.target.value = val === '' ? '' : String(val);
+    e.target.classList.remove('text-rose-600', 'text-slate-800');
+    e.target.classList.add(esMenor51(e.target.value) ? 'text-rose-600' : 'text-slate-800');
 
     const idCol = document.getElementById('asesorSelectColegio').value;
     const idCur = document.getElementById('asesorSelectCurso').value;
