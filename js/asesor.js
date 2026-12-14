@@ -30,6 +30,14 @@ function mayus(v) {
   return String(v ?? '').trim().toUpperCase();
 }
 
+function sanearNotaCien(raw) {
+  const soloDigitos = String(raw ?? '').replace(/\D+/g, '');
+  if (soloDigitos === '') return '';
+  const num = Number(soloDigitos);
+  if (isNaN(num)) return '';
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
 export function inicializarModuloAsesor() {
   asignarEventosAsesor();
   refrescarFiltrosAsesor();
@@ -320,20 +328,19 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     th1 += `<th colspan="${colsArea.length}" title="${esc(area.NOMBRE)}" class="bg-indigo-950 text-white py-1 px-1.5 text-center border-r border-indigo-700 font-black text-xs">${esc(area.SIGLA)}</th>`;
     colsArea.forEach(c => {
       const esPA = c === 'pa';
-      th2 += `<th class="${esPA ? 'bg-slate-700 text-amber-300 font-black' : 'bg-slate-200 text-slate-800 font-bold'} py-1 px-1 text-center border-r border-slate-300 text-[10px] min-w-[36px]">${c.toUpperCase()}</th>`;
+      th2 += `<th class="${esPA ? 'bg-slate-700 text-amber-300 font-black' : 'bg-slate-200 text-slate-800 font-bold'} py-1 px-1 text-center border-r border-slate-300 text-[10px] min-w-[44px]">${c.toUpperCase()}</th>`;
     });
   });
 
-  // Encabezados PROM y REP en formato vertical y compacto (sin OBS)
   colsArea.forEach(k => {
     const etq = etiquetaResumenPeriodo(k);
     th1 += `
-      <th rowspan="2" class="bg-slate-800 text-white py-2 px-0.5 text-center border-r border-slate-600 min-w-[26px] align-bottom">
+      <th rowspan="2" class="bg-slate-800 text-white py-2 px-0.5 text-center border-r border-slate-600 min-w-[30px] align-bottom">
         <div class="flex flex-col items-center justify-end h-12">
           <span class="[writing-mode:vertical-rl] rotate-180 text-[9px] font-black tracking-wider leading-none">PROM ${etq}</span>
         </div>
       </th>
-      <th rowspan="2" class="bg-slate-700 text-amber-200 py-2 px-0.5 text-center border-r border-slate-600 min-w-[24px] align-bottom">
+      <th rowspan="2" class="bg-slate-700 text-amber-200 py-2 px-0.5 text-center border-r border-slate-600 min-w-[28px] align-bottom">
         <div class="flex flex-col items-center justify-end h-12">
           <span class="[writing-mode:vertical-rl] rotate-180 text-[9px] font-black tracking-wider leading-none">REP ${etq}</span>
         </div>
@@ -363,25 +370,25 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
           const valPA = reg.pa;
           const clsPA = valPA === '' ? 'text-slate-400' : (Number(valPA) < 51 ? 'text-rose-600 font-black' : 'text-slate-900 font-black');
           celdas += `
-            <td class="p-0 text-center bg-slate-100 border-r border-slate-300 min-w-[36px]">
+            <td class="p-0 text-center bg-slate-100 border-r border-slate-300 min-w-[44px]">
               <button type="button" tabindex="0"
                 data-asesor-celda="1" data-row="${rIdx}" data-col="${cIdx++}"
-                class="celda-grid-asesor w-full h-6.5 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsPA}">${valPA}</button>
+                class="celda-grid-asesor w-full h-7 px-1 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsPA}">${valPA}</button>
             </td>
           `;
         } else {
           const val = reg[c];
           const clsInput = val !== '' && Number(val) < 51 ? 'text-rose-600' : 'text-slate-800';
           celdas += `
-            <td class="p-0 text-center border-r border-slate-200 min-w-[36px]">
-              <input type="number" min="0" max="100" step="1"
+            <td class="p-0 text-center border-r border-slate-200 min-w-[44px]">
+              <input type="text" inputmode="numeric" maxlength="3" autocomplete="off"
                 data-asesor-celda="1"
                 data-asesor-est="${esc(est.ID_EST)}"
                 data-asesor-area="${esc(area.ID_AREA_ASESOR)}"
                 data-asesor-trim="${c}"
                 data-row="${rIdx}" data-col="${cIdx++}"
                 value="${val}"
-                class="celda-grid-asesor celda-nota-asesor w-full h-6.5 text-center bg-transparent text-xs font-bold outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-600 ${clsInput}">
+                class="celda-grid-asesor celda-nota-asesor w-full h-7 px-1 text-center bg-transparent text-[11px] font-bold tracking-tight outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-600 ${clsInput}">
             </td>
           `;
         }
@@ -393,15 +400,15 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
       const clsProm = resP.prom === '' ? 'text-slate-400 bg-emerald-50/30' : (Number(resP.prom) < 51 ? 'text-rose-700 font-black bg-rose-50' : 'text-emerald-950 font-black bg-emerald-50/70');
       const clsRep = resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white';
       celdas += `
-        <td class="p-0 text-center border-r border-slate-200 min-w-[34px]">
+        <td class="p-0 text-center border-r border-slate-200 min-w-[36px]">
           <button type="button" tabindex="0"
             data-asesor-celda="1" data-row="${rIdx}" data-col="${cIdx++}"
-            class="celda-grid-asesor w-full h-6.5 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsProm}">${resP.prom}</button>
+            class="celda-grid-asesor w-full h-7 px-0.5 text-center text-[11px] outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsProm}">${resP.prom}</button>
         </td>
-        <td class="p-0 text-center border-r border-slate-300 min-w-[28px]">
+        <td class="p-0 text-center border-r border-slate-300 min-w-[30px]">
           <button type="button" tabindex="0"
             data-asesor-celda="1" data-row="${rIdx}" data-col="${cIdx++}"
-            class="celda-grid-asesor w-full h-6.5 text-center text-xs outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsRep}">${resP.rep}</button>
+            class="celda-grid-asesor w-full h-7 px-0.5 text-center text-[11px] outline-none focus:bg-indigo-100 focus:ring-2 focus:ring-inset focus:ring-indigo-600 cursor-cell ${clsRep}">${resP.rep}</button>
         </td>
       `;
     });
@@ -772,7 +779,6 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Navegación estilo Excel arriba / abajo / izquierda / derecha sobre toda la cuadrícula
   const contTabla = document.getElementById('contenedorTablaAsesor');
   contTabla?.addEventListener('focusin', (e) => {
     const celda = e.target.closest('[data-asesor-celda="1"]');
@@ -786,12 +792,20 @@ function asignarEventosAsesor() {
     }
   });
 
+  // Limpiar caracteres no numéricos y acotar a 0..100 mientras se escribe
+  contTabla?.addEventListener('input', (e) => {
+    if (!e.target.classList.contains('celda-nota-asesor')) return;
+    const limpio = sanearNotaCien(e.target.value);
+    if (String(limpio) !== e.target.value) {
+      e.target.value = String(limpio);
+    }
+  });
+
   contTabla?.addEventListener('keydown', (e) => {
     const celda = e.target.closest('[data-asesor-celda="1"]');
     if (!celda) return;
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
 
-    // En inputs numéricos, evitar que ArrowUp/ArrowDown incrementen/decrementen el valor en vez de moverse
     e.preventDefault();
     const r = Number(celda.dataset.row);
     const c = Number(celda.dataset.col);
@@ -802,7 +816,6 @@ function asignarEventosAsesor() {
     else if (e.key === 'ArrowRight') moverFocoCeldaAsesor(contTabla, r, c + 1);
   });
 
-  // Pegar bloque de notas desde Excel
   contTabla?.addEventListener('paste', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
     const texto = (e.clipboardData || window.clipboardData).getData('text');
@@ -845,12 +858,10 @@ function asignarEventosAsesor() {
     }
   });
 
-  // Guardado individual al cambiar celda manteniendo la posición activa
   contTabla?.addEventListener('change', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
-    const raw = e.target.value.trim();
-    const val = raw === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(raw))));
-    e.target.value = val;
+    const val = sanearNotaCien(e.target.value);
+    e.target.value = val === '' ? '' : String(val);
 
     const rAct = Number(e.target.dataset.row);
     const cAct = Number(e.target.dataset.col);
