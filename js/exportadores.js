@@ -1536,13 +1536,16 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const marginBottom = 13;
   const anchoTotalHoja = pageWidth - marginX * 2;
 
-  const etiquetaFiltro = colsArea.map(c => (c === 'pa' ? 'ANUAL' : c.toUpperCase())).join(' + ');
+  const periodoEtiqueta = colsArea.includes('pa') && colsArea.length === 1
+    ? 'ANUAL'
+    : 'CENTRALIZADOR';
+
   dibujarBannerInstitucionalPDF(
     doc,
-    `CENTRALIZADOR DE NOTAS (${etiquetaFiltro})`,
+    'CENTRALIZADOR DE NOTAS',
     colegio,
     { CURSO: curso.CURSO, AREA: 'SECUNDARIA COMUNITARIA PRODUCTIVA' },
-    { NOMBRE: etiquetaFiltro },
+    { NOMBRE: periodoEtiqueta },
     docente,
     marginX,
     anchoTotalHoja
@@ -1607,7 +1610,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
             halign: 'center',
             fontStyle: esPA || reprob ? 'bold' : 'normal',
             fillColor: esPA ? [241, 245, 249] : [255, 255, 255],
-            textColor: [15, 23, 42]
+            textColor: reprob ? [220, 38, 38] : [15, 23, 42]
           }
         });
       });
@@ -1615,10 +1618,16 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
 
     colsArea.forEach(k => {
       const resP = f.resumenPeriodosEst[k] || { prom: '', rep: '' };
+      const promReprob = resP.prom !== '' && Number(resP.prom) < 51;
       fila.push(
         {
           content: resP.prom !== '' ? String(resP.prom) : '',
-          styles: { halign: 'center', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] }
+          styles: {
+            halign: 'center',
+            fontStyle: 'bold',
+            fillColor: [226, 232, 240],
+            textColor: promReprob ? [220, 38, 38] : [15, 23, 42]
+          }
         },
         {
           content: resP.rep !== '' ? String(resP.rep) : '',
@@ -1626,7 +1635,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
             halign: 'center',
             fontStyle: 'bold',
             fillColor: resP.rep !== '' ? [241, 245, 249] : [255, 255, 255],
-            textColor: [15, 23, 42]
+            textColor: resP.rep !== '' ? [220, 38, 38] : [15, 23, 42]
           }
         }
       );
@@ -1644,21 +1653,37 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   areas.forEach(a => {
     const pA = datos.promediosPorArea[a.ID_AREA_ASESOR] || {};
     colsArea.forEach(c => {
+      const vProm = pA[c] ?? '—';
+      const reprob = vProm !== '—' && Number(vProm) < 51;
       filaProm.push({
-        content: String(pA[c] ?? '—'),
-        styles: { halign: 'center', fontStyle: 'bold', fillColor: c === 'pa' ? [203, 213, 225] : [226, 232, 240] }
+        content: String(vProm),
+        styles: {
+          halign: 'center',
+          fontStyle: 'bold',
+          fillColor: c === 'pa' ? [203, 213, 225] : [226, 232, 240],
+          textColor: reprob ? [220, 38, 38] : [15, 23, 42]
+        }
       });
     });
   });
   colsArea.forEach(k => {
+    const vRes = datos.promediosResumenCurso[k] ?? '—';
+    const reprob = vRes !== '—' && Number(vRes) < 51;
     filaProm.push(
-      { content: String(datos.promediosResumenCurso[k] ?? '—'), styles: { halign: 'center', fontStyle: 'bold', fillColor: [203, 213, 225] } },
+      {
+        content: String(vRes),
+        styles: {
+          halign: 'center',
+          fontStyle: 'bold',
+          fillColor: [203, 213, 225],
+          textColor: reprob ? [220, 38, 38] : [15, 23, 42]
+        }
+      },
       { content: '', styles: { fillColor: [226, 232, 240] } }
     );
   });
   body.push(filaProm);
 
-  // Todo el ancho útil disponible para la sábana completa
   const totalColsNotas = areas.length * colsArea.length + colsArea.length * 2;
   const wNum = 6;
   const wNombre = totalColsNotas > 40 ? 58 : 66;
