@@ -52,7 +52,7 @@ function redondearDosDecimales(num) {
   return Math.round(Number(num) * 100) / 100;
 }
 
-function formatearHastaDosDecimales(num) {
+function formatearDosDecimales(num) {
   return redondearDosDecimales(num).toFixed(2).replace('.', ',');
 }
 
@@ -194,16 +194,18 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     const p1 = tieneNumero(resumenPeriodosEst.t1.prom) ? Number(resumenPeriodosEst.t1.prom) : 0;
     const p2 = tieneNumero(resumenPeriodosEst.t2.prom) ? Number(resumenPeriodosEst.t2.prom) : 0;
     const p3 = tieneNumero(resumenPeriodosEst.t3.prom) ? Number(resumenPeriodosEst.t3.prom) : 0;
-    const hayAlgoEnTrimestres = notasPorPeriodo.t1.length > 0 || notasPorPeriodo.t2.length > 0 || notasPorPeriodo.t3.length > 0;
+    const hayPromTrimestral = tieneNumero(resumenPeriodosEst.t1.prom)
+      || tieneNumero(resumenPeriodosEst.t2.prom)
+      || tieneNumero(resumenPeriodosEst.t3.prom);
 
-    const sumaTrimActivos = divisorTrimestres >= 3
+    const sumaPromTrim = divisorTrimestres >= 3
       ? (p1 + p2 + p3)
       : (divisorTrimestres === 2 ? (p1 + p2) : p1);
 
-    if (!hayAlgoEnTrimestres) {
+    if (!hayPromTrimestral) {
       resumenPeriodosEst.pa = { prom: '', rep: '' };
     } else {
-      const promAnualEst = Math.round(sumaTrimActivos / divisorTrimestres);
+      const promAnualEst = Math.round(sumaPromTrim / divisorTrimestres);
       const cantRepAnual = notasPorPeriodo.pa.filter(v => v < 51).length;
       resumenPeriodosEst.pa = {
         prom: promAnualEst,
@@ -212,8 +214,8 @@ function calcularDatosCentralizador(db, idCol, idCur) {
     }
 
     // Cálculo exclusivo para Mejores Promedios usando únicamente PROM T1, PROM T2 y PROM T3
-    const promedioHonorNum = hayAlgoEnTrimestres
-      ? redondearDosDecimales(sumaTrimActivos / divisorTrimestres)
+    const promedioHonorNum = hayPromTrimestral
+      ? redondearDosDecimales(sumaPromTrim / divisorTrimestres)
       : '';
 
     return {
@@ -335,19 +337,19 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
 
   areas.forEach((area, idx) => {
     th1 += `
-      <th colspan="${colsArea.length}" title="${esc(area.NOMBRE)}" class="bg-indigo-950 text-white py-1 px-1 text-center border-r border-indigo-700">
+      <th colspan="${colsArea.length}" title="${esc(area.NOMBRE)}" class="bg-indigo-950 text-white py-1 px-0.5 text-center border-r border-indigo-700">
         <div class="text-xs font-black leading-tight">${esc(area.SIGLA)}</div>
-        <div class="inline-flex items-center justify-center gap-0.5 mt-0.5 bg-indigo-900/90 rounded px-1 py-0.5">
+        <div class="flex items-center justify-center gap-0.5 mt-0.5 bg-indigo-900/90 rounded px-0.5 py-0.5 overflow-hidden">
           <button type="button" data-asesor-subir="${esc(area.ID_AREA_ASESOR)}" ${idx === 0 ? 'disabled' : ''}
-            title="Mover izquierda" class="px-0.5 text-[10px] text-indigo-100 hover:bg-indigo-700 rounded disabled:opacity-30 font-black">◀</button>
+            title="Mover izquierda" class="text-[9px] leading-none text-indigo-100 hover:bg-indigo-700 rounded disabled:opacity-30 font-black">◀</button>
           <button type="button" data-asesor-bajar="${esc(area.ID_AREA_ASESOR)}" ${idx === areas.length - 1 ? 'disabled' : ''}
-            title="Mover derecha" class="px-0.5 text-[10px] text-indigo-100 hover:bg-indigo-700 rounded disabled:opacity-30 font-black">▶</button>
+            title="Mover derecha" class="text-[9px] leading-none text-indigo-100 hover:bg-indigo-700 rounded disabled:opacity-30 font-black">▶</button>
           <button type="button" data-asesor-jalar="${esc(area.ID_AREA_ASESOR)}"
-            title="Jalar notas desde mi sábana" class="px-0.5 text-[10px] text-amber-300 hover:bg-indigo-700 rounded font-bold">⚡</button>
+            title="Jalar notas desde mi sábana" class="text-[9px] leading-none text-amber-300 hover:bg-indigo-700 rounded font-bold">⚡</button>
           <button type="button" data-asesor-edit-area="${esc(area.ID_AREA_ASESOR)}"
-            title="Editar materia" class="px-0.5 text-[10px] text-sky-200 hover:bg-indigo-700 rounded font-bold">✏️</button>
+            title="Editar materia" class="text-[9px] leading-none text-sky-200 hover:bg-indigo-700 rounded font-bold">✏️</button>
           <button type="button" data-asesor-del-area="${esc(area.ID_AREA_ASESOR)}"
-            title="Eliminar materia" class="px-0.5 text-[10px] text-rose-300 hover:bg-rose-900 rounded font-black">×</button>
+            title="Eliminar materia" class="text-[10px] leading-none text-rose-300 hover:bg-rose-900 rounded font-black">×</button>
         </div>
       </th>
     `;
@@ -498,7 +500,7 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
         <tr class="border-b border-slate-200 hover:bg-slate-50">
           <td class="py-1.5 px-2 text-center font-black text-slate-700 border-r border-slate-200">${i + 1}</td>
           <td class="py-1.5 px-3 font-semibold text-slate-800 border-r border-slate-200">${esc(mayus(m.estudiante.APELLIDOS_NOMBRES))}</td>
-          <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promedioHonorNum) ? 'text-rose-600' : 'text-indigo-950'}">${formatearHastaDosDecimales(m.promedioHonorNum)}</td>
+          <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promedioHonorNum) ? 'text-rose-600' : 'text-indigo-950'}">${formatearDosDecimales(m.promedioHonorNum)}</td>
         </tr>
       `).join('')
     : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Ingrese notas trimestrales para calcular los mejores promedios.</td></tr>`;
