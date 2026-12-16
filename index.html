@@ -428,6 +428,38 @@
             </button>
           </div>
           <p class="text-[11px] text-slate-500">Haga un respaldo antes de eliminar cursos, periodos o estudiantes: el borrado incluye sus notas y asistencia.</p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" id="btnRestaurarRespaldo"
+              class="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+              ⬆️ Restaurar desde archivo (JSON)
+            </button>
+            <input type="file" id="fileRespaldoJson" accept=".json,application/json" class="hidden">
+          </div>
+
+          <div id="panelRestaurar" class="hidden border border-amber-300 bg-amber-50 rounded-xl p-3 space-y-2">
+            <p class="text-xs font-extrabold text-amber-900">⚠️ Restaurar reemplaza TODOS los datos actuales</p>
+            <p id="lblRestaurarArchivo" class="text-[11px] text-slate-700"></p>
+            <div class="overflow-x-auto">
+              <table class="w-full text-[11px]">
+                <thead><tr class="text-left text-slate-500"><th class="py-0.5">Tabla</th><th class="py-0.5 text-right">Ahora</th><th class="py-0.5 text-right">Respaldo</th></tr></thead>
+                <tbody id="tbodyRestaurar"></tbody>
+              </table>
+            </div>
+            <p class="text-[11px] text-slate-600">Antes de restaurar se crea automáticamente una copia del Sheet actual en Drive. Los cambios pendientes de sincronizar se descartarán. Requiere internet.</p>
+            <input type="text" id="txtConfirmarRestaurar" autocomplete="off" placeholder="Escriba RESTAURAR para confirmar"
+              class="w-full border border-amber-300 rounded-lg px-3 py-1.5 text-xs">
+            <div class="flex gap-2">
+              <button type="button" id="btnConfirmarRestaurar" disabled
+                class="bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+                Restaurar ahora
+              </button>
+              <button type="button" id="btnCancelarRestaurar"
+                class="bg-white border border-slate-300 text-slate-700 text-xs font-bold px-4 py-2 rounded-xl">
+                Cancelar
+              </button>
+            </div>
+            <p id="lblResultadoRestaurar" class="hidden text-[11px] font-bold"></p>
+          </div>
         </div>
 
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">

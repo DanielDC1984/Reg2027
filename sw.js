@@ -17,6 +17,7 @@ const ASSETS = [
   './js/config.js',
   './js/utils.js',
   './js/seguridad.js',
+  './js/respaldo.js',
   './js/cascada.js',
   './js/pdfjs-config.js',
   './js/storage.js',

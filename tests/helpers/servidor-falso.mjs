@@ -52,6 +52,7 @@ function formatearFecha(d, patron) {
 
 export function crearServidor({ tablas = {}, propiedades = {} } = {}) {
   const cache = new Map();
+  const estado = { driveFalla: false, copias: [] };
   const props = new Map(Object.entries(propiedades));
   const hojas = [];
   const ss = {
@@ -85,7 +86,15 @@ export function crearServidor({ tablas = {}, propiedades = {} } = {}) {
       MimeType: { JSON: 'json' },
       createTextOutput: (txt) => ({ txt, setMimeType() { return this; }, getContent() { return this.txt; } })
     },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss }
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+    DriveApp: {
+      getFileById: () => {
+        if (estado.driveFalla) throw new Error('Drive no disponible');
+        return { makeCopy: (nombre) => { estado.copias.push(nombre); return { getName: () => nombre, getUrl: () => 'https://drive.test/' + nombre }; } };
+      },
+      getFoldersByName: () => ({ hasNext: () => false }),
+      createFolder: () => ({ getFiles: () => ({ hasNext: () => false }) })
+    }
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(RUTA_GS, 'utf8'), ctx);
@@ -107,5 +116,5 @@ export function crearServidor({ tablas = {}, propiedades = {} } = {}) {
     ctx.doPost({ postData: { contents: JSON.stringify(cuerpo) }, parameter: {} }).getContent()
   );
 
-  return { ctx, ss, hojas, tabla, llamar, props, cache };
+  return { ctx, ss, hojas, tabla, llamar, props, cache, drive: estado };
 }

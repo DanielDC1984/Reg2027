@@ -253,6 +253,8 @@ function ejecutarAccionDocente(ss, accion, params) {
       return eliminarConCascada(ss, 'estudiante', params.ids || []);
     case 'crearRespaldoDrive':
       return crearRespaldoDrive(false);
+    case 'restaurarRespaldo':
+      return restaurarRespaldo(ss, params);
     case 'importarEstudiantesLote':
     case 'guardarEstudiantesLote':
       return importarEstudiantesLote(ss, params);
@@ -1107,11 +1109,12 @@ function obtenerCarpetaRespaldos() {
   return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_RESPALDOS);
 }
 
-function crearRespaldoDrive(automatico) {
+function crearRespaldoDrive(automatico, previoARestaurar) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tz = Session.getScriptTimeZone() || 'America/La_Paz';
   const marca = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HHmm');
-  const prefijo = automatico ? 'Respaldo Cuaderno (auto) ' : 'Respaldo Cuaderno ';
+  const prefijo = automatico ? 'Respaldo Cuaderno (auto) '
+    : (previoARestaurar ? 'Respaldo Cuaderno (previo a restaurar) ' : 'Respaldo Cuaderno ');
   const copia = DriveApp.getFileById(ss.getId()).makeCopy(prefijo + marca, obtenerCarpetaRespaldos());
 
   if (automatico) {
@@ -1136,6 +1139,134 @@ function instalarRespaldoAutomatico() {
     .filter(tr => tr.getHandlerFunction() === 'respaldoAutomatico')
     .forEach(tr => ScriptApp.deleteTrigger(tr));
   ScriptApp.newTrigger('respaldoAutomatico').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+}
+
+// ============================================================================
+// RESTAURAR RESPALDO (JSON descargado desde la app): reemplaza TODOS los datos del Sheet.
+// Seguridad: valida todo antes de tocar nada y crea una copia previa en Drive; si la
+// copia falla, NO restaura. (Los códigos de informes/QR emitidos no se tocan.)
+// ============================================================================
+const TABLAS_RESPALDO = {
+  colegios: 'Colegios', periodos: 'Periodos', dimensiones: 'Dimensiones', cursos: 'Cursos',
+  estudiantes: 'Estudiantes', actividades: 'Actividades', calificaciones: 'Calificaciones',
+  asistencia: 'Asistencia', comportamiento: 'Comportamiento', auxGrupos: 'AuxGrupos',
+  auxNotas: 'AuxNotas', asesorAreas: 'AsesorAreas', asesorNotas: 'AsesorNotas'
+};
+const TABLAS_RESPALDO_OBLIGATORIAS = [
+  'colegios', 'periodos', 'dimensiones', 'cursos', 'estudiantes',
+  'actividades', 'calificaciones', 'asistencia', 'comportamiento'
+];
+// Campos obligatorios por tabla y combinación que identifica una fila (sin repetirse).
+const REGLAS_RESPALDO = {
+  Colegios: { req: ['ID_COLEGIO'], clave: ['ID_COLEGIO'] },
+  Periodos: { req: ['ID_PERIODO', 'ID_COLEGIO'], clave: ['ID_PERIODO'] },
+  Dimensiones: { req: ['ID_DIM', 'ID_COLEGIO'], clave: ['ID_DIM'] },
+  Cursos: { req: ['ID_CURSO', 'ID_COLEGIO'], clave: ['ID_CURSO'] },
+  Estudiantes: { req: ['ID_EST', 'ID_CURSO'], clave: ['ID_EST'] },
+  Actividades: { req: ['ID_ACT', 'ID_CURSO', 'ID_PERIODO', 'ID_DIM'], clave: ['ID_ACT'] },
+  Calificaciones: { req: ['ID_EST', 'ID_ACT'], clave: ['ID_EST', 'ID_ACT'] },
+  Asistencia: { req: ['ID_EST', 'ID_CURSO', 'FECHA'], clave: ['ID_EST', 'ID_CURSO', 'FECHA'] },
+  Comportamiento: { req: ['ID_COMP', 'ID_EST', 'ID_CURSO'], clave: ['ID_COMP'] },
+  AuxGrupos: { req: ['ID_GRUPO', 'ID_CURSO'], clave: ['ID_GRUPO'] },
+  AuxNotas: { req: ['ID_EST', 'ID_SUB'], clave: ['ID_EST', 'ID_SUB'] },
+  AsesorAreas: { req: ['ID_AREA_ASESOR', 'ID_CURSO'], clave: ['ID_AREA_ASESOR'] },
+  AsesorNotas: { req: ['ID_EST', 'ID_AREA_ASESOR'], clave: ['ID_EST', 'ID_AREA_ASESOR'] }
+};
+const MAX_FILAS_RESPALDO = 50000;
+
+// Devuelve { ok, filas: {Clave: [obj]}, descartados: {Clave: n} } o { ok:false, error }.
+function validarRespaldo(db) {
+  if (!db || typeof db !== 'object' || Array.isArray(db)) {
+    return { ok: false, error: 'El respaldo no tiene el formato esperado.' };
+  }
+  for (const k of TABLAS_RESPALDO_OBLIGATORIAS) {
+    if (!Array.isArray(db[k])) return { ok: false, error: `El respaldo no contiene la tabla "${k}".` };
+  }
+
+  const filas = {};
+  for (const k of Object.keys(TABLAS_RESPALDO)) {
+    const clave = TABLAS_RESPALDO[k];
+    const lista = db[k] === undefined ? [] : db[k];
+    if (!Array.isArray(lista)) return { ok: false, error: `La tabla "${k}" del respaldo es inválida.` };
+    if (lista.length > MAX_FILAS_RESPALDO) return { ok: false, error: `La tabla "${k}" tiene demasiadas filas.` };
+
+    const regla = REGLAS_RESPALDO[clave];
+    const vistos = new Set();
+    const limpias = [];
+    for (let i = 0; i < lista.length; i++) {
+      const fila = lista[i];
+      if (!fila || typeof fila !== 'object' || Array.isArray(fila)) {
+        return { ok: false, error: `Fila ${i + 1} de "${k}" inválida.` };
+      }
+      for (const campo of regla.req) {
+        const v = fila[campo];
+        if (v === undefined || v === null || String(v).trim() === '') {
+          return { ok: false, error: `Fila ${i + 1} de "${k}": falta ${campo}.` };
+        }
+      }
+      const id = regla.clave.map(c => String(fila[c]).trim()).join('||');
+      if (vistos.has(id)) return { ok: false, error: `"${k}" tiene un registro repetido (${id.replace(/\|\|/g, ' / ')}).` };
+      vistos.add(id);
+      limpias.push(fila);
+    }
+    filas[clave] = limpias;
+  }
+
+  // Descarta registros "huérfanos" (hijos cuyo padre ya no existe: restos de borrados antiguos).
+  const ids = (clave, campo) => new Set(filas[clave].map(f => String(f[campo]).trim()));
+  const est = ids('Estudiantes', 'ID_EST');
+  const cursos = ids('Cursos', 'ID_CURSO');
+  const acts = ids('Actividades', 'ID_ACT');
+  const areas = ids('AsesorAreas', 'ID_AREA_ASESOR');
+  const subs = new Set();
+  filas.AuxGrupos.forEach(g => {
+    try { JSON.parse(g.SUBCRITERIOS_JSON || '[]').forEach(sc => { if (sc && sc.id) subs.add(String(sc.id).trim()); }); } catch (err) { /* ignorar */ }
+  });
+  const t = v => String(v).trim();
+  const descartados = {};
+  const filtrar = (clave, pred) => {
+    const antes = filas[clave].length;
+    filas[clave] = filas[clave].filter(pred);
+    if (antes !== filas[clave].length) descartados[clave] = antes - filas[clave].length;
+  };
+  filtrar('Calificaciones', f => est.has(t(f.ID_EST)) && acts.has(t(f.ID_ACT)));
+  filtrar('Asistencia', f => est.has(t(f.ID_EST)) && cursos.has(t(f.ID_CURSO)));
+  filtrar('Comportamiento', f => est.has(t(f.ID_EST)) && cursos.has(t(f.ID_CURSO)));
+  filtrar('AuxNotas', f => est.has(t(f.ID_EST)) && subs.has(t(f.ID_SUB)));
+  filtrar('AsesorNotas', f => est.has(t(f.ID_EST)) && areas.has(t(f.ID_AREA_ASESOR)));
+
+  return { ok: true, filas: filas, descartados: descartados };
+}
+
+function restaurarRespaldo(ss, params) {
+  const v = validarRespaldo(params.db);
+  if (!v.ok) return { ok: false, error: v.error + ' No se restauró nada.' };
+
+  let copia;
+  try {
+    copia = crearRespaldoDrive(false, true);
+  } catch (err) {
+    return {
+      ok: false,
+      error: 'No se pudo crear la copia de seguridad previa en Drive (' + (err.message || err) + '). No se restauró nada.'
+    };
+  }
+
+  const restaurado = {};
+  Object.keys(v.filas).forEach(clave => {
+    const hoja = obtenerHojaReal(ss, clave);
+    const esperadas = ESTRUCTURA_HOJAS[clave].cols;
+    const headers = cabecerasReales(hoja, clave);
+    const matriz = v.filas[clave].map(o => headers.map(h => {
+      if (esperadas.indexOf(h) === -1) return '';
+      const val = o[h];
+      return (val !== undefined && val !== null) ? val : '';
+    }));
+    reescribirTabla(hoja, matriz, headers.length, hoja.getLastRow());
+    restaurado[clave] = matriz.length;
+  });
+
+  return { ok: true, restaurado: restaurado, descartados: v.descartados, copiaPrevia: { nombre: copia.nombre, url: copia.url } };
 }
 
 function cambiarPinDocenteServidor(params) {

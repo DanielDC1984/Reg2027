@@ -1,7 +1,8 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarToken } from './storage.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline } from './storage.js';
 import { guardarVerificadorPin } from './seguridad.js';
-import { enviarConRespaldoOffline, llamarServidor } from './api.js';
+import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube } from './api.js';
+import { analizarRespaldo } from './respaldo.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
 import { esc } from './utils.js';
 
@@ -272,6 +273,9 @@ function asignarEventosAdmin() {
       }
     });
   }
+
+  // Restaurar respaldo desde un archivo JSON
+  configurarRestauracion();
 
   // Cambiar PIN de Acceso Docente
   const formPin = document.getElementById('formCambiarPinDocente');
@@ -796,6 +800,100 @@ function asignarEventosAdmin() {
       renderizarTablaEstudiantes(db, document.getElementById('selectCursoEstudiantes').value);
       if (onCambioGlobal) onCambioGlobal();
       await enviarConRespaldoOffline('eliminarEstudiante', { id });
+    }
+  });
+}
+
+
+function configurarRestauracion() {
+  const btnAbrir = document.getElementById('btnRestaurarRespaldo');
+  const inputArchivo = document.getElementById('fileRespaldoJson');
+  const panel = document.getElementById('panelRestaurar');
+  if (!btnAbrir || !inputArchivo || !panel) return;
+
+  const lblArchivo = document.getElementById('lblRestaurarArchivo');
+  const tbody = document.getElementById('tbodyRestaurar');
+  const txtConfirmar = document.getElementById('txtConfirmarRestaurar');
+  const btnConfirmar = document.getElementById('btnConfirmarRestaurar');
+  const btnCancelar = document.getElementById('btnCancelarRestaurar');
+  const lblResultado = document.getElementById('lblResultadoRestaurar');
+  let analisis = null;
+
+  const cerrarPanel = () => {
+    panel.classList.add('hidden');
+    txtConfirmar.value = '';
+    btnConfirmar.disabled = true;
+    lblResultado.classList.add('hidden');
+    inputArchivo.value = '';
+    analisis = null;
+  };
+
+  btnAbrir.addEventListener('click', () => inputArchivo.click());
+
+  inputArchivo.addEventListener('change', async () => {
+    const archivo = inputArchivo.files && inputArchivo.files[0];
+    if (!archivo) return;
+    const resultado = analizarRespaldo(await archivo.text(), obtenerDBLocal());
+    if (!resultado.ok) {
+      inputArchivo.value = '';
+      return alert(resultado.error);
+    }
+    analisis = resultado;
+    const pendientes = obtenerColaOffline().length;
+    lblArchivo.textContent = `Archivo: ${archivo.name}` +
+      (resultado.generado ? ` • generado el ${new Date(resultado.generado).toLocaleString()}` : '') +
+      (pendientes ? ` • ${pendientes} cambio(s) pendiente(s) se descartarán` : '');
+    tbody.innerHTML = resultado.resumen.map(r => `
+      <tr class="border-t border-amber-200 ${r.actual !== r.enRespaldo ? 'font-bold text-amber-900' : 'text-slate-600'}">
+        <td class="py-0.5">${esc(r.etiqueta)}</td>
+        <td class="py-0.5 text-right">${esc(r.actual)}</td>
+        <td class="py-0.5 text-right">${esc(r.enRespaldo)}</td>
+      </tr>`).join('');
+    txtConfirmar.value = '';
+    btnConfirmar.disabled = true;
+    lblResultado.classList.add('hidden');
+    panel.classList.remove('hidden');
+  });
+
+  txtConfirmar.addEventListener('input', () => {
+    btnConfirmar.disabled = txtConfirmar.value.trim().toUpperCase() !== 'RESTAURAR';
+  });
+
+  btnCancelar.addEventListener('click', cerrarPanel);
+
+  btnConfirmar.addEventListener('click', async () => {
+    if (!analisis) return;
+    if (!navigator.onLine) return alert('Necesita conexión a internet para restaurar.');
+
+    const mostrar = (texto, ok) => {
+      lblResultado.textContent = texto;
+      lblResultado.className = `text-[11px] font-bold ${ok ? 'text-emerald-700' : 'text-rose-700'}`;
+    };
+    btnConfirmar.disabled = true;
+    btnConfirmar.textContent = 'Restaurando…';
+    try {
+      const resp = await llamarServidor('restaurarRespaldo', { db: analisis.db });
+      if (!resp.ok) {
+        mostrar(resp.error || 'No se pudo restaurar. No se modificó nada.', false);
+        return;
+      }
+      // Los cambios pendientes anteriores ya no aplican: se descartan y se baja lo restaurado.
+      guardarColaOffline([]);
+      const sync = await sincronizarTodoDesdeNube();
+      renderizarTodoAdmin();
+      if (onCambioGlobal) onCambioGlobal();
+      const descartados = Object.values(resp.descartados || {}).reduce((a, n) => a + n, 0);
+      mostrar(
+        `✅ Restaurado.${descartados ? ` Se omitieron ${descartados} registro(s) huérfano(s).` : ''}` +
+        `${resp.copiaPrevia ? ` Copia previa en Drive: ${resp.copiaPrevia.nombre}.` : ''}` +
+        `${sync.ok ? '' : ' (Falta sincronizar: pulse 🔄)'}`,
+        true
+      );
+    } catch {
+      mostrar('Error de conexión. No se pudo confirmar la restauración; vuelva a sincronizar para ver el estado real.', false);
+    } finally {
+      btnConfirmar.textContent = 'Restaurar ahora';
+      btnConfirmar.disabled = txtConfirmar.value.trim().toUpperCase() !== 'RESTAURAR';
     }
   });
 }

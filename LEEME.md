@@ -15,8 +15,9 @@
   - `desbloquearPinDocente` → quita el bloqueo.
   - `restablecerPinPorDefecto` → vuelve al PIN `2026` y cierra todas las sesiones.
 
-## Respaldo
-- Administración → Respaldos: JSON local y copia del Sheet en Drive. Para el respaldo semanal
+## Respaldo y restauración
+- Administración → Respaldos: descargar JSON, copia del Sheet en Drive y **restaurar desde un JSON**
+  (valida el archivo, crea antes una copia en Drive y exige escribir RESTAURAR). Para el respaldo semanal
   automático ejecuta una vez `instalarRespaldoAutomatico` en Apps Script.
 
 ## Si agregas clases de Tailwind nuevas
