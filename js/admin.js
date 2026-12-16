@@ -883,8 +883,10 @@ function configurarRestauracion() {
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();
       const descartados = Object.values(resp.descartados || {}).reduce((a, n) => a + n, 0);
+      const unificados = Object.values(resp.unificados || {}).reduce((a, n) => a + n, 0);
       mostrar(
         `✅ Restaurado.${descartados ? ` Se omitieron ${descartados} registro(s) huérfano(s).` : ''}` +
+        `${unificados ? ` Se unificaron ${unificados} registro(s) duplicado(s).` : ''}` +
         `${resp.copiaPrevia ? ` Copia previa en Drive: ${resp.copiaPrevia.nombre}.` : ''}` +
         `${sync.ok ? '' : ' (Falta sincronizar: pulse 🔄)'}`,
         true

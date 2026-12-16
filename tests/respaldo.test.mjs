@@ -74,7 +74,7 @@ const rechazos = [
   ['una tabla no es una lista', db => { db.cursos = 'x'; }, /cursos/],
   ['una fila sin identificador', db => { db.estudiantes[0].ID_EST = ''; }, /falta ID_EST/],
   ['un estudiante repetido', db => { db.estudiantes.push({ ...db.estudiantes[0] }); }, /repetido/],
-  ['una nota repetida', db => { db.calificaciones.push({ ...db.calificaciones[0] }); }, /repetido/],
+  ['un curso repetido', db => { db.cursos.push({ ...db.cursos[0] }); }, /repetido/],
   ['una fila que no es objeto', db => { db.periodos.push(5); }, /inválida/]
 ];
 for (const [nombre, estropear, patron] of rechazos) {
@@ -91,6 +91,29 @@ for (const [nombre, estropear, patron] of rechazos) {
     assert.equal(s.drive.copias.length, 0);
   });
 }
+
+test('notas/asistencia repetidas se unifican (gana la última) en vez de bloquear la restauración', () => {
+  const s = nuevo();
+  const token = conSesion(s);
+  const db = respaldoDe();
+  db.auxGrupos = [{ ID_GRUPO: 'g1', ID_CURSO: 'k1', ID_PERIODO: 'p1', TITULO: 'G', TIPO_CALCULO: 'SUMA',
+    SUBCRITERIOS_JSON: JSON.stringify([{ id: 'SUB_1', titulo: 'S' }]) }];
+  db.auxNotas = [
+    { ID_EST: 'e1', ID_SUB: 'SUB_1', NOTA: 3 },
+    { ID_EST: 'e1', ID_SUB: 'SUB_1', NOTA: 8 },   // repetida: debe quedar esta
+    { ID_EST: 'e2', ID_SUB: 'SUB_1', NOTA: 5 }
+  ];
+  db.calificaciones.push({ ID_EST: 'e1', ID_ACT: 'a1', NOTA: 1 }); // repite la de e1/a1 (que valía 9)
+  const r = restaurar(s, token, db);
+  assert.ok(r.ok, r.error);
+  assert.equal(r.unificados.AuxNotas, 1);
+  assert.equal(r.unificados.Calificaciones, 1);
+  const aux = s.tabla('AuxNotas');
+  assert.equal(aux.length, 2);
+  assert.equal(aux.find(n => n.ID_EST === 'e1').NOTA, 8);
+  assert.equal(s.tabla('Calificaciones').find(n => n.ID_EST === 'e1' && n.ID_ACT === 'a1').NOTA, 1);
+  assert.equal(s.tabla('Calificaciones').filter(n => n.ID_EST === 'e1' && n.ID_ACT === 'a1').length, 1);
+});
 
 test('registros huérfanos (de borrados antiguos) se omiten y se informan', () => {
   const s = nuevo();
@@ -143,4 +166,23 @@ test('cliente: rechaza archivos que no son un respaldo', () => {
   assert.equal(analizarRespaldo(JSON.stringify({ colegios: [] }), {}).ok, false);
   const malo = respaldoDe(); malo.cursos = {};
   assert.match(analizarRespaldo(JSON.stringify(malo), {}).error, /cursos/);
+});
+
+test('limpiarDuplicados: unifica repetidos directamente en el Sheet y no toca lo demás', () => {
+  const T = tablasBase();
+  T.AuxNotas = [
+    { ID_EST: 'e1', ID_SUB: 'SUB_1', NOTA: 3 },
+    { ID_EST: 'e1', ID_SUB: 'SUB_1', NOTA: 8 },
+    { ID_EST: 'e2', ID_SUB: 'SUB_1', NOTA: 5 }
+  ];
+  T.Calificaciones.push({ ID_EST: 'e1', ID_ACT: 'a1', NOTA: 2 });
+  const s = crearServidor({ tablas: T });
+  const antesEst = s.tabla('Estudiantes');
+  const r = s.ctx.unificarDuplicadosEnHojas(s.ss);
+  assert.deepEqual({ ...r.unificados }, { Calificaciones: 1, AuxNotas: 1 });
+  assert.equal(s.tabla('AuxNotas').find(n => n.ID_EST === 'e1').NOTA, 8);
+  assert.equal(s.tabla('Calificaciones').filter(n => n.ID_EST === 'e1' && n.ID_ACT === 'a1').length, 1);
+  assert.deepEqual(s.tabla('Estudiantes'), antesEst);
+  // segunda vez: nada que hacer
+  assert.deepEqual({ ...s.ctx.unificarDuplicadosEnHojas(s.ss).unificados }, {});
 });

@@ -1156,7 +1156,9 @@ const TABLAS_RESPALDO_OBLIGATORIAS = [
   'colegios', 'periodos', 'dimensiones', 'cursos', 'estudiantes',
   'actividades', 'calificaciones', 'asistencia', 'comportamiento'
 ];
-// Campos obligatorios por tabla y combinación que identifica una fila (sin repetirse).
+// Campos obligatorios por tabla y combinación que identifica una fila.
+// En las tablas con "unificar" (notas, asistencia) un registro repetido se unifica quedándose con el
+// último (igual que al guardar desde la app); en las demás, un repetido es ambiguo y se rechaza.
 const REGLAS_RESPALDO = {
   Colegios: { req: ['ID_COLEGIO'], clave: ['ID_COLEGIO'] },
   Periodos: { req: ['ID_PERIODO', 'ID_COLEGIO'], clave: ['ID_PERIODO'] },
@@ -1164,13 +1166,13 @@ const REGLAS_RESPALDO = {
   Cursos: { req: ['ID_CURSO', 'ID_COLEGIO'], clave: ['ID_CURSO'] },
   Estudiantes: { req: ['ID_EST', 'ID_CURSO'], clave: ['ID_EST'] },
   Actividades: { req: ['ID_ACT', 'ID_CURSO', 'ID_PERIODO', 'ID_DIM'], clave: ['ID_ACT'] },
-  Calificaciones: { req: ['ID_EST', 'ID_ACT'], clave: ['ID_EST', 'ID_ACT'] },
-  Asistencia: { req: ['ID_EST', 'ID_CURSO', 'FECHA'], clave: ['ID_EST', 'ID_CURSO', 'FECHA'] },
+  Calificaciones: { req: ['ID_EST', 'ID_ACT'], clave: ['ID_EST', 'ID_ACT'], unificar: true },
+  Asistencia: { req: ['ID_EST', 'ID_CURSO', 'FECHA'], clave: ['ID_EST', 'ID_CURSO', 'FECHA'], unificar: true },
   Comportamiento: { req: ['ID_COMP', 'ID_EST', 'ID_CURSO'], clave: ['ID_COMP'] },
   AuxGrupos: { req: ['ID_GRUPO', 'ID_CURSO'], clave: ['ID_GRUPO'] },
-  AuxNotas: { req: ['ID_EST', 'ID_SUB'], clave: ['ID_EST', 'ID_SUB'] },
+  AuxNotas: { req: ['ID_EST', 'ID_SUB'], clave: ['ID_EST', 'ID_SUB'], unificar: true },
   AsesorAreas: { req: ['ID_AREA_ASESOR', 'ID_CURSO'], clave: ['ID_AREA_ASESOR'] },
-  AsesorNotas: { req: ['ID_EST', 'ID_AREA_ASESOR'], clave: ['ID_EST', 'ID_AREA_ASESOR'] }
+  AsesorNotas: { req: ['ID_EST', 'ID_AREA_ASESOR'], clave: ['ID_EST', 'ID_AREA_ASESOR'], unificar: true }
 };
 const MAX_FILAS_RESPALDO = 50000;
 
@@ -1184,6 +1186,7 @@ function validarRespaldo(db) {
   }
 
   const filas = {};
+  const unificados = {};
   for (const k of Object.keys(TABLAS_RESPALDO)) {
     const clave = TABLAS_RESPALDO[k];
     const lista = db[k] === undefined ? [] : db[k];
@@ -1193,6 +1196,7 @@ function validarRespaldo(db) {
     const regla = REGLAS_RESPALDO[clave];
     const vistos = new Set();
     const limpias = [];
+    const porClave = new Map();
     for (let i = 0; i < lista.length; i++) {
       const fila = lista[i];
       if (!fila || typeof fila !== 'object' || Array.isArray(fila)) {
@@ -1205,11 +1209,21 @@ function validarRespaldo(db) {
         }
       }
       const id = regla.clave.map(c => String(fila[c]).trim()).join('||');
+      if (regla.unificar) {
+        porClave.set(id, fila); // gana el último registro
+        continue;
+      }
       if (vistos.has(id)) return { ok: false, error: `"${k}" tiene un registro repetido (${id.replace(/\|\|/g, ' / ')}).` };
       vistos.add(id);
       limpias.push(fila);
     }
-    filas[clave] = limpias;
+    if (regla.unificar) {
+      const unicas = Array.from(porClave.values());
+      if (unicas.length !== lista.length) unificados[clave] = lista.length - unicas.length;
+      filas[clave] = unicas;
+    } else {
+      filas[clave] = limpias;
+    }
   }
 
   // Descarta registros "huérfanos" (hijos cuyo padre ya no existe: restos de borrados antiguos).
@@ -1235,7 +1249,7 @@ function validarRespaldo(db) {
   filtrar('AuxNotas', f => est.has(t(f.ID_EST)) && subs.has(t(f.ID_SUB)));
   filtrar('AsesorNotas', f => est.has(t(f.ID_EST)) && areas.has(t(f.ID_AREA_ASESOR)));
 
-  return { ok: true, filas: filas, descartados: descartados };
+  return { ok: true, filas: filas, descartados: descartados, unificados: unificados };
 }
 
 function restaurarRespaldo(ss, params) {
@@ -1266,7 +1280,43 @@ function restaurarRespaldo(ss, params) {
     restaurado[clave] = matriz.length;
   });
 
-  return { ok: true, restaurado: restaurado, descartados: v.descartados, copiaPrevia: { nombre: copia.nombre, url: copia.url } };
+  return { ok: true, restaurado: restaurado, descartados: v.descartados, unificados: v.unificados, copiaPrevia: { nombre: copia.nombre, url: copia.url } };
+}
+
+// ============================================================================
+// LIMPIEZA: unifica registros repetidos (notas, asistencia, notas auxiliares y de asesoría)
+// directamente en el Sheet, dejando el último de cada grupo. Ejecutar manualmente desde el
+// editor de Apps Script (función limpiarDuplicados) o como parte de un mantenimiento.
+// ============================================================================
+function unificarDuplicadosEnHojas(ss) {
+  const unificados = {};
+  ['Calificaciones', 'Asistencia', 'AuxNotas', 'AsesorNotas'].forEach(clave => {
+    const hoja = obtenerHojaReal(ss, clave);
+    if (!hoja) return;
+    const headers = cabecerasReales(hoja, clave);
+    const lastRow = hoja.getLastRow();
+    if (lastRow < 2) return;
+    const campos = REGLAS_RESPALDO[clave].clave;
+    const idx = campos.map(c => headers.indexOf(c));
+    const datos = hoja.getRange(2, 1, lastRow - 1, headers.length).getValues()
+      .filter(r => r.some(v => v !== ''));
+    const mapa = new Map();
+    datos.forEach(r => {
+      const k = idx.map((i, j) => (campos[j] === 'FECHA' ? normalizarFechaIso(r[i]) : String(r[i]).trim())).join('||');
+      mapa.set(k, r); // gana el último
+    });
+    if (mapa.size < datos.length) {
+      reescribirTabla(hoja, Array.from(mapa.values()), headers.length, lastRow);
+      unificados[clave] = datos.length - mapa.size;
+    }
+  });
+  return { ok: true, unificados: unificados };
+}
+
+function limpiarDuplicados() {
+  const resultado = conCandado(() => unificarDuplicadosEnHojas(SpreadsheetApp.getActiveSpreadsheet()));
+  Logger.log(JSON.stringify(resultado));
+  return resultado;
 }
 
 function cambiarPinDocenteServidor(params) {
