@@ -2,7 +2,9 @@ const KEYS_LOCAL = {
   DB: 'reg_pedagogico_db_v1',
   PIN: 'reg_pedagogico_pin_v1',     // heredado: ya no se guarda el PIN
   TOKEN: 'reg_pedagogico_token_v1',
-  QUEUE: 'reg_pedagogico_cola_v1'
+  QUEUE: 'reg_pedagogico_cola_v1',
+  VERSIONES: 'reg_pedagogico_versiones_v1',     // marca ACTUALIZADO que este dispositivo vio de cada nota
+  CONFLICTOS: 'reg_pedagogico_conflictos_v1'    // cambios que chocaron con otro dispositivo (por resolver)
 };
 
 const DB_VACIA = {
@@ -80,4 +82,29 @@ export function guardarColaOffline(cola) {
 
 export function limpiarColaOffline() {
   localStorage.removeItem(KEYS_LOCAL.QUEUE);
+}
+
+// ---------- Versiones de notas (detección de conflictos entre dispositivos) ----------
+export function obtenerVersiones() {
+  try {
+    return JSON.parse(localStorage.getItem(KEYS_LOCAL.VERSIONES) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+export function guardarVersiones(mapa) {
+  localStorage.setItem(KEYS_LOCAL.VERSIONES, JSON.stringify(mapa));
+}
+
+export function obtenerConflictos() {
+  try {
+    return JSON.parse(localStorage.getItem(KEYS_LOCAL.CONFLICTOS) || '[]') || [];
+  } catch {
+    return [];
+  }
+}
+
+export function guardarConflictos(lista) {
+  localStorage.setItem(KEYS_LOCAL.CONFLICTOS, JSON.stringify(lista));
 }

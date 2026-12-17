@@ -1,6 +1,7 @@
 import {
   obtenerDBLocal,
   obtenerColaOffline,
+  obtenerConflictos,
   obtenerToken,
   guardarToken,
   cerrarSesionDocente
@@ -8,6 +9,7 @@ import {
 import { guardarVerificadorPin, verificarPinLocal, hayVerificadorPin } from './seguridad.js';
 import { esc, hoyLocal } from './utils.js';
 import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, iniciarSesionServidor } from './api.js';
+import { abrirModalConflictos } from './conflictos.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
 import { inicializarModuloAsistencia, refrescarFiltrosAsistencia } from './asistencia.js';
@@ -168,6 +170,10 @@ export function actualizarBannerPeriodo() {
     banner.className = 'bg-indigo-900 text-indigo-100 px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-between';
     banner.innerHTML = `<span>📅 Periodo en curso: <strong>${esc(periodoActivo.NOMBRE)}</strong> (${esc(colegio ? colegio.NOMBRE : '')})</span><span class="bg-indigo-700 text-white px-2 py-0.5 rounded-md font-bold">Cierra en ${diffDias} días</span>`;
   }
+}
+
+function revisarConflictosPendientes() {
+  if (obtenerConflictos().length > 0) abrirModalConflictos(refrescarTodasLasVistas);
 }
 
 function refrescarTodasLasVistas() {
@@ -332,6 +338,7 @@ function configurarLogin() {
     mostrarPantallaDocente();
     refrescarTodasLasVistas();
     avisarPinPorDefecto({ ...resp, pinPorDefecto: resp.pinPorDefecto || respSesion.pinPorDefecto });
+    revisarConflictosPendientes();
   });
 
   // El servidor dejó de reconocer la sesión (venció o se cambió el PIN): pedir el PIN de nuevo.
@@ -423,7 +430,13 @@ async function arrancar() {
       alert(resp.error);
     } else {
       refrescarTodasLasVistas();
+      revisarConflictosPendientes();
     }
+  });
+
+  // Otro dispositivo cambió algo que este también cambió: se pide decidir cuál valor conservar.
+  window.addEventListener('conflictos-notas', () => {
+    setTimeout(() => abrirModalConflictos(refrescarTodasLasVistas), 0);
   });
 
   window.addEventListener('online', async () => {
@@ -447,6 +460,7 @@ async function arrancar() {
       }
       refrescarTodasLasVistas();
       avisarPinPorDefecto(respInicial);
+      revisarConflictosPendientes();
     }
   } else {
     mostrarPantallaLogin();

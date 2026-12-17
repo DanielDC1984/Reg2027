@@ -6,7 +6,11 @@ import {
   guardarColaOffline,
   encolarOperacion,
   obtenerToken,
-  cerrarSesionDocente
+  cerrarSesionDocente,
+  obtenerVersiones,
+  guardarVersiones,
+  obtenerConflictos,
+  guardarConflictos
 } from './storage.js';
 
 // Acciones públicas: NO se les adjunta el token de sesión docente.
@@ -14,6 +18,81 @@ const ACCIONES_PUBLICAS = new Set(['consultarPortalEstudiante', 'verificarInform
 const CLAVE_COLA_ERRORES = 'reg_pedagogico_cola_errores_v1';
 
 let procesandoCola = false;
+
+// ---------------------------------------------------------------------------
+// Control de conflictos entre dispositivos
+// Cada nota/asistencia tiene una versión (ACTUALIZADO). Al guardar se envía BASE = la versión que este
+// dispositivo vio al editar; si otro dispositivo la cambió antes, el servidor devuelve un conflicto
+// en lugar de sobrescribir, y el docente decide (ver conflictos.js).
+// ---------------------------------------------------------------------------
+export const LOTES_VERSIONADOS = {
+  guardarCalificacionesLote: { lista: 'notas', tabla: 'Calificaciones', local: 'calificaciones', campos: ['ID_EST', 'ID_ACT'], valores: ['NOTA'] },
+  guardarAuxNotasLote: { lista: 'notas', tabla: 'AuxNotas', local: 'auxNotas', campos: ['ID_EST', 'ID_SUB'], valores: ['NOTA'] },
+  guardarAsistenciaLote: { lista: 'registros', tabla: 'Asistencia', local: 'asistencia', campos: ['ID_EST', 'ID_CURSO', 'FECHA'], valores: ['ESTADO'] },
+  guardarAsesorNotasLote: { lista: 'notas', tabla: 'AsesorNotas', local: 'asesorNotas', campos: ['ID_EST', 'ID_AREA_ASESOR'], valores: ['T1', 'T2', 'T3'] }
+};
+const CONFIG_POR_TABLA = Object.fromEntries(Object.entries(LOTES_VERSIONADOS).map(([accion, c]) => [c.tabla, { ...c, accion }]));
+
+const textoClave = (campos, obj) => campos.map(c => String(obj[c] ?? '').trim()).join('__');
+export const claveVersion = (cfg, obj) => `${cfg.tabla}|${textoClave(cfg.campos, obj)}`;
+
+function adjuntarBase(action, extraData) {
+  const cfg = LOTES_VERSIONADOS[action];
+  if (!cfg || !Array.isArray(extraData?.[cfg.lista])) return extraData;
+  const versiones = obtenerVersiones();
+  return {
+    ...extraData,
+    [cfg.lista]: extraData[cfg.lista].map(it => (it.BASE !== undefined ? it : { ...it, BASE: versiones[claveVersion(cfg, it)] ?? '' }))
+  };
+}
+
+export function reconstruirVersiones(datos) {
+  const mapa = {};
+  Object.values(LOTES_VERSIONADOS).forEach(cfg => {
+    (datos?.[cfg.local] || []).forEach(fila => {
+      const v = String(fila.ACTUALIZADO ?? '').trim();
+      if (v) mapa[claveVersion(cfg, fila)] = v;
+    });
+  });
+  guardarVersiones(mapa);
+}
+
+// Procesa la respuesta de un guardado por lote: actualiza versiones y registra conflictos.
+function procesarRespuestaVersionada(action, resp, propias) {
+  const cfg = LOTES_VERSIONADOS[action];
+  if (!cfg || !resp || !resp.ok) return;
+
+  const enConflicto = new Set((resp.conflictos || []).map(c => `${cfg.tabla}|${textoClave(cfg.campos, c.clave)}`));
+  const versiones = obtenerVersiones();
+  Object.entries(resp.versiones || {}).forEach(([k, v]) => {
+    const clave = `${cfg.tabla}|${k}`;
+    if (enConflicto.has(clave)) return;   // mientras no se resuelva, la base sigue siendo la vieja
+    if (v === '') delete versiones[clave]; else versiones[clave] = String(v);
+    if (propias) propias[clave] = String(v);
+  });
+  guardarVersiones(versiones);
+
+  if (resp.conflictos && resp.conflictos.length) {
+    const lista = obtenerConflictos();
+    resp.conflictos.forEach(c => {
+      const id = `${c.tabla}|${textoClave(CONFIG_POR_TABLA[c.tabla].campos, c.clave)}`;
+      const sin = lista.filter(x => x.id !== id);   // si ya había uno de la misma nota, se reemplaza por el más reciente
+      sin.push({ ...c, id, detectado: new Date().toISOString() });
+      lista.length = 0;
+      lista.push(...sin);
+    });
+    guardarConflictos(lista);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('conflictos-notas'));
+  }
+}
+
+// Los envíos se serializan: cada uno toma la versión que dejó el anterior (evita falsos conflictos).
+let cadenaEnvios = Promise.resolve();
+function serializar(fn) {
+  const p = cadenaEnvios.then(fn, fn);
+  cadenaEnvios = p.catch(() => {});
+  return p;
+}
 
 // 'local' = ingreso sin internet: todavía no hay sesión en la nube.
 const tokenNube = () => {
@@ -62,6 +141,7 @@ export async function sincronizarTodoDesdeNube() {
     // Si quedan cambios sin subir, NO se pisa la base local (se perderían).
     if (!hayPendientes || localVacia) {
       guardarDBLocal(datos);
+      reconstruirVersiones(datos);
     } else {
       resp.pendientes = obtenerColaOffline().length;
     }
@@ -69,7 +149,14 @@ export async function sincronizarTodoDesdeNube() {
   return resp;
 }
 
-export async function enviarConRespaldoOffline(action, extraData = {}) {
+export function enviarConRespaldoOffline(action, extraDataOriginal = {}) {
+  return serializar(() => enviarInterno(action, extraDataOriginal));
+}
+
+async function enviarInterno(action, extraDataOriginal) {
+  // La base (versión vista) se fija AHORA, al momento de editar, aunque el envío quede en cola.
+  const extraData = adjuntarBase(action, extraDataOriginal);
+
   if (!navigator.onLine || !tokenNube()) {
     encolarOperacion({ action, extraData });
     return { ok: true, encolado: true };
@@ -90,6 +177,7 @@ export async function enviarConRespaldoOffline(action, extraData = {}) {
       encolarOperacion({ action, extraData });
       return { ok: true, encolado: true, aviso: resp.error || '' };
     }
+    procesarRespuestaVersionada(action, resp);
     return resp;
   } catch {
     encolarOperacion({ action, extraData });
@@ -105,13 +193,15 @@ export async function procesarColaPendiente() {
   procesandoCola = true;
   const resueltos = new Set();
   const conError = [];
+  const propias = {};   // versiones que dejaron MIS propias operaciones en esta pasada
   let sincronizados = 0;
 
   try {
     for (const item of cola) {
       try {
-        const resp = await llamarServidor(item.action, item.extraData);
+        const resp = await llamarServidor(item.action, rebasar(item, propias));
         if (resp.ok) {
+          procesarRespuestaVersionada(item.action, resp, propias);
           resueltos.add(item.idOp);
           sincronizados++;
         } else if (esErrorDePin(resp)) {
@@ -138,4 +228,18 @@ export async function procesarColaPendiente() {
     procesandoCola = false;
   }
   return sincronizados;
+}
+
+// Si dos cambios en cola tocan la misma nota, el segundo parte de la versión que dejó el primero
+// (porque lo único que cambió fue mi propio cambio anterior), así no se marca un falso conflicto.
+function rebasar(item, propias) {
+  const cfg = LOTES_VERSIONADOS[item.action];
+  if (!cfg || !Array.isArray(item.extraData?.[cfg.lista])) return item.extraData;
+  return {
+    ...item.extraData,
+    [cfg.lista]: item.extraData[cfg.lista].map(it => {
+      const k = claveVersion(cfg, it);
+      return (it.BASE !== undefined && propias[k] !== undefined) ? { ...it, BASE: propias[k] } : it;
+    })
+  };
 }

@@ -37,11 +37,11 @@ const ESTRUCTURA_HOJAS = {
   },
   Calificaciones: {
     prefijo: '7_CALIFICACIONES',
-    cols: ['ID_EST', 'ID_ACT', 'NOTA']
+    cols: ['ID_EST', 'ID_ACT', 'NOTA', 'ACTUALIZADO']
   },
   Asistencia: {
     prefijo: '8_ASISTENCIA',
-    cols: ['ID_EST', 'ID_CURSO', 'FECHA', 'ESTADO']
+    cols: ['ID_EST', 'ID_CURSO', 'FECHA', 'ESTADO', 'ACTUALIZADO']
   },
   Comportamiento: {
     prefijo: '9_COMPORTAMIENTO',
@@ -53,7 +53,7 @@ const ESTRUCTURA_HOJAS = {
   },
   AuxNotas: {
     prefijo: '11_AUX_NOTAS',
-    cols: ['ID_EST', 'ID_SUB', 'NOTA']
+    cols: ['ID_EST', 'ID_SUB', 'NOTA', 'ACTUALIZADO']
   },
   Informes: {
     prefijo: '12_INFORMES',
@@ -65,7 +65,7 @@ const ESTRUCTURA_HOJAS = {
   },
   AsesorNotas: {
     prefijo: '14_ASESOR_NOTAS',
-    cols: ['ID_EST', 'ID_AREA_ASESOR', 'T1', 'T2', 'T3']
+    cols: ['ID_EST', 'ID_AREA_ASESOR', 'T1', 'T2', 'T3', 'ACTUALIZADO']
   }
 };
 
@@ -515,15 +515,8 @@ function eliminarActividadYCascada(ss, idAct) {
 function eliminarAuxGrupoYCascada(ss, idGrupo, subIds) {
   eliminarFila(ss, 'AuxGrupos', 'ID_GRUPO', idGrupo);
   if (Array.isArray(subIds) && subIds.length > 0) {
-    const hoja = obtenerHojaReal(ss, 'AuxNotas');
-    if (!hoja) return { ok: true };
-    const lastRow = hoja.getLastRow();
-    if (lastRow >= 2) {
-      const datos = hoja.getRange(2, 1, lastRow - 1, 3).getValues();
-      const setSubs = new Set(subIds.map(String));
-      const filtradas = datos.filter(r => !setSubs.has(String(r[1]).trim()));
-      reescribirTabla(hoja, filtradas, 3, lastRow);
-    }
+    const setSubs = new Set(subIds.map(String));
+    borrarFilasSi(ss, 'AuxNotas', r => setSubs.has(String(r.ID_SUB).trim()));
   }
   return { ok: true };
 }
@@ -575,115 +568,129 @@ function vaciarCursoEstudiantes(ss, idCurso) {
   return { ok: true };
 }
 
-function guardarCalificacionesLote(ss, notas) {
-  if (!notas.length) return { ok: true };
-  const hoja = obtenerHojaReal(ss, 'Calificaciones');
-  const lastRow = hoja.getLastRow();
-  const mapa = new Map();
+// ============================================================================
+// GUARDADO POR LOTE CON CONTROL DE CONFLICTOS
+// Cada fila lleva ACTUALIZADO (marca de tiempo de su última modificación). El cliente envía
+// BASE = la marca que vio al editar. Si en el servidor la marca es otra (alguien más la cambió)
+// y el valor es distinto, NO se sobrescribe: se devuelve como conflicto para que el docente decida.
+// Sin BASE (apps antiguas o cambios en cola de antes) se guarda como siempre.
+// ============================================================================
+const CONFIG_LOTES = {
+  Calificaciones: {
+    claves: ['ID_EST', 'ID_ACT'], valores: ['NOTA'],
+    vacio: it => it.NOTA === '' || it.NOTA === null || it.NOTA === undefined,
+    normalizar: it => ({ NOTA: Number(it.NOTA) })
+  },
+  AuxNotas: {
+    claves: ['ID_EST', 'ID_SUB'], valores: ['NOTA'],
+    vacio: it => it.NOTA === '' || it.NOTA === null || it.NOTA === undefined,
+    normalizar: it => ({ NOTA: Number(it.NOTA) })
+  },
+  Asistencia: {
+    claves: ['ID_EST', 'ID_CURSO', 'FECHA'], valores: ['ESTADO'],
+    vacio: it => !it.ESTADO,
+    normalizar: it => ({ ESTADO: it.ESTADO })
+  },
+  AsesorNotas: {
+    claves: ['ID_EST', 'ID_AREA_ASESOR'], valores: ['T1', 'T2', 'T3'],
+    vacio: it => ['T1', 'T2', 'T3'].every(c => it[c] === '' || it[c] === undefined || it[c] === null),
+    normalizar: it => ({ T1: it.T1 ?? '', T2: it.T2 ?? '', T3: it.T3 ?? '' })
+  }
+};
 
+function valorClave(campo, v) {
+  return campo === 'FECHA' ? normalizarFechaIso(v) : String(v === undefined || v === null ? '' : v).trim();
+}
+
+function mismoValor(a, b) {
+  const sa = String(a === undefined || a === null ? '' : a).trim();
+  const sb = String(b === undefined || b === null ? '' : b).trim();
+  if (sa === sb) return true;
+  return sa !== '' && sb !== '' && !isNaN(Number(sa)) && !isNaN(Number(sb)) && Number(sa) === Number(sb);
+}
+
+function textoVersion(v) {
+  return String(v === undefined || v === null ? '' : v);
+}
+
+function guardarLoteVersionado(ss, clave, items) {
+  const cfg = CONFIG_LOTES[clave];
+  if (!items || !items.length) return { ok: true, versiones: {}, conflictos: [] };
+
+  const hoja = obtenerHojaReal(ss, clave);
+  const headers = cabecerasReales(hoja, clave);          // agrega ACTUALIZADO si falta
+  const iAct = headers.indexOf('ACTUALIZADO');
+  const iClaves = cfg.claves.map(c => headers.indexOf(c));
+  const iValores = cfg.valores.map(c => headers.indexOf(c));
+  const lastRow = hoja.getLastRow();
+
+  const claveDeFila = r => cfg.claves.map((c, j) => valorClave(c, r[iClaves[j]])).join('__');
+  const claveDeItem = it => cfg.claves.map(c => valorClave(c, it[c])).join('__');
+
+  const mapa = new Map();
+  let maxVersion = 0;
   if (lastRow >= 2) {
-    const datos = hoja.getRange(2, 1, lastRow - 1, 3).getValues();
-    datos.forEach(r => {
-      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}`;
-      mapa.set(k, [r[0], r[1], r[2]]);
+    hoja.getRange(2, 1, lastRow - 1, headers.length).getValues().forEach(r => {
+      if (r.every(v => v === '')) return;
+      mapa.set(claveDeFila(r), r);
+      maxVersion = Math.max(maxVersion, Number(r[iAct]) || 0);
     });
   }
 
-  notas.forEach(n => {
-    const k = `${String(n.ID_EST).trim()}__${String(n.ID_ACT).trim()}`;
-    if (n.NOTA === '' || n.NOTA === null || n.NOTA === undefined) {
-      mapa.delete(k);
-    } else {
-      mapa.set(k, [n.ID_EST, n.ID_ACT, Number(n.NOTA)]);
+  // La versión nueva SIEMPRE es mayor que cualquiera ya guardada (aunque dos guardados caigan en el mismo milisegundo).
+  const marca = Math.max(Date.now(), maxVersion + 1);
+  const versiones = {};
+  const conflictos = [];
+
+  items.forEach(it => {
+    const k = claveDeItem(it);
+    const existente = mapa.get(k);
+    const vacio = cfg.vacio(it);
+    const nuevos = vacio ? null : cfg.normalizar(it);
+
+    if (existente && it.BASE !== undefined) {
+      const verServidor = textoVersion(existente[iAct]);
+      if (textoVersion(it.BASE) !== verServidor) {
+        const igual = cfg.valores.every((c, j) => mismoValor(existente[iValores[j]], nuevos ? nuevos[c] : ''));
+        if (!igual) {
+          const servidor = {}, cliente = {}, clavesObj = {};
+          cfg.valores.forEach((c, j) => { servidor[c] = existente[iValores[j]]; cliente[c] = nuevos ? nuevos[c] : ''; });
+          cfg.claves.forEach(c => { clavesObj[c] = valorClave(c, it[c]); });
+          conflictos.push({ tabla: clave, clave: clavesObj, servidor: servidor, cliente: cliente, actualizadoServidor: verServidor });
+          versiones[k] = verServidor;
+          return; // no se modifica nada de esta fila
+        }
+      }
     }
-  });
 
-  const filasFinales = Array.from(mapa.values());
-  reescribirTabla(hoja, filasFinales, 3, lastRow);
-  return { ok: true };
-}
-
-function guardarAuxNotasLote(ss, notas) {
-  if (!notas.length) return { ok: true };
-  const hoja = obtenerHojaReal(ss, 'AuxNotas');
-  const lastRow = hoja.getLastRow();
-  const mapa = new Map();
-
-  if (lastRow >= 2) {
-    const datos = hoja.getRange(2, 1, lastRow - 1, 3).getValues();
-    datos.forEach(r => {
-      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}`;
-      mapa.set(k, [r[0], r[1], r[2]]);
-    });
-  }
-
-  notas.forEach(n => {
-    const k = `${String(n.ID_EST).trim()}__${String(n.ID_SUB).trim()}`;
-    if (n.NOTA === '' || n.NOTA === null || n.NOTA === undefined) {
+    if (vacio) {
       mapa.delete(k);
-    } else {
-      mapa.set(k, [n.ID_EST, n.ID_SUB, Number(n.NOTA)]);
+      versiones[k] = '';
+      return;
     }
-  });
 
-  const filasFinales = Array.from(mapa.values());
-  reescribirTabla(hoja, filasFinales, 3, lastRow);
-  return { ok: true };
-}
-
-function guardarAsesorNotasLote(ss, notas) {
-  if (!notas.length) return { ok: true };
-  const hoja = obtenerHojaReal(ss, 'AsesorNotas');
-  const lastRow = hoja.getLastRow();
-  const mapa = new Map();
-
-  if (lastRow >= 2) {
-    hoja.getRange(2, 1, lastRow - 1, 5).getValues().forEach(r => {
-      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}`;
-      mapa.set(k, [r[0], r[1], r[2], r[3], r[4]]);
-    });
-  }
-
-  notas.forEach(n => {
-    const k = `${String(n.ID_EST).trim()}__${String(n.ID_AREA_ASESOR).trim()}`;
-    const vacio = (n.T1 === '' || n.T1 === undefined) && (n.T2 === '' || n.T2 === undefined) && (n.T3 === '' || n.T3 === undefined);
-    if (vacio) mapa.delete(k);
-    else mapa.set(k, [n.ID_EST, n.ID_AREA_ASESOR, n.T1 ?? '', n.T2 ?? '', n.T3 ?? '']);
-  });
-
-  reescribirTabla(hoja, Array.from(mapa.values()), 5, lastRow);
-  return { ok: true };
-}
-
-function guardarAsistenciaLote(ss, registros) {
-  if (!registros.length) return { ok: true };
-  const hoja = obtenerHojaReal(ss, 'Asistencia');
-  const lastRow = hoja.getLastRow();
-  const mapa = new Map();
-
-  if (lastRow >= 2) {
-    const datos = hoja.getRange(2, 1, lastRow - 1, 4).getValues();
-    datos.forEach(r => {
-      const fIso = normalizarFechaIso(r[2]);
-      const k = `${String(r[0]).trim()}__${String(r[1]).trim()}__${fIso}`;
-      mapa.set(k, [r[0], r[1], fIso, r[3]]);
-    });
-  }
-
-  registros.forEach(reg => {
-    const fIso = normalizarFechaIso(reg.FECHA);
-    const k = `${String(reg.ID_EST).trim()}__${String(reg.ID_CURSO).trim()}__${fIso}`;
-    if (!reg.ESTADO) {
-      mapa.delete(k);
-    } else {
-      mapa.set(k, [reg.ID_EST, reg.ID_CURSO, fIso, reg.ESTADO]);
+    if (existente && cfg.valores.every((c, j) => mismoValor(existente[iValores[j]], nuevos[c]))) {
+      versiones[k] = textoVersion(existente[iAct]);
+      return; // sin cambios reales: se conserva su versión
     }
+
+    const fila = existente ? existente.slice() : headers.map(() => '');
+    while (fila.length < headers.length) fila.push('');
+    cfg.claves.forEach((c, j) => { fila[iClaves[j]] = c === 'FECHA' ? valorClave(c, it[c]) : it[c]; });
+    cfg.valores.forEach((c, j) => { fila[iValores[j]] = nuevos[c]; });
+    fila[iAct] = marca;
+    mapa.set(k, fila);
+    versiones[k] = String(marca);
   });
 
-  const filasFinales = Array.from(mapa.values());
-  reescribirTabla(hoja, filasFinales, 4, lastRow);
-  return { ok: true };
+  reescribirTabla(hoja, Array.from(mapa.values()), headers.length, lastRow);
+  return { ok: true, versiones: versiones, conflictos: conflictos };
 }
+
+function guardarCalificacionesLote(ss, notas) { return guardarLoteVersionado(ss, 'Calificaciones', notas); }
+function guardarAuxNotasLote(ss, notas) { return guardarLoteVersionado(ss, 'AuxNotas', notas); }
+function guardarAsistenciaLote(ss, registros) { return guardarLoteVersionado(ss, 'Asistencia', registros); }
+function guardarAsesorNotasLote(ss, notas) { return guardarLoteVersionado(ss, 'AsesorNotas', notas); }
 
 function consultarPortalEstudiante(params) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();

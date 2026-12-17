@@ -1,5 +1,5 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline } from './storage.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos } from './storage.js';
 import { guardarVerificadorPin } from './seguridad.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
@@ -879,6 +879,7 @@ function configurarRestauracion() {
       }
       // Los cambios pendientes anteriores ya no aplican: se descartan y se baja lo restaurado.
       guardarColaOffline([]);
+      guardarConflictos([]);   // los conflictos anteriores ya no aplican a los datos restaurados
       const sync = await sincronizarTodoDesdeNube();
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();

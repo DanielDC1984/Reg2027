@@ -22,3 +22,9 @@
 
 ## Si agregas clases de Tailwind nuevas
 El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `npm run build:css`.
+
+## Conflictos entre dispositivos
+- Cada nota, asistencia, nota auxiliar y nota de asesoría guarda una marca `ACTUALIZADO` (columna que
+  se agrega sola al final de las hojas 7, 8, 11 y 14 la primera vez que se guarda algo).
+- Si dos dispositivos cambian la misma celda con valores distintos, el servidor NO sobrescribe:
+  la app muestra una ventana para elegir "Conservar el mío" o "Usar el de la nube".
