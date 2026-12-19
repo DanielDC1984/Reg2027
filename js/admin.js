@@ -1,5 +1,5 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos } from './storage.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerEstadoAlmacenamiento } from './storage.js';
 import { guardarVerificadorPin } from './seguridad.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
@@ -276,6 +276,8 @@ function asignarEventosAdmin() {
 
   // Restaurar respaldo desde un archivo JSON
   configurarRestauracion();
+
+  mostrarEstadoAlmacenamiento();
 
   // Cambiar PIN de Acceso Docente
   const formPin = document.getElementById('formCambiarPinDocente');
@@ -899,4 +901,15 @@ function configurarRestauracion() {
       btnConfirmar.disabled = txtConfirmar.value.trim().toUpperCase() !== 'RESTAURAR';
     }
   });
+}
+
+
+async function mostrarEstadoAlmacenamiento() {
+  const lbl = document.getElementById('lblEstadoAlmacenamiento');
+  if (!lbl) return;
+  const e = await obtenerEstadoAlmacenamiento();
+  const donde = e.modo === 'idb' ? 'IndexedDB' : 'almacenamiento básico (límite ~5 MB)';
+  const uso = e.usadoMB !== null ? ` • usado ${e.usadoMB} MB de ${e.cuotaMB} MB` : '';
+  const protegido = e.persistente === true ? ' • protegido contra borrado automático' : '';
+  lbl.textContent = `Almacenamiento en este dispositivo: ${donde}${uso}${protegido}`;
 }

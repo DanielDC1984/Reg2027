@@ -2,6 +2,7 @@ import {
   obtenerDBLocal,
   obtenerColaOffline,
   obtenerConflictos,
+  iniciarAlmacenamiento,
   obtenerToken,
   guardarToken,
   cerrarSesionDocente
@@ -410,6 +411,17 @@ async function arrancar() {
 
   window.addEventListener('hashchange', verificarParametroQR);
   if (verificarParametroQR()) return;
+
+  // Los datos locales viven en IndexedDB: se cargan antes de dibujar cualquier pantalla.
+  await iniciarAlmacenamiento();
+  window.addEventListener('almacenamiento-error', (ev) => {
+    alert('⚠️ No se pudo guardar en este dispositivo (' + ((ev.detail && ev.detail.mensaje) || 'sin espacio') + '). ' +
+      'Sincronice y descargue un respaldo ahora para no perder cambios.');
+  });
+  // Otra pestaña guardó cambios: esta se actualiza.
+  window.addEventListener('almacenamiento-actualizado', () => {
+    if (obtenerToken()) refrescarTodasLasVistas();
+  });
 
   configurarLogin();
   configurarMenuLateral();

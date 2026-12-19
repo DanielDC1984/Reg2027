@@ -28,3 +28,9 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
   se agrega sola al final de las hojas 7, 8, 11 y 14 la primera vez que se guarda algo).
 - Si dos dispositivos cambian la misma celda con valores distintos, el servidor NO sobrescribe:
   la app muestra una ventana para elegir "Conservar el mío" o "Usar el de la nube".
+
+## Almacenamiento en el dispositivo
+- Los datos del cuaderno, la cola sin conexión, las versiones y los conflictos se guardan en **IndexedDB**
+  (cientos de MB) en lugar de localStorage (~5 MB). Los datos viejos se migran solos la primera vez.
+- Si IndexedDB no está disponible, se usa localStorage como antes. Si falla un guardado, la app avisa.
+- Administración → Respaldos muestra el modo, el espacio usado y si está protegido contra borrado automático.
