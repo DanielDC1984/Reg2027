@@ -43,3 +43,11 @@ test('verificador local del PIN: acepta el correcto, rechaza el incorrecto y no 
   const guardado = [...memoria.values()].join('|');
   assert.ok(!guardado.includes('4321'), 'el PIN no debe aparecer en el almacenamiento');
 });
+
+test('año de gestión sugerido: desde octubre se prepara el año siguiente', async () => {
+  const { anioSugerido } = await import('../js/utils.js');
+  assert.equal(anioSugerido(new Date(2026, 8, 30)), 2026);   // septiembre
+  assert.equal(anioSugerido(new Date(2026, 9, 1)), 2027);    // octubre
+  assert.equal(anioSugerido(new Date(2026, 11, 19)), 2027);  // hoy
+  assert.equal(anioSugerido(new Date(2027, 1, 10)), 2027);   // durante el año escolar
+});

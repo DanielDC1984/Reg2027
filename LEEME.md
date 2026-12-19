@@ -34,3 +34,10 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
   (cientos de MB) en lugar de localStorage (~5 MB). Los datos viejos se migran solos la primera vez.
 - Si IndexedDB no está disponible, se usa localStorage como antes. Si falla un guardado, la app avisa.
 - Administración → Respaldos muestra el modo, el espacio usado y si está protegido contra borrado automático.
+
+## Interfaz
+- **Celular/tableta:** barra inferior con los 6 módulos (se oculta en pantallas grandes, donde sigue el menú lateral).
+- **Administración:** tarjetas plegables (solo se ve el título hasta tocarlo; "Expandir todo / Plegar todo").
+- **Ancho:** Administración, Conducta e Informes se centran con ancho máximo; la Sábana, Asistencia y Asesoría
+  usan todo el ancho porque tienen tablas anchas.
+- El año de gestión sugerido al crear una unidad educativa es el del año escolar (desde octubre, el siguiente).

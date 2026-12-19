@@ -4,7 +4,8 @@ import { guardarVerificadorPin } from './seguridad.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
-import { esc } from './utils.js';
+import { esc, anioSugerido } from './utils.js';
+import { hacerPlegablesLasTarjetas } from './interfaz.js';
 
 let onCambioGlobal = null;
 const KEY_DOCENTE = 'reg_pedagogico_nombre_docente';
@@ -25,6 +26,30 @@ export function inicializarModuloAdmin(callbackActualizar) {
   renderizarChecksDias();
   asignarEventosAdmin();
   renderizarTodoAdmin();
+  prepararInterfazAdmin();
+}
+
+// Administración: tarjetas plegables (solo el título hasta tocarlas) y año de gestión sugerido.
+function prepararInterfazAdmin() {
+  const seccion = document.getElementById('vistaAdmin');
+  const tarjetas = hacerPlegablesLasTarjetas(seccion, { abiertas: ['5.1'] });
+
+  if (seccion && tarjetas.length && !document.getElementById('btnPlegarTodoAdmin')) {
+    const barra = document.createElement('div');
+    barra.className = 'flex justify-end gap-2';
+    barra.innerHTML = `
+      <button type="button" id="btnExpandirTodoAdmin" class="text-xs font-bold text-indigo-700 hover:underline px-2 py-1">Expandir todo</button>
+      <button type="button" id="btnPlegarTodoAdmin" class="text-xs font-bold text-slate-500 hover:underline px-2 py-1">Plegar todo</button>`;
+    seccion.insertBefore(barra, seccion.firstChild);
+    barra.querySelector('#btnExpandirTodoAdmin').addEventListener('click', () => tarjetas.forEach(t => t.abrir(true)));
+    barra.querySelector('#btnPlegarTodoAdmin').addEventListener('click', () => tarjetas.forEach(t => t.abrir(false)));
+  }
+
+  const gestion = document.getElementById('txtGestionColegio');
+  if (gestion) {
+    gestion.defaultValue = String(anioSugerido());
+    gestion.value = gestion.defaultValue;
+  }
 }
 
 function cargarNombreDocenteAdmin() {
@@ -367,7 +392,7 @@ function asignarEventosAdmin() {
     guardarDBLocal(db);
     e.target.reset();
     document.getElementById('hdnIdColegio').value = '';
-    document.getElementById('txtGestionColegio').value = new Date().getFullYear();
+    document.getElementById('txtGestionColegio').value = anioSugerido();
     renderizarTodoAdmin();
     if (onCambioGlobal) onCambioGlobal();
     await enviarConRespaldoOffline('guardarColegio', { payload: registro });

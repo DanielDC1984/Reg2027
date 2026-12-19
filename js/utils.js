@@ -19,3 +19,8 @@ export function fechaIsoLocal(d = new Date()) {
 export function hoyLocal() {
   return fechaIsoLocal(new Date());
 }
+
+/** Año de gestión sugerido: desde octubre ya se prepara el año siguiente. */
+export function anioSugerido(fecha = new Date()) {
+  return fecha.getFullYear() + (fecha.getMonth() >= 9 ? 1 : 0);
+}

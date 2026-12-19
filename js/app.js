@@ -9,6 +9,7 @@ import {
 } from './storage.js';
 import { guardarVerificadorPin, verificarPinLocal, hayVerificadorPin } from './seguridad.js';
 import { esc, hoyLocal } from './utils.js';
+import { marcarBarraInferior } from './interfaz.js';
 import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, iniciarSesionServidor } from './api.js';
 import { abrirModalConflictos } from './conflictos.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
@@ -193,7 +194,8 @@ function configurarMenuLateral() {
   const backdrop = document.getElementById('sidebarBackdrop');
   const btnAbrir = document.getElementById('btnMenuHamburguesa');
   const btnCerrar = document.getElementById('btnCerrarSidebar');
-  const botones = document.querySelectorAll('[data-tab]');
+  const botones = document.querySelectorAll('#sidebarMenu [data-tab]');
+  const botonesInferiores = document.querySelectorAll('[data-tab-inf]');
   const vistas = document.querySelectorAll('.vista-modulo');
   const tituloModulo = document.getElementById('tituloModuloActivo');
 
@@ -211,28 +213,34 @@ function configurarMenuLateral() {
   btnCerrar.addEventListener('click', cerrarMenu);
   backdrop.addEventListener('click', cerrarMenu);
 
-  botones.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.tab;
-      botones.forEach(b => {
-        b.classList.remove('bg-indigo-600', 'text-white', 'shadow-sm');
-        b.classList.add('text-slate-700', 'hover:bg-slate-100');
-      });
+  // Una sola función muestra el módulo, sin importar desde dónde se toque (menú o barra inferior).
+  const activarVista = (target) => {
+    const btn = Array.from(botones).find(b => b.dataset.tab === target);
+    botones.forEach(b => {
+      b.classList.remove('bg-indigo-600', 'text-white', 'shadow-sm');
+      b.classList.add('text-slate-700', 'hover:bg-slate-100');
+    });
+    if (btn) {
       btn.classList.remove('text-slate-700', 'hover:bg-slate-100');
       btn.classList.add('bg-indigo-600', 'text-white', 'shadow-sm');
-
-      vistas.forEach(v => v.classList.add('hidden'));
-      document.getElementById(target).classList.remove('hidden');
       tituloModulo.textContent = btn.dataset.titulo || 'Cuaderno Pedagógico';
+    }
+    marcarBarraInferior(target);
 
-      if (target === 'vistaNotas') refrescarFiltrosSabana();
-      if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
-      if (target === 'vistaComportamiento') refrescarFiltrosComportamiento();
-      if (target === 'vistaRendimiento') refrescarFiltrosRendimiento();
-      if (target === 'vistaAsesor') refrescarFiltrosAsesor();
-      cerrarMenu();
-    });
-  });
+    vistas.forEach(v => v.classList.add('hidden'));
+    document.getElementById(target).classList.remove('hidden');
+    window.scrollTo({ top: 0 });
+
+    if (target === 'vistaNotas') refrescarFiltrosSabana();
+    if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
+    if (target === 'vistaComportamiento') refrescarFiltrosComportamiento();
+    if (target === 'vistaRendimiento') refrescarFiltrosRendimiento();
+    if (target === 'vistaAsesor') refrescarFiltrosAsesor();
+    cerrarMenu();
+  };
+
+  botones.forEach(btn => btn.addEventListener('click', () => activarVista(btn.dataset.tab)));
+  botonesInferiores.forEach(btn => btn.addEventListener('click', () => activarVista(btn.dataset.tabInf)));
 }
 
 function avisarPinPorDefecto(resp) {
