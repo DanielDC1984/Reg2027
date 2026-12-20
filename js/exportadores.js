@@ -1,4 +1,5 @@
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
+import { dibujarLogoPDF } from './logo.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -56,6 +57,7 @@ function dibujarBannerInstitucionalPDF(doc, tituloReporte, colegio, curso, perio
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(tituloReporte, pageWidth / 2, 10.8, { align: 'center' });
+  dibujarLogoPDF(doc, marginX + 2, 6.9, 5.4, 16);
 
   const capsulas = [
     { k: 'U.E.:', v: nombreColegio },
@@ -531,6 +533,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   doc.setFontSize(13);
   doc.setTextColor(0, 0, 0);
   doc.text(`BOLETÍN DE CALIFICACIONES - ${gestion}`, pageWidth / 2, 11.5, { align: 'center' });
+  dibujarLogoPDF(doc, marginX, 3.6, 10.5, 24);
 
   const topBloque = 15.5;
   const anchoIzq = anchoUtil * 0.56;

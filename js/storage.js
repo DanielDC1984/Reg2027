@@ -12,10 +12,11 @@ const KEYS_LOCAL = {
   TOKEN: 'reg_pedagogico_token_v1',
   QUEUE: 'reg_pedagogico_cola_v1',
   VERSIONES: 'reg_pedagogico_versiones_v1',     // marca ACTUALIZADO que este dispositivo vio de cada nota
-  CONFLICTOS: 'reg_pedagogico_conflictos_v1'    // cambios que chocaron con otro dispositivo (por resolver)
+  CONFLICTOS: 'reg_pedagogico_conflictos_v1',   // cambios que chocaron con otro dispositivo (por resolver)
+  LOGO: 'reg_pedagogico_logo_v1'                // logo del colegio para los PDF (solo en este dispositivo)
 };
 
-const CLAVES_IDB = [KEYS_LOCAL.DB, KEYS_LOCAL.QUEUE, KEYS_LOCAL.VERSIONES, KEYS_LOCAL.CONFLICTOS];
+const CLAVES_IDB = [KEYS_LOCAL.DB, KEYS_LOCAL.QUEUE, KEYS_LOCAL.VERSIONES, KEYS_LOCAL.CONFLICTOS, KEYS_LOCAL.LOGO];
 const NOMBRE_BD = 'reg_pedagogico_idb';
 const ALMACEN = 'kv';
 
@@ -329,4 +330,22 @@ export function obtenerConflictos() {
 
 export function guardarConflictos(lista) {
   escribir(KEYS_LOCAL.CONFLICTOS, JSON.stringify(lista));
+}
+
+// ---------- Logo del colegio (solo en este dispositivo) ----------
+export function obtenerLogo() {
+  try {
+    const raw = leer(KEYS_LOCAL.LOGO);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function guardarLogo(logo) {
+  escribir(KEYS_LOCAL.LOGO, JSON.stringify(logo));
+}
+
+export function borrarLogo() {
+  borrar(KEYS_LOCAL.LOGO);
 }

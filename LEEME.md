@@ -41,3 +41,18 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
 - **Ancho:** Administración, Conducta e Informes se centran con ancho máximo; la Sábana, Asistencia y Asesoría
   usan todo el ancho porque tienen tablas anchas.
 - El año de gestión sugerido al crear una unidad educativa es el del año escolar (desde octubre, el siguiente).
+
+## Inicio, logo y portal de familias
+- **Inicio:** resumen del día por curso (promedio del periodo vigente, estudiantes en riesgo por nota < 51 o
+  asistencia < 80 %, asistencia de hoy, cambios sin sincronizar y choques pendientes). Los umbrales están en `js/inicio.js`.
+- **Logo:** Administración → Datos del docente. Se reduce y se guarda en este dispositivo; sale en la cabecera
+  de los PDF (sábana, asistencia, centralizador, boletín anual e informe individual).
+- **Portal de familias:** Administración → 5.0.3. Se puede desactivar la consulta en línea o solo ocultar la conducta.
+  Por defecto todo está activo. La verificación de QR de informes ya entregados siempre funciona.
+
+## Actualizaciones de la app
+- Al abrir la app (y cada 30 min o al volver a la pestaña) se busca una versión nueva. Si la hay, aparece el aviso
+  "Hay una versión nueva — Actualizar". Esto funciona aunque GitHub Actions no haya corrido.
+- Administración → Respaldos muestra la **versión de la app** instalada (la sella GitHub Actions en `js/version.js`).
+- Si la app parece "vieja": DevTools → Application → Service Workers → Unregister y Cache Storage → borrar `reg-calificaciones-*`.
+  **No** use "Clear site data" sin haber sincronizado antes: borra también los datos locales.

@@ -9,7 +9,8 @@ import {
 } from './storage.js';
 import { guardarVerificadorPin, verificarPinLocal, hayVerificadorPin } from './seguridad.js';
 import { esc, hoyLocal } from './utils.js';
-import { marcarBarraInferior } from './interfaz.js';
+import { marcarBarraInferior, mostrarAvisoActualizacion } from './interfaz.js';
+import { renderizarInicio, configurarInicio } from './inicio.js';
 import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, iniciarSesionServidor } from './api.js';
 import { abrirModalConflictos } from './conflictos.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
@@ -179,6 +180,7 @@ function revisarConflictosPendientes() {
 }
 
 function refrescarTodasLasVistas() {
+  renderizarInicio();
   renderizarTodoAdmin();
   refrescarFiltrosSabana();
   refrescarFiltrosAsistencia();
@@ -231,6 +233,7 @@ function configurarMenuLateral() {
     document.getElementById(target).classList.remove('hidden');
     window.scrollTo({ top: 0 });
 
+    if (target === 'vistaInicio') renderizarInicio();
     if (target === 'vistaNotas') refrescarFiltrosSabana();
     if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
     if (target === 'vistaComportamiento') refrescarFiltrosComportamiento();
@@ -414,7 +417,21 @@ function configurarLogin() {
 
 async function arrancar() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(console.error);
+    const teniaControl = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.register('./sw.js').then((registro) => {
+      // Busca una versión nueva al abrir, cada media hora y al volver a la pestaña.
+      const buscar = () => registro.update().catch(() => {});
+      buscar();
+      setInterval(buscar, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) buscar(); });
+    }).catch(console.error);
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.tipo === 'hay-actualizacion') mostrarAvisoActualizacion();
+    });
+    // Un service worker nuevo tomó el control (y ya existía uno antes): hay versión nueva.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (teniaControl) mostrarAvisoActualizacion();
+    });
   }
 
   window.addEventListener('hashchange', verificarParametroQR);
@@ -433,6 +450,7 @@ async function arrancar() {
 
   configurarLogin();
   configurarMenuLateral();
+  configurarInicio({ abrirConflictos: () => abrirModalConflictos(refrescarTodasLasVistas) });
 
   inicializarModuloAdmin(refrescarTodasLasVistas);
   inicializarModuloSabana();

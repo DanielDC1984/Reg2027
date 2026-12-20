@@ -58,3 +58,21 @@ export function marcarBarraInferior(objetivo) {
     if (activo) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
 }
+
+/** Aviso discreto: hay una versión nueva de la app. No recarga sola para no interrumpir el trabajo. */
+export function mostrarAvisoActualizacion() {
+  if (typeof document === 'undefined' || document.getElementById('avisoActualizacion')) return;
+  const aviso = document.createElement('div');
+  aviso.id = 'avisoActualizacion';
+  aviso.setAttribute('role', 'status');
+  aviso.className = 'fixed bottom-20 lg:bottom-4 inset-x-3 sm:left-auto sm:right-4 sm:max-w-sm z-40 bg-indigo-900 text-white rounded-2xl shadow-xl p-3 flex items-center gap-3';
+  aviso.innerHTML = `
+    <span class="text-xs font-bold flex-1">🔄 Hay una versión nueva de la app.</span>
+    <button type="button" data-actualizar class="bg-white text-indigo-900 text-xs font-extrabold px-3 py-1.5 rounded-lg">Actualizar</button>
+    <button type="button" data-cerrar-aviso aria-label="Cerrar" class="text-indigo-200 text-sm px-1">✕</button>`;
+  aviso.addEventListener('click', (e) => {
+    if (e.target.closest('[data-actualizar]')) location.reload();
+    if (e.target.closest('[data-cerrar-aviso]')) aviso.remove();
+  });
+  document.body.appendChild(aviso);
+}

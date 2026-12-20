@@ -1,6 +1,7 @@
 import { obtenerDBLocal } from './storage.js';
 import { calcularRendimientoPeriodo, promedioAnualDesdePeriodos } from './calculos.js';
 import { llamarServidor } from './api.js';
+import { dibujarLogoPDF } from './logo.js';
 import { esc, hoyLocal } from './utils.js';
 
 let fichaActualDocente = null;
@@ -373,7 +374,9 @@ export function generarHtmlBoletinIndividual(ficha) {
         <p class="text-slate-600 mt-0.5">${esc(c.DETALLE)}</p>
       </div>
     `).join('')
-    : '<p class="text-xs text-slate-400 italic">Sin observaciones disciplinarias registradas.</p>';
+    : (ficha.conductaOculta
+      ? '<p class="text-xs text-slate-500 italic">El colegio no publica este apartado en línea. Consulte la conducta directamente con su docente.</p>'
+      : '<p class="text-xs text-slate-500 italic">Sin observaciones disciplinarias registradas.</p>');
 
   return `
     <div class="space-y-4 text-xs">
@@ -500,6 +503,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text('INFORME PEDAGÓGICO INDIVIDUAL DEL ESTUDIANTE', pageWidth / 2, 10.8, { align: 'center' });
+  dibujarLogoPDF(doc, marginX + 2, 6.9, 5.4, 16);
 
   const dibujarFilaCapsulas = (listaCaps, yCap) => {
     const capsSeguras = listaCaps.map(c => ({
@@ -729,8 +733,10 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
       ])
     : [[
         { content: '—', styles: { halign: 'center' } },
-        { content: 'SIN NOVEDADES', styles: { halign: 'left', fontStyle: 'bold' } },
-        { content: 'No se registran observaciones disciplinarias en el periodo.', styles: { halign: 'left' } }
+        { content: ficha.conductaOculta ? 'NO PUBLICADO' : 'SIN NOVEDADES', styles: { halign: 'left', fontStyle: 'bold' } },
+        { content: ficha.conductaOculta
+            ? 'Este apartado no se publica en línea. Consulte directamente con el docente.'
+            : 'No se registran observaciones disciplinarias en el periodo.', styles: { halign: 'left' } }
       ]];
 
   doc.autoTable({

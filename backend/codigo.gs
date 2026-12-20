@@ -251,6 +251,10 @@ function ejecutarAccionDocente(ss, accion, params) {
       return eliminarConCascada(ss, 'estudiante', [params.id || params.ID_EST]);
     case 'eliminarEstudiantesLote':
       return eliminarConCascada(ss, 'estudiante', params.ids || []);
+    case 'obtenerConfigPortal':
+      return { ok: true, config: leerConfigPortal() };
+    case 'guardarConfigPortal':
+      return guardarConfigPortal(params);
     case 'crearRespaldoDrive':
       return crearRespaldoDrive(false);
     case 'restaurarRespaldo':
@@ -692,6 +696,30 @@ function guardarAuxNotasLote(ss, notas) { return guardarLoteVersionado(ss, 'AuxN
 function guardarAsistenciaLote(ss, registros) { return guardarLoteVersionado(ss, 'Asistencia', registros); }
 function guardarAsesorNotasLote(ss, notas) { return guardarLoteVersionado(ss, 'AsesorNotas', notas); }
 
+// ============================================================================
+// CONFIGURACIÓN DEL PORTAL DE FAMILIAS (la decide el docente desde Administración)
+//  - portalActivo: si es false, las familias no pueden consultar ni descargar informes en línea.
+//  - mostrarConducta: si es false, el boletín en línea no incluye los reportes de conducta.
+// Por defecto todo está activo (igual que antes). La verificación de QR siempre funciona.
+// ============================================================================
+function leerConfigPortal() {
+  let c = {};
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('PORTAL_CONFIG');
+    c = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    c = {};
+  }
+  return { portalActivo: c.portalActivo !== false, mostrarConducta: c.mostrarConducta !== false };
+}
+
+function guardarConfigPortal(params) {
+  const esFalso = v => v === false || v === 'false';
+  const config = { portalActivo: !esFalso(params.portalActivo), mostrarConducta: !esFalso(params.mostrarConducta) };
+  PropertiesService.getScriptProperties().setProperty('PORTAL_CONFIG', JSON.stringify(config));
+  return { ok: true, config: config };
+}
+
 function consultarPortalEstudiante(params) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const b = buscarEstudiantePortal(ss, params);
@@ -700,6 +728,9 @@ function consultarPortalEstudiante(params) {
 }
 
 function buscarEstudiantePortal(ss, params) {
+  if (!leerConfigPortal().portalActivo) {
+    return { ok: false, error: 'La consulta en línea está desactivada por el colegio. Consulte directamente con su docente.' };
+  }
   const ciBuscado = String(params.ci || '').replace(/\s+/g, '').trim();
   const fechaNacBuscada = parsearFechaFlexible(params.fechaNac);
 
@@ -910,7 +941,8 @@ function construirFichaServidor(ss, est) {
   const totalDias = asisCursoEst.length;
   const pctAsistencia = totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100;
 
-  const compEst = comportamiento
+  const configPortal = leerConfigPortal();
+  const compEst = (!configPortal.mostrarConducta ? [] : comportamiento)
     .filter(c => c.ID_EST === est.ID_EST && c.ID_CURSO === curso.ID_CURSO)
     .map(c => ({ ...c, FECHA: normalizarFechaIso(c.FECHA) }))
     .sort((a, b) => String(b.FECHA).localeCompare(String(a.FECHA)));
@@ -932,7 +964,8 @@ function construirFichaServidor(ss, est) {
       boletinPeriodos: boletinPeriodos,
       promedioAnual: promedioAnual,
       asistencia: { totalDias: totalDias, p: p, f: f, r: r, l: l, pctAsistencia: pctAsistencia },
-      comportamiento: compEst
+      comportamiento: compEst,
+      conductaOculta: !configPortal.mostrarConducta
     }
   };
 }

@@ -6,6 +6,8 @@ import { analizarRespaldo } from './respaldo.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
 import { esc, anioSugerido } from './utils.js';
 import { hacerPlegablesLasTarjetas } from './interfaz.js';
+import { subirLogo, quitarLogo, obtenerLogo } from './logo.js';
+import { VERSION_APP } from './version.js';
 
 let onCambioGlobal = null;
 const KEY_DOCENTE = 'reg_pedagogico_nombre_docente';
@@ -27,6 +29,8 @@ export function inicializarModuloAdmin(callbackActualizar) {
   asignarEventosAdmin();
   renderizarTodoAdmin();
   prepararInterfazAdmin();
+  configurarLogo();
+  configurarPortalFamilias();
 }
 
 // Administración: tarjetas plegables (solo el título hasta tocarlas) y año de gestión sugerido.
@@ -936,5 +940,96 @@ async function mostrarEstadoAlmacenamiento() {
   const donde = e.modo === 'idb' ? 'IndexedDB' : 'almacenamiento básico (límite ~5 MB)';
   const uso = e.usadoMB !== null ? ` • usado ${e.usadoMB} MB de ${e.cuotaMB} MB` : '';
   const protegido = e.persistente === true ? ' • protegido contra borrado automático' : '';
-  lbl.textContent = `Almacenamiento en este dispositivo: ${donde}${uso}${protegido}`;
+  lbl.textContent = `Almacenamiento en este dispositivo: ${donde}${uso}${protegido} • Versión de la app: ${VERSION_APP}`;
+}
+
+
+function configurarLogo() {
+  const img = document.getElementById('imgLogoColegio');
+  const sin = document.getElementById('lblSinLogo');
+  const btnSubir = document.getElementById('btnSubirLogo');
+  const btnQuitar = document.getElementById('btnQuitarLogo');
+  const archivo = document.getElementById('fileLogoColegio');
+  if (!img || !btnSubir || !archivo) return;
+
+  const pintar = () => {
+    const logo = obtenerLogo();
+    if (logo && logo.dataUrl) {
+      img.src = logo.dataUrl;
+      img.classList.remove('hidden');
+      sin.classList.add('hidden');
+      btnQuitar.classList.remove('hidden');
+    } else {
+      img.removeAttribute('src');
+      img.classList.add('hidden');
+      sin.classList.remove('hidden');
+      btnQuitar.classList.add('hidden');
+    }
+  };
+
+  btnSubir.addEventListener('click', () => archivo.click());
+  archivo.addEventListener('change', async () => {
+    const f = archivo.files && archivo.files[0];
+    if (!f) return;
+    try {
+      await subirLogo(f);
+      pintar();
+    } catch (err) {
+      alert(err.message || 'No se pudo cargar el logo.');
+    } finally {
+      archivo.value = '';
+    }
+  });
+  btnQuitar.addEventListener('click', () => {
+    quitarLogo();
+    pintar();
+  });
+  pintar();
+}
+
+
+async function configurarPortalFamilias() {
+  const chkActivo = document.getElementById('chkPortalActivo');
+  const chkConducta = document.getElementById('chkPortalConducta');
+  const btn = document.getElementById('btnGuardarPortal');
+  const lbl = document.getElementById('lblPortalEstado');
+  if (!chkActivo || !chkConducta || !btn) return;
+
+  const mostrar = (texto, ok) => {
+    lbl.textContent = texto;
+    lbl.className = `text-xs font-bold ${ok ? 'text-emerald-700' : 'text-rose-700'}`;
+  };
+  const sincronizarDependencia = () => { chkConducta.disabled = !chkActivo.checked; };
+  chkActivo.addEventListener('change', sincronizarDependencia);
+
+  const cargar = async () => {
+    if (!navigator.onLine) return mostrar('Sin conexión: no se pudo leer la configuración actual.', false);
+    try {
+      const resp = await llamarServidor('obtenerConfigPortal');
+      if (resp.ok) {
+        chkActivo.checked = resp.config.portalActivo;
+        chkConducta.checked = resp.config.mostrarConducta;
+        sincronizarDependencia();
+        lbl.textContent = '';
+      }
+    } catch { mostrar('No se pudo leer la configuración actual.', false); }
+  };
+
+  btn.addEventListener('click', async () => {
+    if (!navigator.onLine) return mostrar('Necesita internet para guardar este cambio.', false);
+    btn.disabled = true;
+    try {
+      const resp = await llamarServidor('guardarConfigPortal', {
+        portalActivo: chkActivo.checked,
+        mostrarConducta: chkConducta.checked
+      });
+      mostrar(resp.ok ? '✅ Guardado' : (resp.error || 'No se pudo guardar.'), Boolean(resp.ok));
+    } catch {
+      mostrar('Error de conexión.', false);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  cargar();
 }
