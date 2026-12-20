@@ -95,3 +95,22 @@ test('sin cursos el resumen queda vacío', () => {
   assert.deepEqual(r.cursos, []);
   assert.equal(r.totales.estudiantes, 0);
 });
+
+test('el resumen se agrupa por unidad educativa con sus propios totales', () => {
+  const T = tablasBase();
+  T.Colegios.push({ ID_COLEGIO: 'c2', NOMBRE: 'OTRO COLEGIO', GESTION: '2027', TIPO_PERIODO: 'Bimestral' });
+  T.Periodos.push({ ID_PERIODO: 'q1', ID_COLEGIO: 'c2', NOMBRE: '1ER BIMESTRE', FECHA_INICIO: '2027-02-01', FECHA_FIN: '2027-04-10' });
+  T.Cursos.push({ ID_CURSO: 'k2', ID_COLEGIO: 'c2', CURSO: '2DO B', AREA: 'FÍSICA', DIAS_CLASE: 'MAR,JUE' });
+  T.Estudiantes.push({ ID_EST: 'z1', ID_CURSO: 'k2', RUDE: '9', APELLIDOS_NOMBRES: 'OTRO ALUMNO', GENERO: 'M', CI: '9', FECHA_NAC: '2012-01-01', ESTADO: 'EFECTIVO' });
+  T.Colegios.push({ ID_COLEGIO: 'c3', NOMBRE: 'COLEGIO SIN CURSOS', GESTION: '2027', TIPO_PERIODO: 'Trimestral' });
+  const r = calcularResumenInicio(dbDesdeTablas(T), HOY);
+
+  assert.deepEqual(r.colegios.map(c => c.nombre), ['U.E. PRUEBA', 'OTRO COLEGIO']);   // el que no tiene cursos no aparece
+  assert.equal(r.colegios[0].cursos.length, 1);
+  assert.equal(r.colegios[0].nEstudiantes, 4);
+  assert.equal(r.colegios[1].nEstudiantes, 1);
+  assert.equal(r.colegios[1].cursos[0].periodo, '1ER BIMESTRE');       // cada colegio usa SU periodo vigente
+  assert.equal(r.colegios[1].cursos[0].conNotas, false);
+  assert.equal(r.totales.estudiantes, 5);
+  assert.equal(r.colegios[0].enRiesgo + r.colegios[1].enRiesgo, r.totales.enRiesgo);
+});

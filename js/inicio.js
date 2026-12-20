@@ -92,9 +92,26 @@ export function calcularResumenInicio(db, fechaIso = hoyLocal()) {
     });
   });
 
+  const colegios = db.colegios
+    .map(col => {
+      const propios = cursos.filter(c => c.idColegio === col.ID_COLEGIO);
+      return {
+        idColegio: col.ID_COLEGIO,
+        nombre: col.NOMBRE,
+        gestion: col.GESTION,
+        regimen: col.TIPO_PERIODO,
+        cursos: propios,
+        nEstudiantes: propios.reduce((a, c) => a + c.nEstudiantes, 0),
+        enRiesgo: propios.reduce((a, c) => a + c.enRiesgo.length, 0),
+        asistenciaPendiente: propios.filter(c => c.asistenciaHoy.estado === 'sin_tomar' || c.asistenciaHoy.estado === 'incompleta').length
+      };
+    })
+    .filter(c => c.cursos.length);
+
   return {
     fecha: fechaIso,
     cursos,
+    colegios,
     totales: {
       estudiantes: cursos.reduce((a, c) => a + c.nEstudiantes, 0),
       enRiesgo: cursos.reduce((a, c) => a + c.enRiesgo.length, 0),
@@ -128,6 +145,45 @@ const ETIQUETA_ASISTENCIA = {
   sin_clase: ['Hoy no hay clase', 'bg-slate-100 text-slate-600 border-slate-200']
 };
 
+function tarjetaCurso(c) {
+  const [txtAsis, claseAsis] = ETIQUETA_ASISTENCIA[c.asistenciaHoy.estado];
+  const visibles = c.enRiesgo.slice(0, MAX_RIESGO_VISIBLE);
+  const resto = c.enRiesgo.length - visibles.length;
+  return `
+    <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-sm">
+      <div>
+        <p class="text-xs font-extrabold text-slate-900">${esc(c.curso)} — ${esc(c.area)}</p>
+        <p class="text-[11px] text-slate-500">${c.periodo ? esc(c.periodo) : 'Sin periodos'}</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="font-bold text-slate-700">${esc(c.nEstudiantes)} estudiantes</span>
+        <span class="text-slate-300">•</span>
+        <span class="font-bold text-slate-700">${c.promedio === null ? 'Sin notas aún' : 'Promedio ' + esc(c.promedio)}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-bold border rounded-full px-2.5 py-1 ${claseAsis}">${esc(txtAsis)}${c.asistenciaHoy.estado === 'incompleta' ? ` (${esc(c.asistenciaHoy.marcados)}/${esc(c.asistenciaHoy.total)})` : ''}</span>
+        ${c.asistenciaHoy.estado === 'sin_tomar' || c.asistenciaHoy.estado === 'incompleta'
+          ? `<button type="button" data-asistencia-col="${esc(c.idColegio)}" data-asistencia-cur="${esc(c.idCurso)}" class="bg-indigo-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg">Tomar asistencia</button>` : ''}
+      </div>
+      ${c.enRiesgo.length ? `
+      <div class="border-t border-slate-100 pt-2 space-y-1">
+        <p class="text-[11px] font-extrabold uppercase tracking-wide text-rose-700">En riesgo (${esc(c.enRiesgo.length)})</p>
+        ${visibles.map(r => `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-semibold text-slate-800 truncate">${esc(r.nombre)}</span>
+            <span class="shrink-0 text-[11px] font-bold">
+              ${r.motivos.includes('nota') ? `<span class="text-rose-700">Nota ${esc(r.nota)}</span>` : ''}
+              ${r.motivos.includes('asistencia') ? `<span class="text-amber-700 ml-1.5">Asist. ${esc(r.asistenciaPct)}%</span>` : ''}
+            </span>
+          </div>`).join('')}
+        ${resto > 0 ? `<p class="text-[11px] text-slate-500">y ${esc(resto)} más…</p>` : ''}
+      </div>` : (c.conNotas ? '<p class="text-[11px] font-bold text-emerald-700 border-t border-slate-100 pt-2">Nadie en riesgo en este periodo ✓</p>' : '')}
+    </div>`;
+}
+
+const CLAVE_FILTRO = 'inicio_filtro_colegio';
+const filtroActual = () => { try { return sessionStorage.getItem(CLAVE_FILTRO) || 'todos'; } catch { return 'todos'; } };
+
 export function renderizarInicio() {
   const cont = document.getElementById('contenidoInicio');
   if (!cont) return;
@@ -155,49 +211,32 @@ export function renderizarInicio() {
   ];
   if (conflictos) tarjetas.push(tarjetaResumen(conflictos, 'Choques por resolver', 'mal', 'conflictos'));
 
+  // Filtro por unidad educativa (solo si hay más de una)
+  let filtro = filtroActual();
+  if (filtro !== 'todos' && !resumen.colegios.some(c => c.idColegio === filtro)) filtro = 'todos';
+  const chips = resumen.colegios.length > 1 ? `
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Filtrar por unidad educativa">
+      ${[['todos', `Todos (${resumen.colegios.length})`], ...resumen.colegios.map(c => [c.idColegio, c.nombre])].map(([id, nombre]) => `
+        <button type="button" data-filtro-colegio="${esc(id)}"
+          class="text-xs font-bold px-3 py-1.5 rounded-full border ${id === filtro ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}">${esc(nombre)}</button>`).join('')}
+    </div>` : '';
+
+  const mostrados = resumen.colegios.filter(c => filtro === 'todos' || c.idColegio === filtro);
   const fechaLarga = new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long' });
 
   cont.innerHTML = `
     <p class="text-xs font-bold text-slate-500 capitalize">${esc(fechaLarga)}</p>
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${tarjetas.join('')}</div>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-      ${resumen.cursos.map(c => {
-        const [txtAsis, claseAsis] = ETIQUETA_ASISTENCIA[c.asistenciaHoy.estado];
-        const visibles = c.enRiesgo.slice(0, MAX_RIESGO_VISIBLE);
-        const resto = c.enRiesgo.length - visibles.length;
-        return `
-        <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 shadow-sm">
-          <div>
-            <p class="text-xs font-extrabold text-slate-900">${esc(c.curso)} — ${esc(c.area)}</p>
-            <p class="text-[11px] text-slate-500">${esc(c.colegio)}${c.periodo ? ' • ' + esc(c.periodo) : ''}</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="font-bold text-slate-700">${esc(c.nEstudiantes)} estudiantes</span>
-            <span class="text-slate-300">•</span>
-            <span class="font-bold text-slate-700">${c.promedio === null ? 'Sin notas aún' : 'Promedio ' + esc(c.promedio)}</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-[11px] font-bold border rounded-full px-2.5 py-1 ${claseAsis}">${esc(txtAsis)}${c.asistenciaHoy.estado === 'incompleta' ? ` (${esc(c.asistenciaHoy.marcados)}/${esc(c.asistenciaHoy.total)})` : ''}</span>
-            ${c.asistenciaHoy.estado === 'sin_tomar' || c.asistenciaHoy.estado === 'incompleta'
-              ? `<button type="button" data-asistencia-col="${esc(c.idColegio)}" data-asistencia-cur="${esc(c.idCurso)}" class="bg-indigo-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg">Tomar asistencia</button>` : ''}
-          </div>
-          ${c.enRiesgo.length ? `
-          <div class="border-t border-slate-100 pt-2 space-y-1">
-            <p class="text-[11px] font-extrabold uppercase tracking-wide text-rose-700">En riesgo (${esc(c.enRiesgo.length)})</p>
-            ${visibles.map(r => `
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="font-semibold text-slate-800 truncate">${esc(r.nombre)}</span>
-                <span class="shrink-0 text-[11px] font-bold">
-                  ${r.motivos.includes('nota') ? `<span class="text-rose-700">Nota ${esc(r.nota)}</span>` : ''}
-                  ${r.motivos.includes('asistencia') ? `<span class="text-amber-700 ml-1.5">Asist. ${esc(r.asistenciaPct)}%</span>` : ''}
-                </span>
-              </div>`).join('')}
-            ${resto > 0 ? `<p class="text-[11px] text-slate-500">y ${esc(resto)} más…</p>` : ''}
-          </div>` : (c.conNotas ? '<p class="text-[11px] font-bold text-emerald-700 border-t border-slate-100 pt-2">Nadie en riesgo en este periodo ✓</p>' : '')}
-        </div>`;
-      }).join('')}
-    </div>
-    <p class="text-[11px] text-slate-500">En riesgo: nota menor a ${UMBRAL_APROBACION} o asistencia menor a ${UMBRAL_ASISTENCIA}% (con al menos ${MIN_DIAS_ASISTENCIA} registros) en el periodo vigente.</p>`;
+    ${chips}
+    ${mostrados.map(col => `
+      <section class="space-y-2">
+        <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-0.5 border-b border-slate-200 pb-1.5">
+          <h2 class="text-sm font-extrabold text-indigo-950">${esc(col.nombre)}</h2>
+          <p class="text-[11px] font-bold text-slate-500">${esc(col.regimen || '')}${col.gestion ? ' ' + esc(col.gestion) : ''} • ${esc(col.cursos.length)} cursos • ${esc(col.nEstudiantes)} estudiantes • <span class="${col.enRiesgo ? 'text-rose-700' : 'text-emerald-700'}">${esc(col.enRiesgo)} en riesgo</span></p>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${col.cursos.map(tarjetaCurso).join('')}</div>
+      </section>`).join('')}
+    <p class="text-[11px] text-slate-500">En riesgo: nota menor a ${UMBRAL_APROBACION} o asistencia menor a ${UMBRAL_ASISTENCIA}% (con al menos ${MIN_DIAS_ASISTENCIA} registros) en el periodo vigente de cada unidad educativa. Usa las mismas notas que la Sábana.</p>`;
 }
 
 let accionesConfiguradas = false;
@@ -209,7 +248,10 @@ export function configurarInicio({ abrirConflictos } = {}) {
   cont.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
-    if (btn.dataset.ir) {
+    if (btn.dataset.filtroColegio) {
+      try { sessionStorage.setItem(CLAVE_FILTRO, btn.dataset.filtroColegio); } catch { /* sin almacenamiento */ }
+      renderizarInicio();
+    } else if (btn.dataset.ir) {
       document.querySelector(`#sidebarMenu [data-tab="${btn.dataset.ir}"]`)?.click();
     } else if (btn.dataset.accion === 'sincronizar') {
       document.getElementById('btnSincronizarManual')?.click();
