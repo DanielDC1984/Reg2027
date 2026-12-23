@@ -100,7 +100,13 @@ const tokenNube = () => {
   return t === 'local' ? '' : t;
 };
 
-export async function llamarServidor(action, extraData = {}) {
+export function haySesionNube() {
+  return Boolean(tokenNube());
+}
+
+// opciones.sinCerrarSesion: si el servidor dice que la sesión venció, NO se cierra la sesión local ni se muestra
+// la pantalla de PIN; quien llama decide qué hacer (p. ej. generar un PDF sin QR).
+export async function llamarServidor(action, extraData = {}, opciones = {}) {
   const payload = { action, ...extraData };
   if (!ACCIONES_PUBLICAS.has(action)) payload.token = tokenNube();
 
@@ -110,7 +116,7 @@ export async function llamarServidor(action, extraData = {}) {
     body: JSON.stringify(payload)
   });
   const data = await res.json();
-  if (data && data.sesionInvalida) {
+  if (data && data.sesionInvalida && !opciones.sinCerrarSesion) {
     // El servidor ya no reconoce la sesión: se cierra y la app pide el PIN de nuevo.
     cerrarSesionDocente();
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sesion-expirada'));

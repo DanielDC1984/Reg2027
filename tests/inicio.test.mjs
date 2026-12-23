@@ -11,12 +11,16 @@ const HOY = '2027-03-10';   // miércoles, dentro del 1er trimestre
 function dbConAsistencia(extra = []) {
   const T = tablasBase();
   T.Cursos[0].DIAS_CLASE = 'LUN,MIE';
+  // Clases del curso: 4 fechas anteriores + hoy = 5. Regla del módulo: % = (P+R+L) / clases del curso.
+  const fechas = ['2027-03-01', '2027-03-02', '2027-03-03', '2027-03-04'];
+  const marcar = (idEst, estados) => estados.map((estado, i) => ({ ID_EST: idEst, ID_CURSO: 'k1', FECHA: fechas[i], ESTADO: estado }));
   T.Asistencia = [
-    // e2: 2 presentes y 2 faltas antes de hoy → 50 % (y hoy presente = 3/5 = 60 %)
-    { ID_EST: 'e2', ID_CURSO: 'k1', FECHA: '2027-03-01', ESTADO: 'P' }, { ID_EST: 'e2', ID_CURSO: 'k1', FECHA: '2027-03-02', ESTADO: 'F' },
-    { ID_EST: 'e2', ID_CURSO: 'k1', FECHA: '2027-03-03', ESTADO: 'F' }, { ID_EST: 'e2', ID_CURSO: 'k1', FECHA: '2027-03-04', ESTADO: 'P' },
-    // hoy: marcados e1, e2, e5 (falta e4 → incompleta)
-    { ID_EST: 'e1', ID_CURSO: 'k1', FECHA: HOY, ESTADO: 'P' }, { ID_EST: 'e2', ID_CURSO: 'k1', FECHA: HOY, ESTADO: 'P' },
+    ...marcar('e1', ['P', 'P', 'P', 'P']),
+    ...marcar('e2', ['P', 'F', 'F', 'P']),          // + hoy P  → 3/5 = 60 %
+    ...marcar('e4', ['P', 'P', 'P', 'P']),          // sin marca hoy → 4/5 = 80 % (no es riesgo) y la asistencia de hoy queda incompleta
+    ...marcar('e5', ['P', 'P', 'P', 'P']),
+    { ID_EST: 'e1', ID_CURSO: 'k1', FECHA: HOY, ESTADO: 'P' },
+    { ID_EST: 'e2', ID_CURSO: 'k1', FECHA: HOY, ESTADO: 'P' },
     { ID_EST: 'e5', ID_CURSO: 'k1', FECHA: HOY, ESTADO: 'R' },
     ...extra
   ];
@@ -74,7 +78,7 @@ test('asistencia de hoy: sin tomar, incompleta, completa y sin clase', () => {
   assert.equal(sinClase.totales.asistenciaPendiente, 0);
 });
 
-test('con pocos registros de asistencia no se marca riesgo por asistencia', () => {
+test('con pocas clases registradas no se marca riesgo por asistencia', () => {
   const db = dbConAsistencia(); db.asistencia = [
     { ID_EST: 'e1', ID_CURSO: 'k1', FECHA: '2027-03-01', ESTADO: 'F' }, { ID_EST: 'e1', ID_CURSO: 'k1', FECHA: '2027-03-02', ESTADO: 'F' }
   ];
@@ -113,4 +117,14 @@ test('el resumen se agrupa por unidad educativa con sus propios totales', () => 
   assert.equal(r.colegios[1].cursos[0].conNotas, false);
   assert.equal(r.totales.estudiantes, 5);
   assert.equal(r.colegios[0].enRiesgo + r.colegios[1].enRiesgo, r.totales.enRiesgo);
+});
+
+test('quien no tiene marca en las clases del curso cuenta como no asistido (igual que en el módulo de Asistencia)', () => {
+  const db = dbConAsistencia();
+  db.asistencia = db.asistencia.filter(a => !(a.ID_EST === 'e5'));          // e5 sin ninguna marca; las demás fechas siguen existiendo
+  const c = calcularResumenInicio(db, HOY).cursos[0];
+  const e5 = c.enRiesgo.find(x => x.idEst === 'e5');
+  assert.ok(e5);
+  assert.deepEqual([...e5.motivos], ['asistencia']);
+  assert.equal(e5.asistenciaPct, 0);
 });

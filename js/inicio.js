@@ -1,6 +1,6 @@
 // Pantalla de Inicio: resumen del día (estudiantes en riesgo, asistencia pendiente, cambios sin sincronizar).
 // Los cálculos son funciones puras (se prueban sin pantalla); abajo está el dibujo.
-import { calcularRendimientoPeriodo } from './calculos.js';
+import { calcularRendimientoPeriodo, calcularAsistenciaPeriodo } from './calculos.js';
 import { obtenerDBLocal, obtenerColaOffline, obtenerConflictos } from './storage.js';
 import { esc, hoyLocal } from './utils.js';
 
@@ -28,12 +28,10 @@ export function periodoVigente(periodos, fechaIso) {
   return pasados.length ? pasados[pasados.length - 1] : ordenados[0];
 }
 
+// Misma asistencia que ve el docente en el módulo de Asistencia y la familia en su boletín.
 function asistenciaDeEstudiante(db, idEst, idCurso, periodo) {
-  const regs = db.asistencia.filter(a => a.ID_EST === idEst && a.ID_CURSO === idCurso && a.ESTADO &&
-    (!periodo.FECHA_INICIO || a.FECHA >= periodo.FECHA_INICIO) && (!periodo.FECHA_FIN || a.FECHA <= periodo.FECHA_FIN));
-  if (!regs.length) return { total: 0, pct: null };
-  const asistio = regs.filter(a => a.ESTADO === 'P' || a.ESTADO === 'R' || a.ESTADO === 'L').length;
-  return { total: regs.length, pct: Math.round((asistio / regs.length) * 100) };
+  const a = calcularAsistenciaPeriodo(db.asistencia, idCurso, idEst, periodo);
+  return { total: a.totalDias, pct: a.totalDias > 0 ? a.pct : null };
 }
 
 export function calcularResumenInicio(db, fechaIso = hoyLocal()) {

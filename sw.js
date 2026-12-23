@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reg-calificaciones-20261220-205552-1dff4ad';
+const CACHE_NAME = 'reg-calificaciones-20261214-033635-ae7340c';
 const ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ const ASSETS = [
   './js/interfaz.js',
   './js/logo.js',
   './js/inicio.js',
+  './js/ficha.js',
   './js/cascada.js',
   './js/pdfjs-config.js',
   './js/storage.js',

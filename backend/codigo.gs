@@ -771,6 +771,75 @@ function promedioAnualDesdePeriodos(lista) {
   return Math.round(suma / evaluados.length);
 }
 
+// Asistencia por periodo — MISMA regla que el módulo de Asistencia del docente (js/calculos.js):
+// "clases" = fechas distintas con llamada de lista en el curso dentro del periodo; quien no tiene marca en
+// una de esas fechas queda "sin registro" (cuenta como no asistido); % = (P + R + L) / clases.
+function calcularAsistenciaPeriodoServidor(asistencia, idCurso, idEst, fIni, fFin) {
+  const desde = fIni || '0000-01-01';
+  const hasta = fFin || '9999-12-31';
+  const delCurso = asistencia
+    .filter(a => a.ID_CURSO === idCurso && a.ESTADO)
+    .map(a => ({ ID_EST: a.ID_EST, FECHA: normalizarFechaIso(a.FECHA), ESTADO: a.ESTADO }))
+    .filter(a => a.FECHA >= desde && a.FECHA <= hasta);
+  const fechasClase = Array.from(new Set(delCurso.map(a => a.FECHA))).sort();
+
+  const propios = new Map();
+  delCurso.forEach(a => { if (a.ID_EST === idEst && !propios.has(a.FECHA)) propios.set(a.FECHA, a.ESTADO); });
+
+  let p = 0, f = 0, r = 0, l = 0;
+  const fechas = [];
+  fechasClase.forEach(fecha => {
+    const estado = propios.get(fecha) || '';
+    if (estado === 'P') p++;
+    else if (estado === 'F') f++;
+    else if (estado === 'R') r++;
+    else if (estado === 'L') l++;
+    if (estado) fechas.push({ fecha: fecha, estado: estado });
+  });
+  const totalDias = fechasClase.length;
+  return {
+    totalDias: totalDias, p: p, f: f, r: r, l: l,
+    sinRegistro: totalDias - (p + f + r + l),
+    pct: totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100,
+    fechas: fechas
+  };
+}
+
+// Periodo que se muestra en DETALLE a las familias: el que corre hoy, o el último iniciado, o el primero.
+// (mismo criterio que indicePeriodoDetalle en js/ficha.js)
+function indicePeriodoDetalleServidor(periodos, hoy) {
+  if (!periodos.length) return -1;
+  const enCurso = periodos.findIndex(b => b.fechaInicio && b.fechaFin && hoy >= b.fechaInicio && hoy <= b.fechaFin);
+  if (enCurso >= 0) return enCurso;
+  let ultimo = -1;
+  periodos.forEach((b, i) => {
+    if (b.fechaInicio && b.fechaInicio <= hoy && (ultimo < 0 || b.fechaInicio >= periodos[ultimo].fechaInicio)) ultimo = i;
+  });
+  return ultimo >= 0 ? ultimo : 0;
+}
+
+// Conducta: detalle completo solo del periodo de detalle; el resto, conteo por tipo (js/ficha.js: agruparConducta).
+function agruparConductaServidor(registros, periodos, idxDetalle) {
+  const detalle = [];
+  const resumen = periodos.map(b => ({ idPeriodo: b.idPeriodo, periodo: b.periodo, total: 0, porTipo: {} }));
+  let fuera = 0;
+  registros.forEach(c => {
+    const i = periodos.findIndex(b => b.fechaInicio && b.fechaFin && c.FECHA >= b.fechaInicio && c.FECHA <= b.fechaFin);
+    if (i < 0) { fuera++; return; }
+    if (i === idxDetalle) { detalle.push(c); return; }
+    resumen[i].total++;
+    resumen[i].porTipo[c.TIPO] = (resumen[i].porTipo[c.TIPO] || 0) + 1;
+  });
+  detalle.sort((a, b) => String(b.FECHA).localeCompare(String(a.FECHA)));
+  const porPeriodo = resumen
+    .filter((r, i) => i !== idxDetalle && r.total > 0)
+    .map(r => ({
+      idPeriodo: r.idPeriodo, periodo: r.periodo, total: r.total,
+      tipos: Object.keys(r.porTipo).map(t => ({ tipo: t, n: r.porTipo[t] }))
+    }));
+  return { detalle: detalle, porPeriodo: porPeriodo, fuera: fuera };
+}
+
 function construirFichaServidor(ss, est) {
   const cursos = leerTablaCompleta(ss, 'Cursos');
   const colegios = leerTablaCompleta(ss, 'Colegios');
@@ -798,7 +867,6 @@ function construirFichaServidor(ss, est) {
     return `${Number(s.slice(8, 10))}-${mesesCortos[Number(s.slice(5, 7)) - 1] || s.slice(5, 7)}`;
   };
 
-  const asisCursoEst = asistencia.filter(a => a.ID_EST === est.ID_EST && a.ID_CURSO === curso.ID_CURSO && a.ESTADO);
   const mapaNotas = {};
   calificaciones.forEach(c => {
     if (c.NOTA !== '' && c.NOTA !== null && !isNaN(Number(c.NOTA))) {
@@ -881,28 +949,7 @@ function construirFichaServidor(ss, est) {
     const totalExtra = sumaExtrasDim + extraCurso;
     const notaFinal = Math.min(100, Math.round(sumaRegulares + totalExtra));
 
-    const regsPer = asisCursoEst
-      .filter(a => {
-        const fa = normalizarFechaIso(a.FECHA);
-        return (!fIni || fa >= fIni) && (!fFin || fa <= fFin);
-      })
-      .sort((a, b) => normalizarFechaIso(a.FECHA).localeCompare(normalizarFechaIso(b.FECHA)));
-
-    let pPer = 0, fPer = 0, rPer = 0, lPer = 0;
-    const fechasDetalle = regsPer.map(reg => {
-      const fIso = normalizarFechaIso(reg.FECHA);
-      if (reg.ESTADO === 'P') pPer++;
-      else if (reg.ESTADO === 'F') fPer++;
-      else if (reg.ESTADO === 'R') rPer++;
-      else if (reg.ESTADO === 'L') lPer++;
-      return {
-        fechaIso: fIso,
-        fechaCorta: formatearCorta(fIso),
-        estado: String(reg.ESTADO)
-      };
-    });
-    const totPer = regsPer.length;
-    const pctPer = totPer > 0 ? Math.round(((pPer + rPer + lPer) / totPer) * 100) : 100;
+    const ap = calcularAsistenciaPeriodoServidor(asistencia, curso.ID_CURSO, est.ID_EST, fIni, fFin);
 
     return {
       idPeriodo: per.ID_PERIODO,
@@ -916,13 +963,14 @@ function construirFichaServidor(ss, est) {
       notaFinal: notaFinal,
       conDatos: activas.size > 0,
       asistenciaPeriodo: {
-        totalDias: totPer,
-        p: pPer,
-        f: fPer,
-        r: rPer,
-        l: lPer,
-        pct: pctPer,
-        fechas: fechasDetalle
+        totalDias: ap.totalDias,
+        p: ap.p,
+        f: ap.f,
+        r: ap.r,
+        l: ap.l,
+        sinRegistro: ap.sinRegistro,
+        pct: ap.pct,
+        fechas: ap.fechas.map(x => ({ fechaIso: x.fecha, fechaCorta: formatearCorta(x.fecha), estado: x.estado }))
       }
     };
   });
@@ -931,14 +979,12 @@ function construirFichaServidor(ss, est) {
     boletinPeriodos.map(b => ({ nota: b.notaFinal, conDatos: b.conDatos }))
   );
 
-  let p = 0, f = 0, r = 0, l = 0;
-  asisCursoEst.forEach(a => {
-    if (a.ESTADO === 'P') p++;
-    else if (a.ESTADO === 'F') f++;
-    else if (a.ESTADO === 'R') r++;
-    else if (a.ESTADO === 'L') l++;
+  // Asistencia anual = suma de los periodos (misma base que las filas por periodo).
+  let p = 0, f = 0, r = 0, l = 0, totalDias = 0;
+  boletinPeriodos.forEach(b => {
+    p += b.asistenciaPeriodo.p; f += b.asistenciaPeriodo.f; r += b.asistenciaPeriodo.r; l += b.asistenciaPeriodo.l;
+    totalDias += b.asistenciaPeriodo.totalDias;
   });
-  const totalDias = asisCursoEst.length;
   const pctAsistencia = totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100;
 
   const configPortal = leerConfigPortal();
@@ -948,6 +994,20 @@ function construirFichaServidor(ss, est) {
     .sort((a, b) => String(b.FECHA).localeCompare(String(a.FECHA)));
 
   const periodoActivo = boletinPeriodos.find(b => b.enDesarrollo);
+
+  // Las familias reciben el DETALLE solo del periodo en desarrollo (o el último iniciado); de los demás,
+  // únicamente promedios, porcentajes y totales. Se recorta aquí, en el servidor: no solo se oculta en pantalla.
+  const idxDetalle = indicePeriodoDetalleServidor(boletinPeriodos, hoy);
+  const periodosFamilia = boletinPeriodos.map((b, i) => {
+    const esDetalle = i === idxDetalle;
+    return Object.assign({}, b, {
+      detalle: esDetalle,
+      dimensiones: b.dimensiones.map(d => Object.assign({}, d, { actividades: esDetalle ? d.actividades : [] })),
+      actividadesExtra: esDetalle ? b.actividadesExtra : [],
+      asistenciaPeriodo: Object.assign({}, b.asistenciaPeriodo, { fechas: esDetalle ? b.asistenciaPeriodo.fechas : [] })
+    });
+  });
+  const conducta = configPortal.mostrarConducta ? agruparConductaServidor(compEst, boletinPeriodos, idxDetalle) : null;
 
   return {
     ok: true,
@@ -961,10 +1021,11 @@ function construirFichaServidor(ss, est) {
       estudiante: String(est.APELLIDOS_NOMBRES).toUpperCase(),
       ci: String(est.CI || '').trim() || 'S/N',
       periodoEnDesarrollo: periodoActivo ? periodoActivo.periodo : null,
-      boletinPeriodos: boletinPeriodos,
+      boletinPeriodos: periodosFamilia,
       promedioAnual: promedioAnual,
       asistencia: { totalDias: totalDias, p: p, f: f, r: r, l: l, pctAsistencia: pctAsistencia },
-      comportamiento: compEst,
+      comportamiento: conducta ? conducta.detalle : [],
+      resumenConducta: conducta ? { porPeriodo: conducta.porPeriodo, fuera: conducta.fuera } : null,
       conductaOculta: !configPortal.mostrarConducta
     }
   };

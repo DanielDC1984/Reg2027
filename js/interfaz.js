@@ -76,3 +76,15 @@ export function mostrarAvisoActualizacion() {
   });
   document.body.appendChild(aviso);
 }
+
+/** Mensaje breve que se cierra solo (no bloquea el trabajo como un alert). */
+export function mostrarMensajeBreve(texto, ms = 7000) {
+  if (typeof document === 'undefined') return;
+  const aviso = document.createElement('div');
+  aviso.setAttribute('role', 'status');
+  aviso.className = 'fixed bottom-20 lg:bottom-4 inset-x-3 sm:left-auto sm:right-4 sm:max-w-sm z-40 bg-slate-900 text-white rounded-2xl shadow-xl p-3 text-xs font-bold';
+  aviso.textContent = texto;
+  aviso.addEventListener('click', () => aviso.remove());
+  document.body.appendChild(aviso);
+  setTimeout(() => aviso.remove(), ms);
+}

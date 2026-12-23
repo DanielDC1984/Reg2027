@@ -1,6 +1,8 @@
 import { obtenerDBLocal } from './storage.js';
-import { calcularRendimientoPeriodo, promedioAnualDesdePeriodos } from './calculos.js';
-import { llamarServidor } from './api.js';
+import { calcularRendimientoPeriodo, promedioAnualDesdePeriodos, calcularAsistenciaPeriodo } from './calculos.js';
+import { prepararVistaFicha, indicePeriodoDetalle, textoResumenConducta } from './ficha.js';
+import { llamarServidor, haySesionNube } from './api.js';
+import { mostrarMensajeBreve } from './interfaz.js';
 import { dibujarLogoPDF } from './logo.js';
 import { esc, hoyLocal } from './utils.js';
 
@@ -98,7 +100,7 @@ function actualizarEstudiantesRendimiento() {
   renderizarFichaDocente();
 }
 
-function construirDatosFichaLocal(db, idCol, idCur, idEst) {
+export function construirDatosFichaLocal(db, idCol, idCur, idEst) {
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
   const est = db.estudiantes.find(e => e.ID_EST === idEst);
@@ -106,7 +108,6 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
 
   const hoy = hoyLocal();
   const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
-  const asisCursoEst = db.asistencia.filter(a => a.ID_EST === idEst && a.ID_CURSO === idCur && a.ESTADO);
 
   const boletinPeriodos = periodos.map(per => {
     const calc = calcularRendimientoPeriodo(db, idCol, idCur, per.ID_PERIODO);
@@ -146,24 +147,7 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
       })
       .filter(x => x.nota !== null && x.nota > 0);
 
-    const regsPer = asisCursoEst
-      .filter(a => a.FECHA >= per.FECHA_INICIO && a.FECHA <= per.FECHA_FIN)
-      .sort((a, b) => String(a.FECHA).localeCompare(String(b.FECHA)));
-
-    let pPer = 0, fPer = 0, rPer = 0, lPer = 0;
-    const fechasDetalle = regsPer.map(reg => {
-      if (reg.ESTADO === 'P') pPer++;
-      else if (reg.ESTADO === 'F') fPer++;
-      else if (reg.ESTADO === 'R') rPer++;
-      else if (reg.ESTADO === 'L') lPer++;
-      return {
-        fechaIso: String(reg.FECHA),
-        fechaCorta: formatearFechaCorta(reg.FECHA),
-        estado: String(reg.ESTADO)
-      };
-    });
-    const totPer = regsPer.length;
-    const pctPer = totPer > 0 ? Math.round(((pPer + rPer + lPer) / totPer) * 100) : 100;
+    const ap = calcularAsistenciaPeriodo(db.asistencia, idCur, idEst, per);
 
     return {
       idPeriodo: per.ID_PERIODO,
@@ -177,29 +161,32 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
       notaFinal: resEst?.notaFinalPeriodo ?? 0,
       conDatos: calc.periodoConDatos,
       asistenciaPeriodo: {
-        totalDias: totPer,
-        p: pPer,
-        f: fPer,
-        r: rPer,
-        l: lPer,
-        pct: pctPer,
-        fechas: fechasDetalle
+        totalDias: ap.totalDias,
+        p: ap.p,
+        f: ap.f,
+        r: ap.r,
+        l: ap.l,
+        sinRegistro: ap.sinRegistro,
+        pct: ap.pct,
+        fechas: ap.fechas.map(x => ({ fechaIso: String(x.fecha), fechaCorta: formatearFechaCorta(x.fecha), estado: String(x.estado) }))
       }
     };
   });
+
+  // Periodo que se muestra en detalle (el que corre hoy o, si no hay, el último iniciado).
+  const idxDetalle = indicePeriodoDetalle(boletinPeriodos, hoy);
+  boletinPeriodos.forEach((b, i) => { b.detalle = i === idxDetalle; });
 
   const promedioAnual = promedioAnualDesdePeriodos(
     boletinPeriodos.map(b => ({ nota: b.notaFinal, conDatos: b.conDatos }))
   );
 
-  let p = 0, f = 0, r = 0, l = 0;
-  asisCursoEst.forEach(a => {
-    if (a.ESTADO === 'P') p++;
-    else if (a.ESTADO === 'F') f++;
-    else if (a.ESTADO === 'R') r++;
-    else if (a.ESTADO === 'L') l++;
+  // Asistencia anual = suma de los periodos (misma base que las filas por periodo).
+  let p = 0, f = 0, r = 0, l = 0, totalDias = 0;
+  boletinPeriodos.forEach(b => {
+    p += b.asistenciaPeriodo.p; f += b.asistenciaPeriodo.f; r += b.asistenciaPeriodo.r; l += b.asistenciaPeriodo.l;
+    totalDias += b.asistenciaPeriodo.totalDias;
   });
-  const totalDias = asisCursoEst.length;
   const pctAsistencia = totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100;
 
   const comportamiento = db.comportamiento
@@ -227,8 +214,9 @@ function construirDatosFichaLocal(db, idCol, idCur, idEst) {
   };
 }
 
-export function generarHtmlBoletinIndividual(ficha) {
-  const tarjetasPeriodos = (ficha.boletinPeriodos || []).map(b => {
+export function generarHtmlBoletinIndividual(ficha, opciones = {}) {
+  const vista = prepararVistaFicha(ficha, opciones);
+  const tarjetasPeriodos = vista.periodos.map(b => {
     const badgeEstadoPeriodo = b.enDesarrollo
       ? '<span class="bg-amber-200 text-amber-950 border border-amber-400 px-2 py-0.5 rounded-full text-[10px] font-black uppercase">EN DESARROLLO</span>'
       : '';
@@ -238,6 +226,31 @@ export function generarHtmlBoletinIndividual(ficha) {
       : (b.notaFinal >= 51
           ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
           : 'bg-rose-100 text-rose-900 border-rose-300');
+
+    if (!b.mostrarDetalle) {
+      const chipsDims = (b.dimensiones || []).map(d => `
+        <span class="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px]">
+          <span class="font-extrabold text-indigo-950 uppercase">${esc(d.nombre)}</span>
+          <span class="font-black text-slate-800">${esc(d.nota)} / ${esc(d.puntajeMax)}</span>
+        </span>`).join('');
+      const chipExtra = b.extracurricular > 0
+        ? `<span class="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 text-[11px]"><span class="font-extrabold text-amber-900">🏅 EXTRA</span><span class="font-black text-amber-900">+${esc(b.extracurricular)}</span></span>`
+        : '';
+      return `
+        <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/60">
+          <div class="bg-slate-100 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+            <span class="font-black text-xs text-slate-900 uppercase">${esc(b.periodo)}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-bold text-slate-500 uppercase">Nota Periodo:</span>
+              <span class="border px-3 py-0.5 rounded-lg font-black text-sm ${badgeNota}">${esc(b.notaFinal)} pts</span>
+            </div>
+          </div>
+          <div class="p-3 space-y-1.5">
+            <div class="flex flex-wrap gap-1.5">${chipsDims}${chipExtra}</div>
+            <p class="text-[11px] text-slate-500 italic">Resumen del periodo: el detalle de actividades se muestra solo para el periodo en desarrollo.</p>
+          </div>
+        </div>`;
+    }
 
     const tarjetasDims = (b.dimensiones || []).map(d => {
       const subBajo51 = d.puntajeMax > 0 && (d.nota / d.puntajeMax) < 0.51;
@@ -310,11 +323,13 @@ export function generarHtmlBoletinIndividual(ficha) {
     `;
   }).join('');
 
-  const bloquesAsisTrimestre = (ficha.boletinPeriodos || [])
+  const bloquesAsisTrimestre = vista.periodos
     .filter(b => b.asistenciaPeriodo)
     .map(b => {
       const ap = b.asistenciaPeriodo;
-      const pillsFechas = ap.fechas.length
+      const pillsFechas = !b.mostrarDetalle
+        ? ''
+        : (ap.fechas.length
         ? ap.fechas.map(fc => {
             const clsEst = fc.estado === 'P'
               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -325,7 +340,7 @@ export function generarHtmlBoletinIndividual(ficha) {
                       : 'bg-sky-50 text-sky-800 border-sky-200'));
             return `<span class="inline-block border rounded px-1.5 py-0.5 text-[10px] font-mono ${clsEst}">${fc.fechaCorta}: <strong>${fc.estado}</strong></span>`;
           }).join(' ')
-        : '<span class="text-[10px] text-slate-400 italic">Sin llamadas de lista registradas en este periodo.</span>';
+        : '<span class="text-[10px] text-slate-500 italic">Sin llamadas de lista registradas en este periodo.</span>');
 
       return `
         <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
@@ -359,13 +374,14 @@ export function generarHtmlBoletinIndividual(ficha) {
             </div>
           </div>
 
-          <div class="flex flex-wrap gap-1 pt-0.5">${pillsFechas}</div>
+          ${ap.sinRegistro > 0 ? `<p class="text-[11px] text-slate-500">Sin registro en ${esc(ap.sinRegistro)} ${ap.sinRegistro === 1 ? 'clase' : 'clases'} (cuenta como no asistida).</p>` : ''}
+          ${pillsFechas ? `<div class="flex flex-wrap gap-1 pt-0.5">${pillsFechas}</div>` : ''}
         </div>
       `;
     }).join('');
 
-  const filasComp = (ficha.comportamiento || []).length
-    ? ficha.comportamiento.map(c => `
+  const filasComp = vista.conductaDetalle.length
+    ? vista.conductaDetalle.map(c => `
       <div class="p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
         <div class="flex items-center justify-between">
           <strong class="text-slate-800">${esc(c.TIPO)}</strong>
@@ -376,7 +392,13 @@ export function generarHtmlBoletinIndividual(ficha) {
     `).join('')
     : (ficha.conductaOculta
       ? '<p class="text-xs text-slate-500 italic">El colegio no publica este apartado en línea. Consulte la conducta directamente con su docente.</p>'
-      : '<p class="text-xs text-slate-500 italic">Sin observaciones disciplinarias registradas.</p>');
+      : '<p class="text-xs text-slate-500 italic">Sin observaciones disciplinarias en el periodo en desarrollo.</p>');
+  const resumenesConducta = (vista.conductaResumen.length || vista.conductaFuera) ? `
+    <div class="pt-2 mt-1 border-t border-slate-200 space-y-1">
+      <p class="text-[11px] font-extrabold uppercase text-slate-600">Otros periodos (resumen)</p>
+      ${vista.conductaResumen.map(r => `<p class="text-[11px] text-slate-700"><strong>${esc(r.periodo)}:</strong> ${esc(textoResumenConducta(r))}</p>`).join('')}
+      ${vista.conductaFuera ? `<p class="text-[11px] text-slate-700"><strong>Fuera de periodos:</strong> ${esc(vista.conductaFuera)} ${vista.conductaFuera === 1 ? 'registro' : 'registros'}</p>` : ''}
+    </div>` : '';
 
   return `
     <div class="space-y-4 text-xs">
@@ -414,6 +436,7 @@ export function generarHtmlBoletinIndividual(ficha) {
         <div class="lg:col-span-5 border border-slate-200 rounded-2xl p-3.5 space-y-2">
           <h4 class="font-extrabold uppercase text-[11px] text-slate-700">Historial de Comportamiento</h4>
           <div class="space-y-1.5 max-h-96 overflow-y-auto">${filasComp}</div>
+          ${resumenesConducta}
         </div>
       </div>
     </div>
@@ -433,7 +456,8 @@ export function renderizarFichaDocente() {
     return;
   }
 
-  contenedor.innerHTML = generarHtmlBoletinIndividual(fichaActualDocente);
+  const chk = document.getElementById('chkFichaCompleta');
+  contenedor.innerHTML = generarHtmlBoletinIndividual(fichaActualDocente, { completo: Boolean(chk && chk.checked) });
 }
 
 // ============================================================================
@@ -442,12 +466,14 @@ export function renderizarFichaDocente() {
 export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   if (!ficha) return alert('Seleccione un estudiante primero.');
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
+  const vista = prepararVistaFicha(ficha, { completo: Boolean(opciones.completo) });
 
   const docenteNombre = String(ficha.docente || obtenerNombreDocente());
   let fechaHoraExport = obtenerFechaHoraActual();
 
   // El código y el QR los emite el SERVIDOR: el QR contiene solo el código y la
   // verificación consulta el registro guardado, por lo que no se puede falsificar.
+  let avisoSinQr = false;
   let codigoVerif = 'SIN VERIFICACIÓN EN LÍNEA';
   let qrDataUrl = null;
 
@@ -456,7 +482,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
       let resp;
       if (opciones.ci && opciones.fechaNac) {
         resp = await llamarServidor('emitirInforme', { ci: opciones.ci, fechaNac: opciones.fechaNac });
-      } else if (ficha.idEst) {
+      } else if (ficha.idEst && haySesionNube()) {
         const snapshot = {
           u: String(ficha.colegioNombre || ''),
           g: String(ficha.gestion || ''),
@@ -473,7 +499,11 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
           ]),
           m: fechaHoraExport
         };
-        resp = await llamarServidor('emitirInforme', { idEst: ficha.idEst, snapshot });
+        // sinCerrarSesion: si la sesión venció, el PDF se genera igual (sin QR) en vez de sacar al docente del sistema.
+        resp = await llamarServidor('emitirInforme', { idEst: ficha.idEst, snapshot }, { sinCerrarSesion: true });
+        if (resp && resp.sesionInvalida) avisoSinQr = true;
+      } else if (ficha.idEst) {
+        avisoSinQr = true;
       }
       if (resp && resp.ok && resp.cod) {
         codigoVerif = resp.cod;
@@ -579,23 +609,34 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
 
   // --- TABLA 1: RENDIMIENTO ACADÉMICO ESTRUCTURADO POR PERIODO Y DIMENSIÓN ---
   const bodyNotas = [];
-  (ficha.boletinPeriodos || []).forEach(b => {
+  vista.periodos.forEach(b => {
     const tituloPer = b.enDesarrollo
-      ? `${esc(b.periodo)}\n(EN DESARROLLO)\n\nNOTA: ${b.notaFinal} pts`
-      : `${esc(b.periodo)}\n\nNOTA: ${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
+      ? `${b.periodo}\n(EN DESARROLLO)\n\nNOTA: ${b.notaFinal} pts`
+      : `${b.periodo}\n\nNOTA: ${b.notaFinal} pts\n(${b.notaFinal >= 51 ? 'APROBADO' : 'REPROBADO'})`;
+
+    // Periodos que no están en desarrollo: solo promedios y totales (sin lista de actividades).
+    if (!b.mostrarDetalle) {
+      const resumenDims = (b.dimensiones || []).map(d => `${d.nombre} ${d.nota}/${d.puntajeMax}`).join('   •   ')
+        + (b.extracurricular > 0 ? `   •   EXTRA +${b.extracurricular}` : '');
+      bodyNotas.push([
+        { content: tituloPer, styles: { halign: 'center', valign: 'middle', fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42] } },
+        { content: `${resumenDims}\nResumen del periodo: el detalle de actividades se incluye solo para el periodo en desarrollo.`, colSpan: 2, styles: { halign: 'left', valign: 'middle', textColor: [15, 23, 42] } }
+      ]);
+      return;
+    }
 
     const filasDim = (b.dimensiones || []).map(d => {
       const actsTxt = (d.actividades || []).length
-        ? d.actividades.map(a => `${esc(a.titulo)}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  •  ')
+        ? d.actividades.map(a => `${a.titulo}: ${a.nota !== null ? a.nota : '—'}/${a.max}`).join('  •  ')
         : 'Sin actividades evaluadas';
       return {
-        dim: `${esc(d.nombre)}\n(${d.nota}/${d.puntajeMax})`,
+        dim: `${d.nombre}\n(${d.nota}/${d.puntajeMax})`,
         acts: actsTxt
       };
     });
 
     if ((b.actividadesExtra && b.actividadesExtra.length > 0) || b.extracurricular > 0) {
-      const extrasTxt = (b.actividadesExtra || []).map(ex => `${esc(ex.titulo)}: +${ex.nota}`).join('  •  ');
+      const extrasTxt = (b.actividadesExtra || []).map(ex => `${ex.titulo}: +${ex.nota}`).join('  •  ');
       filasDim.push({
         dim: `EXTRA\n(+${b.extracurricular} pts)`,
         acts: extrasTxt || '—'
@@ -648,7 +689,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
     margin: { left: marginX, right: marginX, bottom: marginBottom },
     tableWidth: anchoUtil,
     head: [[
-      { content: '1. RENDIMIENTO ACADÉMICO DETALLADO POR PERIODO, DIMENSIÓN Y ACTIVIDADES', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
+      { content: '1. RENDIMIENTO ACADÉMICO (DETALLE DEL PERIODO EN DESARROLLO Y RESUMEN DE LOS DEMÁS)', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
     ], [
       { content: 'PERIODO / NOTA', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
       { content: 'DIMENSIÓN', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
@@ -671,12 +712,15 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   });
 
   // --- TABLA 2: ASISTENCIA DETALLADA POR TRIMESTRE (CON FECHAS) ---
-  const bodyAsis = (ficha.boletinPeriodos || []).map(b => {
+  const bodyAsis = vista.periodos.map(b => {
     const ap = b.asistenciaPeriodo || { p: 0, f: 0, r: 0, l: 0, pct: 100, fechas: [] };
-    const tituloPer = b.enDesarrollo ? `${esc(b.periodo)}\n(EN DESARROLLO)` : String(b.periodo);
-    const fechasStr = ap.fechas.length
-      ? ap.fechas.map(fc => `${fc.fechaCorta}:${fc.estado}`).join('  ')
-      : 'Sin llamadas de lista registradas en este periodo';
+    const tituloPer = b.enDesarrollo ? `${b.periodo}\n(EN DESARROLLO)` : String(b.periodo);
+    const sinReg = ap.sinRegistro > 0 ? `  —  Sin registro en ${ap.sinRegistro} ${ap.sinRegistro === 1 ? 'clase' : 'clases'} (cuenta como no asistida)` : '';
+    const fechasStr = !b.mostrarDetalle
+      ? `Resumen del periodo: ${ap.totalDias} ${ap.totalDias === 1 ? 'clase' : 'clases'}${sinReg}`
+      : ((ap.fechas.length
+          ? ap.fechas.map(fc => `${fc.fechaCorta}:${fc.estado}`).join('  ')
+          : 'Sin llamadas de lista registradas en este periodo') + sinReg);
 
     return [
       { content: tituloPer, styles: { halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42] } },
@@ -694,7 +738,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
     margin: { left: marginX, right: marginX, bottom: marginBottom },
     tableWidth: anchoUtil,
     head: [[
-      { content: '2. CONTROL DE ASISTENCIA DETALLADO POR TRIMESTRE Y FECHAS (P: Presente, F: Falta, R: Retraso, L: Licencia)', colSpan: 7, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.2 } }
+      { content: '2. CONTROL DE ASISTENCIA (FECHAS DEL PERIODO EN DESARROLLO; P: Presente, F: Falta, R: Retraso, L: Licencia)', colSpan: 7, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.2 } }
     ], [
       { content: 'PERIODO', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
       { content: 'REGISTRO POR FECHAS', styles: { halign: 'left', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
@@ -725,18 +769,33 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   });
 
   // --- TABLA 3: HISTORIAL DE COMPORTAMIENTO ---
-  const bodyComp = (ficha.comportamiento || []).length
-    ? ficha.comportamiento.map(c => [
-        { content: String(c.FECHA ?? ''), styles: { halign: 'center', fontStyle: 'bold' } },
-        { content: String(c.TIPO ?? ''), styles: { halign: 'left', fontStyle: 'bold' } },
-        { content: String(c.DETALLE ?? ''), styles: { halign: 'left' } }
-      ])
+  const filasResumenConducta = [
+    ...vista.conductaResumen.map(r => [
+      { content: '—', styles: { halign: 'center' } },
+      { content: `RESUMEN ${r.periodo}`, styles: { halign: 'left', fontStyle: 'bold' } },
+      { content: textoResumenConducta(r), styles: { halign: 'left' } }
+    ]),
+    ...(vista.conductaFuera ? [[
+      { content: '—', styles: { halign: 'center' } },
+      { content: 'FUERA DE PERIODOS', styles: { halign: 'left', fontStyle: 'bold' } },
+      { content: `${vista.conductaFuera} ${vista.conductaFuera === 1 ? 'registro' : 'registros'}`, styles: { halign: 'left' } }
+    ]] : [])
+  ];
+  const bodyComp = vista.conductaDetalle.length || filasResumenConducta.length
+    ? [
+        ...vista.conductaDetalle.map(c => [
+          { content: String(c.FECHA ?? ''), styles: { halign: 'center', fontStyle: 'bold' } },
+          { content: String(c.TIPO ?? ''), styles: { halign: 'left', fontStyle: 'bold' } },
+          { content: String(c.DETALLE ?? ''), styles: { halign: 'left' } }
+        ]),
+        ...filasResumenConducta
+      ]
     : [[
         { content: '—', styles: { halign: 'center' } },
         { content: ficha.conductaOculta ? 'NO PUBLICADO' : 'SIN NOVEDADES', styles: { halign: 'left', fontStyle: 'bold' } },
         { content: ficha.conductaOculta
             ? 'Este apartado no se publica en línea. Consulte directamente con el docente.'
-            : 'No se registran observaciones disciplinarias en el periodo.', styles: { halign: 'left' } }
+            : 'No se registran observaciones disciplinarias en el periodo en desarrollo.', styles: { halign: 'left' } }
       ]];
 
   doc.autoTable({
@@ -744,7 +803,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
     margin: { left: marginX, right: marginX, bottom: marginBottom },
     tableWidth: anchoUtil,
     head: [[
-      { content: '3. HISTORIAL DE COMPORTAMIENTO Y SEGUIMIENTO', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
+      { content: '3. COMPORTAMIENTO Y SEGUIMIENTO (DETALLE DEL PERIODO EN DESARROLLO)', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
     ], [
       { content: 'FECHA', styles: { halign: 'center', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
       { content: 'TIPO DE REPORTE', styles: { halign: 'left', fillColor: [241, 245, 249], textColor: [15, 23, 42] } },
@@ -843,6 +902,9 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   }
 
   doc.save(`Ficha_${String(ficha.estudiante).replace(/\s+/g, '_')}.pdf`);
+  if (avisoSinQr) {
+    mostrarMensajeBreve('PDF generado sin código QR de verificación. Para incluirlo, vuelva a ingresar su PIN (la sesión en la nube venció o ingresó sin conexión).');
+  }
 }
 
 function asignarEventosRendimiento() {
@@ -850,7 +912,9 @@ function asignarEventosRendimiento() {
   document.getElementById('rendSelectCurso').addEventListener('change', actualizarEstudiantesRendimiento);
   document.getElementById('rendSelectEstudiante').addEventListener('change', renderizarFichaDocente);
 
+  const chkCompleta = document.getElementById('chkFichaCompleta');
+  chkCompleta.addEventListener('change', renderizarFichaDocente);
   document.getElementById('btnExportFichaPdf').addEventListener('click', () => {
-    exportarFichaEstudiantePDF(fichaActualDocente);
+    exportarFichaEstudiantePDF(fichaActualDocente, { completo: chkCompleta.checked });
   });
 }

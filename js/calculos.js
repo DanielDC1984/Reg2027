@@ -136,3 +136,40 @@ export function calcularResumenAnualCurso(db, idColegio, idCurso) {
 
   return { periodos, resumen };
 }
+
+// ---------------------------------------------------------------------------
+// Asistencia por periodo — MISMA regla que el módulo de Asistencia del docente:
+//  • "Clases" = fechas distintas con alguna llamada de lista en el curso dentro del periodo.
+//  • Un estudiante sin marca en una de esas fechas cuenta como no asistido (queda "sin registro").
+//  • % = (Presente + Retraso + Licencia) / clases. Sin clases registradas: 100 %.
+// Debe coincidir con calcularAsistenciaPeriodoServidor en backend/codigo.gs.
+// ---------------------------------------------------------------------------
+export function calcularAsistenciaPeriodo(asistencia, idCurso, idEst, periodo) {
+  const desde = periodo && periodo.FECHA_INICIO ? periodo.FECHA_INICIO : '0000-01-01';
+  const hasta = periodo && periodo.FECHA_FIN ? periodo.FECHA_FIN : '9999-12-31';
+  const delCurso = (asistencia || []).filter(a => a.ID_CURSO === idCurso && a.ESTADO && a.FECHA >= desde && a.FECHA <= hasta);
+  const fechasClase = [...new Set(delCurso.map(a => a.FECHA))].sort();
+
+  const propios = new Map();
+  delCurso.forEach(a => { if (a.ID_EST === idEst && !propios.has(a.FECHA)) propios.set(a.FECHA, a.ESTADO); });
+
+  let p = 0, f = 0, r = 0, l = 0;
+  const fechas = [];
+  fechasClase.forEach(fecha => {
+    const estado = propios.get(fecha) || '';
+    if (estado === 'P') p++;
+    else if (estado === 'F') f++;
+    else if (estado === 'R') r++;
+    else if (estado === 'L') l++;
+    if (estado) fechas.push({ fecha, estado });
+  });
+
+  const totalDias = fechasClase.length;
+  return {
+    totalDias,
+    p, f, r, l,
+    sinRegistro: totalDias - (p + f + r + l),
+    pct: totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100,
+    fechas
+  };
+}

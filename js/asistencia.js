@@ -1,4 +1,5 @@
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
+import { calcularAsistenciaPeriodo } from './calculos.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { exportarAsistenciaExcel, exportarAsistenciaPDF } from './exportadores.js';
 import { hoyLocal, esc } from './utils.js';
@@ -143,20 +144,21 @@ export function renderizarVistaAsistencia() {
   `;
 
   tbodyHist.innerHTML = estudiantes.map((est, idx) => {
-    let p = 0, f = 0, r = 0, l = 0;
+    // Mismo cálculo que usa el boletín de las familias (js/calculos.js).
+    const calc = calcularAsistenciaPeriodo(db.asistencia, idCur, est.ID_EST, { FECHA_INICIO: desde, FECHA_FIN: hasta });
+    const { p, f, r, l } = calc;
+    const estadoPorFecha = new Map(calc.fechas.map(x => [x.fecha, x.estado]));
     const celdasDias = fechasUnicas.map(fec => {
-      const reg = registrosTrimestre.find(x => x.ID_EST === est.ID_EST && x.FECHA === fec);
-      const st = reg ? reg.ESTADO : '—';
+      const st = estadoPorFecha.get(fec) || '—';
       let colorTxt = 'text-slate-300';
-      if (st === 'P') { p++; colorTxt = 'text-emerald-700 font-bold'; }
-      else if (st === 'F') { f++; colorTxt = 'text-rose-600 font-black'; }
-      else if (st === 'R') { r++; colorTxt = 'text-amber-600 font-bold'; }
-      else if (st === 'L') { l++; colorTxt = 'text-sky-700 font-bold'; }
+      if (st === 'P') colorTxt = 'text-emerald-700 font-bold';
+      else if (st === 'F') colorTxt = 'text-rose-600 font-black';
+      else if (st === 'R') colorTxt = 'text-amber-600 font-bold';
+      else if (st === 'L') colorTxt = 'text-sky-700 font-bold';
       return `<td class="py-1.5 px-1.5 text-center text-[11px] border-l border-slate-100 ${colorTxt}">${st}</td>`;
     }).join('');
 
-    const totalDias = fechasUnicas.length;
-    const pct = totalDias > 0 ? Math.round(((p + r + l) / totalDias) * 100) : 100;
+    const pct = calc.pct;
 
     return `
       <tr class="hover:bg-slate-50 border-b border-slate-100">

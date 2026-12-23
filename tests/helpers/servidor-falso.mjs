@@ -50,7 +50,7 @@ function formatearFecha(d, patron) {
     .replace('HH', p(d.getHours())).replace('mm', p(d.getMinutes()));
 }
 
-export function crearServidor({ tablas = {}, propiedades = {} } = {}) {
+export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = {}) {
   const cache = new Map();
   const estado = { driveFalla: false, copias: [] };
   const props = new Map(Object.entries(propiedades));
@@ -61,8 +61,14 @@ export function crearServidor({ tablas = {}, propiedades = {} } = {}) {
     insertSheet(nombre) { const h = hojaFalsa(nombre, [], []); h.m = []; hojas.push(h); return h; }
   };
 
+  // Si se indica 'ahora' (p. ej. '2027-06-15'), el servidor cree que hoy es ese día.
+  const RealDate = Date;
+  const FechaServidor = ahora
+    ? class extends RealDate { constructor(...a) { if (a.length === 0) super(`${ahora}T12:00:00`); else super(...a); } static now() { return new RealDate(`${ahora}T12:00:00`).getTime(); } }
+    : RealDate;
+
   const ctx = {
-    console, Set, Map, JSON, Number, String, Array, Object, Date, Math, isNaN, Boolean, RegExp, Error,
+    console, Set, Map, JSON, Number, String, Array, Object, Date: FechaServidor, Math, isNaN, Boolean, RegExp, Error,
     Session: { getScriptTimeZone: () => 'America/La_Paz' },
     Utilities: {
       getUuid: () => crypto.randomUUID(),

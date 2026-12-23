@@ -56,3 +56,11 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
 - Administración → Respaldos muestra la **versión de la app** instalada (la sella GitHub Actions en `js/version.js`).
 - Si la app parece "vieja": DevTools → Application → Service Workers → Unregister y Cache Storage → borrar `reg-calificaciones-*`.
   **No** use "Clear site data" sin haber sincronizado antes: borra también los datos locales.
+
+## Boletín de familias y PDF de la ficha
+- **Detalle solo del periodo en desarrollo** (si no hay uno en curso, el último iniciado). De los demás periodos se
+  muestran únicamente promedios, subtotales por dimensión, % de asistencia y conteo de conducta. El recorte se hace
+  en el servidor: las actividades y fechas de otros periodos no viajan a la familia.
+- El docente puede ver y exportar todo en detalle con la casilla "Mostrar y exportar el detalle de TODOS los periodos".
+- **Asistencia:** misma regla en el módulo de Asistencia, la ficha, el boletín de familias y el Inicio
+  (`calcularAsistenciaPeriodo`): clases = fechas distintas con llamada de lista en el curso; sin marca = no asistida.
