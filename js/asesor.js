@@ -4,6 +4,13 @@ import { enviarConRespaldoOffline } from './api.js';
 import { calcularResumenAnualCurso } from './calculos.js';
 import { exportarCentralizadorAsesorPDF } from './exportadores.js';
 import { esc } from './utils.js';
+import {
+  esMenor51, tieneNumero, redondearDosDecimales, formatearDosDecimales, obtenerAreasOrdenadas,
+  obtenerDivisorTrimestresCurso, calcularPA, calcularDatosCentralizador,
+  limpiarEntradaNota, normalizarNotaCien, proponerImportacionSabana
+} from './asesoria-calculo.js';
+import { mostrarMensajeBreve } from './interfaz.js';
+export { calcularPA };
 
 const AREAS_BASE_SECUNDARIA = [
   { nombre: 'LENGUA CASTELLANA Y ORIGINARIA', sigla: 'LCO' },
@@ -22,38 +29,12 @@ const AREAS_BASE_SECUNDARIA = [
 
 let estadoAsesor = {
   colsActivas: { t1: true, t2: true, t3: true, pa: true },
+  divisorMostrado: null,
   busqueda: ''
 };
 
 function mayus(v) {
   return String(v ?? '').trim().toUpperCase();
-}
-
-function sanearNotaCien(raw) {
-  const soloDigitos = String(raw ?? '').replace(/\D+/g, '');
-  if (soloDigitos === '') return '';
-  const num = Number(soloDigitos);
-  if (isNaN(num)) return '';
-  return Math.max(0, Math.min(100, Math.round(num)));
-}
-
-function esMenor51(val) {
-  if (val === '' || val === null || val === undefined || val === '—') return false;
-  const n = Number(String(val).replace(',', '.'));
-  return !isNaN(n) && n < 51;
-}
-
-function tieneNumero(val) {
-  if (val === '' || val === null || val === undefined) return false;
-  return !isNaN(Number(String(val).replace(',', '.')));
-}
-
-function redondearDosDecimales(num) {
-  return Math.round(Number(num) * 100) / 100;
-}
-
-function formatearDosDecimales(num) {
-  return redondearDosDecimales(num).toFixed(2).replace('.', ',');
 }
 
 export function inicializarModuloAsesor() {
@@ -96,184 +77,10 @@ function actualizarCursosAsesor() {
   renderizarTodoAsesor();
 }
 
-function obtenerAreasOrdenadas(db, idCurso) {
-  return (db.asesorAreas || [])
-    .filter(a => a.ID_CURSO === idCurso)
-    .sort((a, b) => Number(a.ORDEN || 0) - Number(b.ORDEN || 0));
-}
-
 function obtenerColsAreaSeleccionadas() {
   const orden = ['t1', 't2', 't3', 'pa'];
   const sel = orden.filter(k => estadoAsesor.colsActivas[k]);
   return sel.length ? sel : ['t1', 't2', 't3', 'pa'];
-}
-
-function obtenerDivisorTrimestresCurso(db, idCur, areasCurso) {
-  const idsArea = new Set(areasCurso.map(a => String(a.ID_AREA_ASESOR)));
-  const idsEst = new Set(
-    db.estudiantes
-      .filter(e => e.ID_CURSO === idCur && String(e.ESTADO || 'EFECTIVO').toUpperCase() !== 'RETIRADO')
-      .map(e => String(e.ID_EST))
-  );
-
-  let hayT3 = false;
-  let hayT2 = false;
-  let hayT1 = false;
-
-  (db.asesorNotas || []).forEach(n => {
-    if (!idsArea.has(String(n.ID_AREA_ASESOR)) || !idsEst.has(String(n.ID_EST))) return;
-    if (tieneNumero(n.T3)) hayT3 = true;
-    if (tieneNumero(n.T2)) hayT2 = true;
-    if (tieneNumero(n.T1)) hayT1 = true;
-  });
-
-  if (hayT3) return 3;
-  if (hayT2) return 2;
-  if (hayT1) return 1;
-  return 1;
-}
-
-export function calcularPA(n1, n2, n3, divisor) {
-  const hayAlguna = tieneNumero(n1) || tieneNumero(n2) || tieneNumero(n3);
-  if (!hayAlguna) return '';
-  const v1 = tieneNumero(n1) ? Number(n1) : 0;
-  const v2 = tieneNumero(n2) ? Number(n2) : 0;
-  const v3 = tieneNumero(n3) ? Number(n3) : 0;
-
-  const suma = divisor >= 3 ? (v1 + v2 + v3) : (divisor === 2 ? (v1 + v2) : v1);
-  return Math.round(suma / divisor);
-}
-
-function calcularDatosCentralizador(db, idCol, idCur) {
-  const areasTodas = obtenerAreasOrdenadas(db, idCur);
-  const divisorTrimestres = obtenerDivisorTrimestresCurso(db, idCur, areasTodas);
-
-  const estudiantes = db.estudiantes
-    .filter(e => e.ID_CURSO === idCur && String(e.ESTADO || 'EFECTIVO').toUpperCase() !== 'RETIRADO')
-    .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
-
-  const mapaNotas = new Map();
-  (db.asesorNotas || []).forEach(n => {
-    mapaNotas.set(`${n.ID_EST}__${n.ID_AREA_ASESOR}`, {
-      t1: tieneNumero(n.T1) ? Number(n.T1) : '',
-      t2: tieneNumero(n.T2) ? Number(n.T2) : '',
-      t3: tieneNumero(n.T3) ? Number(n.T3) : ''
-    });
-  });
-
-  const filas = estudiantes.map(est => {
-    const porArea = {};
-    const notasPorPeriodo = { t1: [], t2: [], t3: [], pa: [] };
-
-    areasTodas.forEach(area => {
-      const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`) || { t1: '', t2: '', t3: '' };
-      const pa = calcularPA(reg.t1, reg.t2, reg.t3, divisorTrimestres);
-      porArea[area.ID_AREA_ASESOR] = { ...reg, pa };
-
-      ['t1', 't2', 't3'].forEach(k => {
-        if (tieneNumero(reg[k])) notasPorPeriodo[k].push(Number(reg[k]));
-      });
-      if (tieneNumero(pa)) notasPorPeriodo.pa.push(Number(pa));
-    });
-
-    const resumenPeriodosEst = {};
-    ['t1', 't2', 't3'].forEach(k => {
-      const arr = notasPorPeriodo[k];
-      if (!arr.length) {
-        resumenPeriodosEst[k] = { prom: '', rep: '' };
-      } else {
-        const promRedondeado = Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
-        const cantRep = arr.filter(v => v < 51).length;
-        resumenPeriodosEst[k] = {
-          prom: promRedondeado,
-          rep: cantRep > 0 ? cantRep : ''
-        };
-      }
-    });
-
-    const p1 = tieneNumero(resumenPeriodosEst.t1.prom) ? Number(resumenPeriodosEst.t1.prom) : 0;
-    const p2 = tieneNumero(resumenPeriodosEst.t2.prom) ? Number(resumenPeriodosEst.t2.prom) : 0;
-    const p3 = tieneNumero(resumenPeriodosEst.t3.prom) ? Number(resumenPeriodosEst.t3.prom) : 0;
-    const hayPromTrimestral = tieneNumero(resumenPeriodosEst.t1.prom)
-      || tieneNumero(resumenPeriodosEst.t2.prom)
-      || tieneNumero(resumenPeriodosEst.t3.prom);
-
-    const sumaPromTrim = divisorTrimestres >= 3
-      ? (p1 + p2 + p3)
-      : (divisorTrimestres === 2 ? (p1 + p2) : p1);
-
-    if (!hayPromTrimestral) {
-      resumenPeriodosEst.pa = { prom: '', rep: '' };
-    } else {
-      const promAnualEst = Math.round(sumaPromTrim / divisorTrimestres);
-      const cantRepAnual = notasPorPeriodo.pa.filter(v => v < 51).length;
-      resumenPeriodosEst.pa = {
-        prom: promAnualEst,
-        rep: cantRepAnual > 0 ? cantRepAnual : ''
-      };
-    }
-
-    // Cálculo exclusivo para Mejores Promedios usando únicamente PROM T1, PROM T2 y PROM T3
-    const promedioHonorNum = hayPromTrimestral
-      ? redondearDosDecimales(sumaPromTrim / divisorTrimestres)
-      : '';
-
-    return {
-      estudiante: est,
-      porArea,
-      resumenPeriodosEst,
-      promedioHonorNum
-    };
-  });
-
-  const promediosPorArea = {};
-  areasTodas.forEach(area => {
-    const calcCol = (campo) => {
-      const nums = filas
-        .map(f => f.porArea[area.ID_AREA_ASESOR]?.[campo])
-        .filter(tieneNumero)
-        .map(Number);
-      return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : '—';
-    };
-    promediosPorArea[area.ID_AREA_ASESOR] = {
-      t1: calcCol('t1'),
-      t2: calcCol('t2'),
-      t3: calcCol('t3'),
-      pa: calcCol('pa')
-    };
-  });
-
-  const promediosResumenCurso = {};
-  ['t1', 't2', 't3', 'pa'].forEach(k => {
-    const nums = filas
-      .map(f => f.resumenPeriodosEst[k]?.prom)
-      .filter(tieneNumero)
-      .map(Number);
-    promediosResumenCurso[k] = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : '—';
-  });
-
-  const promsEstudiantes = filas
-    .map(f => f.resumenPeriodosEst.pa?.prom)
-    .filter(tieneNumero)
-    .map(Number);
-  const promedioGeneralCurso = promsEstudiantes.length
-    ? Math.round(promsEstudiantes.reduce((a, b) => a + b, 0) / promsEstudiantes.length)
-    : '—';
-
-  const mejoresPromedios = [...filas]
-    .filter(f => tieneNumero(f.promedioHonorNum) && Number(f.promedioHonorNum) > 0)
-    .sort((a, b) => Number(b.promedioHonorNum) - Number(a.promedioHonorNum))
-    .slice(0, 10);
-
-  return {
-    areasTodas,
-    divisorTrimestres,
-    filas,
-    promediosPorArea,
-    promediosResumenCurso,
-    promedioGeneralCurso,
-    mejoresPromedios
-  };
 }
 
 export function renderizarTodoAsesor() {
@@ -324,6 +131,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
   }
 
   const datos = calcularDatosCentralizador(db, idCol, idCur);
+  estadoAsesor.divisorMostrado = datos.divisorTrimestres;
   const areas = datos.areasTodas;
   const colsArea = obtenerColsAreaSeleccionadas();
 
@@ -400,7 +208,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
           const val = reg[c];
           celdas += `
             <td class="p-0 text-center border-r border-slate-200 min-w-[50px]">
-              <input type="text" inputmode="numeric" maxlength="3" autocomplete="off"
+              <input type="text" inputmode="numeric" maxlength="6" autocomplete="off"
                 data-asesor-est="${esc(est.ID_EST)}"
                 data-asesor-area="${esc(area.ID_AREA_ASESOR)}"
                 data-asesor-trim="${c}"
@@ -595,28 +403,40 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
   const contTabla = document.getElementById('contenedorTablaAsesor');
 
   if (filaEst && contTabla) {
-    const paCelda = contTabla.querySelector(`[data-pa-celda="${idEst}__${idArea}"]`);
-    if (paCelda) {
-      const valPA = filaEst.porArea[idArea]?.pa ?? '';
-      paCelda.textContent = valPA;
-      paCelda.className = `py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}`;
-    }
+    // Si cambió el número de trimestres con notas (p. ej. se escribió el primer 3T), el promedio de TODOS los
+    // estudiantes cambia: se actualizan todas las filas, no solo la que se editó.
+    const divisorCambio = datos.divisorTrimestres !== estadoAsesor.divisorMostrado;
+    estadoAsesor.divisorMostrado = datos.divisorTrimestres;
+    const filasAActualizar = divisorCambio ? datos.filas : [filaEst];
 
-    ['t1', 't2', 't3', 'pa'].forEach(k => {
-      const resP = filaEst.resumenPeriodosEst[k];
-      if (!resP) return;
-      const promEl = contTabla.querySelector(`[data-prom-celda="${idEst}__${k}"]`);
-      if (promEl) {
-        promEl.textContent = resP.prom;
-        promEl.className = `py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}`;
-      }
-      const repEl = contTabla.querySelector(`[data-rep-celda="${idEst}__${k}"]`);
-      if (repEl) {
-        repEl.textContent = resP.rep;
-        repEl.className = `py-0.5 px-1 text-center border-r border-slate-300 min-w-[30px] text-[11px] ${
-          resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white'
-        }`;
-      }
+    filasAActualizar.forEach(fila => {
+      const idE = fila.estudiante.ID_EST;
+      const areasActualizar = divisorCambio ? datos.areasTodas.map(a => a.ID_AREA_ASESOR) : [idArea];
+      areasActualizar.forEach(idA => {
+        const paCelda = contTabla.querySelector(`[data-pa-celda="${idE}__${idA}"]`);
+        if (paCelda) {
+          const valPA = fila.porArea[idA]?.pa ?? '';
+          paCelda.textContent = valPA;
+          paCelda.className = `py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}`;
+        }
+      });
+
+      ['t1', 't2', 't3', 'pa'].forEach(k => {
+        const resP = fila.resumenPeriodosEst[k];
+        if (!resP) return;
+        const promEl = contTabla.querySelector(`[data-prom-celda="${idE}__${k}"]`);
+        if (promEl) {
+          promEl.textContent = resP.prom;
+          promEl.className = `py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}`;
+        }
+        const repEl = contTabla.querySelector(`[data-rep-celda="${idE}__${k}"]`);
+        if (repEl) {
+          repEl.textContent = resP.rep;
+          repEl.className = `py-0.5 px-1 text-center border-r border-slate-300 min-w-[30px] text-[11px] ${
+            resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white'
+          }`;
+        }
+      });
     });
 
     const areas = datos.areasTodas;
@@ -942,30 +762,45 @@ function asignarEventosAsesor() {
     if (btnJalar) {
       const idArea = btnJalar.dataset.asesorJalar;
       const area = (db.asesorAreas || []).find(a => a.ID_AREA_ASESOR === idArea);
-      if (!confirm(`¿Importar las notas trimestrales de tu sábana docente hacia "${area?.SIGLA || 'esta área'}"?`)) return;
-
       const resumenDocente = calcularResumenAnualCurso(db, idCol, idCur);
-      const pers = resumenDocente.periodos || [];
+      const propuesta = proponerImportacionSabana(db, idArea, resumenDocente);
+      const nombreArea = area?.SIGLA || 'esta área';
+
+      if (!propuesta.llenar.length && !propuesta.distintas.length) {
+        alert(propuesta.iguales
+          ? `Las notas de "${nombreArea}" ya coinciden con tu sábana (${propuesta.iguales} notas).`
+          : `Tu sábana todavía no tiene notas de periodos para importar a "${nombreArea}".`);
+        return;
+      }
+
+      let mensaje = `Importar desde tu sábana hacia "${nombreArea}":\n\n• ${propuesta.llenar.length} nota(s) en celdas vacías (se llenarán)\n• ${propuesta.distintas.length} celda(s) ya tienen OTRA nota`;
+      if (propuesta.periodosIgnorados) {
+        mensaje += `\n\nAviso: Asesoría maneja 3 periodos; ${propuesta.periodosIgnorados} periodo(s) más de este colegio no se importan.`;
+      }
+      if (!confirm(mensaje + '\n\n¿Continuar?')) return;
+
+      let reemplazar = false;
+      if (propuesta.distintas.length) {
+        reemplazar = confirm(`${propuesta.distintas.length} celda(s) ya tienen una nota distinta de la de tu sábana.\n\nAceptar = REEMPLAZARLAS por las de la sábana.\nCancelar = CONSERVAR las que escribió (solo se llenan las vacías).`);
+      }
+
       db.asesorNotas = db.asesorNotas || [];
-      const lote = [];
-
-      resumenDocente.resumen.forEach(r => {
-        const idEst = r.estudiante.ID_EST;
-        const t1 = pers[0] ? (r.notasPeriodos[pers[0].ID_PERIODO] ?? '') : '';
-        const t2 = pers[1] ? (r.notasPeriodos[pers[1].ID_PERIODO] ?? '') : '';
-        const t3 = pers[2] ? (r.notasPeriodos[pers[2].ID_PERIODO] ?? '') : '';
-
-        const reg = { ID_EST: idEst, ID_AREA_ASESOR: idArea, T1: t1 || '', T2: t2 || '', T3: t3 || '' };
-        const idx = db.asesorNotas.findIndex(n => n.ID_EST === idEst && n.ID_AREA_ASESOR === idArea);
-        if (idx >= 0) db.asesorNotas[idx] = reg;
-        else db.asesorNotas.push(reg);
-        lote.push(reg);
+      const cambios = [...propuesta.llenar, ...(reemplazar ? propuesta.distintas : [])];
+      const lote = new Map();
+      cambios.forEach(c => {
+        let reg = db.asesorNotas.find(n => n.ID_EST === c.idEst && n.ID_AREA_ASESOR === idArea);
+        if (!reg) {
+          reg = { ID_EST: c.idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '' };
+          db.asesorNotas.push(reg);
+        }
+        reg[c.trimestre] = c.valor;           // un 0 real se conserva como 0
+        lote.set(c.idEst, reg);
       });
 
       guardarDBLocal(db);
       renderizarTodoAsesor();
-      if (lote.length) {
-        await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: lote });
+      if (lote.size) {
+        await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: Array.from(lote.values()) });
       }
     }
   };
@@ -977,8 +812,7 @@ function asignarEventosAsesor() {
 
   contTabla?.addEventListener('input', (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
-    const limpio = sanearNotaCien(e.target.value);
-    const textoLimpio = limpio === '' ? '' : String(limpio);
+    const textoLimpio = limpiarEntradaNota(e.target.value);
     if (textoLimpio !== e.target.value) {
       e.target.value = textoLimpio;
     }
@@ -1021,12 +855,15 @@ function asignarEventosAsesor() {
     const idCur = document.getElementById('asesorSelectCurso').value;
     db.asesorNotas = db.asesorNotas || [];
     const modificados = new Map();
+    let rechazadas = 0;
 
     filas.forEach((linea, dr) => {
       linea.split('\t').forEach((valRaw, dc) => {
         const inp = contTabla.querySelector(`input.celda-nota-asesor[data-row="${rIni + dr}"][data-col="${cIni + dc}"]`);
         if (!inp) return;
-        const val = sanearNotaCien(valRaw.trim().replace(',', '.'));
+        const validacion = normalizarNotaCien(valRaw);
+        if (!validacion.valido) { rechazadas++; return; }   // texto que no es nota (abc, -5, 150): no se toca la celda
+        const val = validacion.valor;
         const idEst = inp.dataset.asesorEst;
         const idArea = inp.dataset.asesorArea;
         const trim = inp.dataset.asesorTrim.toUpperCase();
@@ -1049,15 +886,13 @@ function asignarEventosAsesor() {
       if (primerInp) primerInp.focus();
       await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: Array.from(modificados.values()) });
     }
+    if (rechazadas) {
+      mostrarMensajeBreve(`${rechazadas} ${rechazadas === 1 ? 'celda no se pegó' : 'celdas no se pegaron'}: solo se aceptan notas de 0 a 100 (por ejemplo 75 o 75,5).`, 9000);
+    }
   });
 
   contTabla?.addEventListener('change', async (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
-    const val = sanearNotaCien(e.target.value);
-    e.target.value = val === '' ? '' : String(val);
-    e.target.classList.remove('text-rose-600', 'text-slate-800');
-    e.target.classList.add(esMenor51(e.target.value) ? 'text-rose-600' : 'text-slate-800');
-
     const idCol = document.getElementById('asesorSelectColegio').value;
     const idCur = document.getElementById('asesorSelectCurso').value;
     const idEst = e.target.dataset.asesorEst;
@@ -1067,6 +902,21 @@ function asignarEventosAsesor() {
     const db = obtenerDBLocal();
     db.asesorNotas = db.asesorNotas || [];
     let reg = db.asesorNotas.find(n => n.ID_EST === idEst && n.ID_AREA_ASESOR === idArea);
+
+    const validacion = normalizarNotaCien(e.target.value);
+    if (!validacion.valido) {
+      // No es una nota (0 a 100): se vuelve a la que había, sin guardar nada.
+      e.target.value = reg && tieneNumero(reg[trim]) ? String(reg[trim]) : '';
+      e.target.classList.remove('text-rose-600', 'text-slate-800');
+      e.target.classList.add(esMenor51(e.target.value) ? 'text-rose-600' : 'text-slate-800');
+      mostrarMensajeBreve('Nota no válida: escriba un número de 0 a 100 (se admite 75,5; se redondea a 76).');
+      return;
+    }
+    const val = validacion.valor;
+    e.target.value = val === '' ? '' : String(val);
+    e.target.classList.remove('text-rose-600', 'text-slate-800');
+    e.target.classList.add(esMenor51(e.target.value) ? 'text-rose-600' : 'text-slate-800');
+
     if (!reg) {
       reg = { ID_EST: idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '' };
       db.asesorNotas.push(reg);

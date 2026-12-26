@@ -64,3 +64,12 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
 - El docente puede ver y exportar todo en detalle con la casilla "Mostrar y exportar el detalle de TODOS los periodos".
 - **Asistencia:** misma regla en el módulo de Asistencia, la ficha, el boletín de familias y el Inicio
   (`calcularAsistenciaPeriodo`): clases = fechas distintas con llamada de lista en el curso; sin marca = no asistida.
+
+## Asesoría (centralizador)
+- El cálculo vive en `js/asesoria-calculo.js` (sin pantalla, con pruebas); `js/asesor.js` solo dibuja y guarda.
+- Notas: se aceptan enteros y decimales con coma o punto (75,5 → 76); lo que no sea 0 a 100 (abc, -5, 150) se rechaza
+  con aviso, nunca se convierte en otra nota. Al pegar desde Excel, las celdas inválidas se omiten y se informa cuántas.
+- El promedio (PA) depende de cuántos trimestres tienen notas; al aparecer el primer 3T se refrescan TODAS las filas.
+- ⚡ Jalar notas de la sábana: muestra cuántas celdas se llenarán y cuántas ya tienen otra nota; por defecto
+  conserva lo escrito a mano. Solo importa periodos que ya tienen notas en la sábana (un 0 real se conserva).
+- Límite conocido: Asesoría maneja 3 periodos (T1–T3). Los colegios con 4 (bimestrales) se avisan, pero no se soportan aún.

@@ -134,7 +134,7 @@ export function calcularResumenAnualCurso(db, idColegio, idCurso) {
     };
   });
 
-  return { periodos, resumen };
+  return { periodos, resumen, conDatos: conDatosPeriodo };
 }
 
 // ---------------------------------------------------------------------------

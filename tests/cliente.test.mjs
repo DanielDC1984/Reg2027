@@ -10,7 +10,7 @@ globalThis.localStorage = {
 };
 
 const { esc, fechaIsoLocal } = await import('../js/utils.js');
-const { calcularPA } = await import('../js/asesor.js');
+const { calcularPA } = await import('../js/asesoria-calculo.js');
 const seg = await import('../js/seguridad.js');
 
 test('esc neutraliza HTML y comillas', () => {
