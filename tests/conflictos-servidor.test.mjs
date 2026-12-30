@@ -136,3 +136,14 @@ test('la sincronización entrega ACTUALIZADO de cada nota al cliente', () => {
   const fila = s.enviar('obtenerTodo').db.calificaciones.find(n => n.ID_EST === 'e2' && n.ID_ACT === 'a3');
   assert.ok(Number(fila.ACTUALIZADO) > 0);
 });
+
+test('asesoría con 4 periodos (bimestral): el 4.º se guarda y también detecta conflictos', () => {
+  const s = nuevo();
+  s.enviar('guardarAsesorNotasLote', { notas: [{ ID_EST: 'e1', ID_AREA_ASESOR: 'ar1', T1: 60, T2: 61, T3: 62, T4: 63, BASE: '' }] });
+  assert.equal(Number(s.tabla('AsesorNotas')[0].T4), 63);
+  const c = s.enviar('guardarAsesorNotasLote', { notas: [{ ID_EST: 'e1', ID_AREA_ASESOR: 'ar1', T1: 60, T2: 61, T3: 62, T4: 90, BASE: '' }] });
+  assert.equal(c.conflictos.length, 1);
+  assert.equal(Number(c.conflictos[0].servidor.T4), 63);
+  assert.equal(Number(c.conflictos[0].cliente.T4), 90);
+  assert.equal(Number(s.tabla('AsesorNotas')[0].T4), 63);
+});

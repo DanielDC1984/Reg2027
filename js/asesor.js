@@ -7,7 +7,8 @@ import { esc } from './utils.js';
 import {
   esMenor51, tieneNumero, redondearDosDecimales, formatearDosDecimales, obtenerAreasOrdenadas,
   obtenerDivisorTrimestresCurso, calcularPA, calcularDatosCentralizador,
-  limpiarEntradaNota, normalizarNotaCien, proponerImportacionSabana
+  limpiarEntradaNota, normalizarNotaCien, proponerImportacionSabana,
+  configurarPeriodosAsesor, esNoAplica
 } from './asesoria-calculo.js';
 import { mostrarMensajeBreve } from './interfaz.js';
 export { calcularPA };
@@ -28,7 +29,7 @@ const AREAS_BASE_SECUNDARIA = [
 ];
 
 let estadoAsesor = {
-  colsActivas: { t1: true, t2: true, t3: true, pa: true },
+  colsActivas: { t1: true, t2: true, t3: true, t4: true, pa: true },
   divisorMostrado: null,
   busqueda: ''
 };
@@ -77,10 +78,14 @@ function actualizarCursosAsesor() {
   renderizarTodoAsesor();
 }
 
-function obtenerColsAreaSeleccionadas() {
-  const orden = ['t1', 't2', 't3', 'pa'];
-  const sel = orden.filter(k => estadoAsesor.colsActivas[k]);
-  return sel.length ? sel : ['t1', 't2', 't3', 'pa'];
+const MENSAJE_NO_APLICA = 'Faltan notas: el promedio no se calcula hasta completarlas.';
+
+function obtenerColsAreaSeleccionadas(datos) {
+  const cfg = datos?.config
+    || configurarPeriodosAsesor(obtenerDBLocal(), document.getElementById('asesorSelectColegio')?.value);
+  const orden = [...cfg.claves, 'pa'];
+  const sel = orden.filter(k => estadoAsesor.colsActivas[k] !== false);
+  return sel.length ? sel : orden;
 }
 
 export function renderizarTodoAsesor() {
@@ -88,20 +93,29 @@ export function renderizarTodoAsesor() {
   const idCol = document.getElementById('asesorSelectColegio')?.value;
   const idCur = document.getElementById('asesorSelectCurso')?.value;
 
-  sincronizarCheckboxesTrimestre();
+  sincronizarCheckboxesTrimestre(db, idCol);
   renderizarGrillaAsesor(db, idCol, idCur);
   renderizarPieInferiorAsesor(db, idCol, idCur);
 }
 
-function sincronizarCheckboxesTrimestre() {
-  ['t1', 't2', 't3', 'pa'].forEach(k => {
+// Muestra solo las casillas de los periodos del colegio (2, 3 o 4) con sus nombres: 1T/2T/3T, 1B..4B, 1S/2S.
+function sincronizarCheckboxesTrimestre(db, idCol) {
+  const cfg = configurarPeriodosAsesor(db, idCol);
+  ['t1', 't2', 't3', 't4', 'pa'].forEach(k => {
     const chk = document.querySelector(`input[name="chkAsesorCol"][value="${k}"]`);
-    if (chk) chk.checked = Boolean(estadoAsesor.colsActivas[k]);
+    if (!chk) return;
+    const etiqueta = chk.closest('label');
+    const visible = k === 'pa' || cfg.claves.includes(k);
+    if (etiqueta) etiqueta.classList.toggle('hidden', !visible);
+    chk.checked = estadoAsesor.colsActivas[k] !== false;
+    if (etiqueta && k !== 'pa' && visible && etiqueta.lastChild) {
+      etiqueta.lastChild.nodeValue = ` ${cfg.etiquetas[cfg.claves.indexOf(k)]}`;
+    }
   });
 }
 
-function etiquetaResumenPeriodo(k) {
-  return k === 'pa' ? 'AN' : k.toUpperCase();
+function etiquetaResumenPeriodo(k, cfg) {
+  return k === 'pa' ? 'AN' : (cfg.etiquetas[cfg.claves.indexOf(k)] || k.toUpperCase());
 }
 
 function clasesNotaInput(val) {
@@ -110,15 +124,27 @@ function clasesNotaInput(val) {
 }
 
 function clasesPA(val) {
+  if (esNoAplica(val)) return 'text-amber-700 font-black bg-amber-50';
   if (val === '' || val === null || val === undefined) return 'text-slate-400';
   return esMenor51(val) ? 'text-rose-600 font-black' : 'text-slate-900 font-black';
 }
 
 function clasesPromResumen(val) {
+  if (esNoAplica(val)) return 'text-amber-700 font-black bg-amber-50';
   if (val === '' || val === null || val === undefined) return 'text-slate-400 bg-emerald-50/30';
   return esMenor51(val)
     ? 'text-rose-700 font-black bg-rose-50'
     : 'text-emerald-950 font-black bg-emerald-50/70';
+}
+
+// Cartel sobre la tabla: cuántos estudiantes tienen notas incompletas (sus promedios muestran N/A).
+function actualizarAvisoIncompletos(datos) {
+  const aviso = document.getElementById('avisoAsesorIncompletos');
+  if (!aviso) return;
+  const n = datos?.estudiantesIncompletos || 0;
+  aviso.classList.toggle('hidden', n === 0);
+  aviso.textContent = n === 0 ? '' :
+    `⚠ ${n} ${n === 1 ? 'estudiante tiene' : 'estudiantes tienen'} notas incompletas: sus promedios muestran N/A y no se calculan hasta completar todas las notas (todas las áreas y todos los periodos en curso).`;
 }
 
 function renderizarGrillaAsesor(db, idCol, idCur) {
@@ -132,8 +158,10 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
 
   const datos = calcularDatosCentralizador(db, idCol, idCur);
   estadoAsesor.divisorMostrado = datos.divisorTrimestres;
+  actualizarAvisoIncompletos(datos);
   const areas = datos.areasTodas;
-  const colsArea = obtenerColsAreaSeleccionadas();
+  const colsArea = obtenerColsAreaSeleccionadas(datos);
+  const cfgP = datos.config;
 
   let th1 = `
     <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center border-r border-slate-700 w-8">N°</th>
@@ -163,12 +191,12 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     `;
     colsArea.forEach(c => {
       const esPA = c === 'pa';
-      th2 += `<th class="${esPA ? 'bg-slate-700 text-amber-300 font-black' : 'bg-slate-200 text-slate-800 font-bold'} py-1 px-0.5 text-center border-r border-slate-300 text-[10px] min-w-[50px]">${c.toUpperCase()}</th>`;
+      th2 += `<th class="${esPA ? 'bg-slate-700 text-amber-300 font-black' : 'bg-slate-200 text-slate-800 font-bold'} py-1 px-0.5 text-center border-r border-slate-300 text-[10px] min-w-[50px]">${esc(c === 'pa' ? 'PA' : etiquetaResumenPeriodo(c, cfgP))}</th>`;
     });
   });
 
   colsArea.forEach(k => {
-    const etq = etiquetaResumenPeriodo(k);
+    const etq = esc(etiquetaResumenPeriodo(k, cfgP));
     th1 += `
       <th rowspan="2" class="bg-slate-800 text-white py-2 px-0.5 text-center border-r border-slate-600 min-w-[30px] align-bottom">
         <div class="flex flex-col items-center justify-end h-12">
@@ -199,11 +227,11 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     `;
 
     areas.forEach(area => {
-      const reg = f.porArea[area.ID_AREA_ASESOR] || { t1: '', t2: '', t3: '', pa: '' };
+      const reg = f.porArea[area.ID_AREA_ASESOR] || { t1: '', t2: '', t3: '', t4: '', pa: '' };
       colsArea.forEach(c => {
         if (c === 'pa') {
           const valPA = reg.pa;
-          celdas += `<td data-pa-celda="${esc(est.ID_EST)}__${esc(area.ID_AREA_ASESOR)}" class="py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}">${valPA}</td>`;
+          celdas += `<td data-pa-celda="${esc(est.ID_EST)}__${esc(area.ID_AREA_ASESOR)}" title="${esNoAplica(valPA) ? MENSAJE_NO_APLICA : ''}" class="py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}">${valPA}</td>`;
         } else {
           const val = reg[c];
           celdas += `
@@ -225,7 +253,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
       const resP = f.resumenPeriodosEst[k] || { prom: '', rep: '' };
       const clsRep = resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white';
       celdas += `
-        <td data-prom-celda="${esc(est.ID_EST)}__${k}" class="py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}">${resP.prom}</td>
+        <td data-prom-celda="${esc(est.ID_EST)}__${k}" title="${esNoAplica(resP.prom) ? MENSAJE_NO_APLICA : ''}" class="py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}">${resP.prom}</td>
         <td data-rep-celda="${esc(est.ID_EST)}__${k}" class="py-0.5 px-1 text-center border-r border-slate-300 min-w-[30px] text-[11px] ${clsRep}">${resP.rep}</td>
       `;
     });
@@ -311,7 +339,7 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
           <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promedioHonorNum) ? 'text-rose-600' : 'text-indigo-950'}">${formatearDosDecimales(m.promedioHonorNum)}</td>
         </tr>
       `).join('')
-    : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Ingrese notas trimestrales para calcular los mejores promedios.</td></tr>`;
+    : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Complete las notas de todas las áreas para calcular los mejores promedios.</td></tr>`;
 
   cont.innerHTML = `
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -403,44 +431,44 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
   const contTabla = document.getElementById('contenedorTablaAsesor');
 
   if (filaEst && contTabla) {
-    // Si cambió el número de trimestres con notas (p. ej. se escribió el primer 3T), el promedio de TODOS los
-    // estudiantes cambia: se actualizan todas las filas, no solo la que se editó.
-    const divisorCambio = datos.divisorTrimestres !== estadoAsesor.divisorMostrado;
+    // Con la regla "N/A hasta completar las notas", una sola nota puede cambiar el promedio (o el N/A) de OTROS
+    // estudiantes (por ejemplo al aparecer el primer 3T). Por eso se actualizan TODAS las celdas calculadas.
     estadoAsesor.divisorMostrado = datos.divisorTrimestres;
-    const filasAActualizar = divisorCambio ? datos.filas : [filaEst];
+    const porEst = new Map(datos.filas.map(f => [String(f.estudiante.ID_EST), f]));
+    const partir = (texto, desdeElFinal = false) => {
+      const i = desdeElFinal ? texto.lastIndexOf('__') : texto.indexOf('__');
+      return [texto.slice(0, i), texto.slice(i + 2)];
+    };
 
-    filasAActualizar.forEach(fila => {
-      const idE = fila.estudiante.ID_EST;
-      const areasActualizar = divisorCambio ? datos.areasTodas.map(a => a.ID_AREA_ASESOR) : [idArea];
-      areasActualizar.forEach(idA => {
-        const paCelda = contTabla.querySelector(`[data-pa-celda="${idE}__${idA}"]`);
-        if (paCelda) {
-          const valPA = fila.porArea[idA]?.pa ?? '';
-          paCelda.textContent = valPA;
-          paCelda.className = `py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}`;
-        }
-      });
-
-      ['t1', 't2', 't3', 'pa'].forEach(k => {
-        const resP = fila.resumenPeriodosEst[k];
-        if (!resP) return;
-        const promEl = contTabla.querySelector(`[data-prom-celda="${idE}__${k}"]`);
-        if (promEl) {
-          promEl.textContent = resP.prom;
-          promEl.className = `py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}`;
-        }
-        const repEl = contTabla.querySelector(`[data-rep-celda="${idE}__${k}"]`);
-        if (repEl) {
-          repEl.textContent = resP.rep;
-          repEl.className = `py-0.5 px-1 text-center border-r border-slate-300 min-w-[30px] text-[11px] ${
-            resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white'
-          }`;
-        }
-      });
+    contTabla.querySelectorAll('[data-pa-celda]').forEach(td => {
+      const [idE, idA] = partir(td.dataset.paCelda);
+      const fila = porEst.get(idE);
+      if (!fila) return;
+      const valPA = fila.porArea[idA]?.pa ?? '';
+      td.textContent = valPA;
+      td.title = esNoAplica(valPA) ? MENSAJE_NO_APLICA : '';
+      td.className = `py-0.5 px-1 text-center bg-slate-100 border-r border-slate-300 min-w-[50px] text-[11px] ${clasesPA(valPA)}`;
+    });
+    contTabla.querySelectorAll('[data-prom-celda]').forEach(td => {
+      const [idE, k] = partir(td.dataset.promCelda, true);
+      const resP = porEst.get(idE)?.resumenPeriodosEst[k];
+      if (!resP) return;
+      td.textContent = resP.prom;
+      td.title = esNoAplica(resP.prom) ? MENSAJE_NO_APLICA : '';
+      td.className = `py-0.5 px-1 text-center border-r border-slate-200 min-w-[36px] text-[11px] ${clasesPromResumen(resP.prom)}`;
+    });
+    contTabla.querySelectorAll('[data-rep-celda]').forEach(td => {
+      const [idE, k] = partir(td.dataset.repCelda, true);
+      const resP = porEst.get(idE)?.resumenPeriodosEst[k];
+      if (!resP) return;
+      td.textContent = resP.rep;
+      td.className = `py-0.5 px-1 text-center border-r border-slate-300 min-w-[30px] text-[11px] ${
+        resP.rep !== '' ? 'text-rose-700 font-black bg-rose-100/70' : 'text-slate-400 bg-white'
+      }`;
     });
 
     const areas = datos.areasTodas;
-    const colsArea = obtenerColsAreaSeleccionadas();
+    const colsArea = obtenerColsAreaSeleccionadas(datos);
     const filaPromTr = contTabla.querySelector('tbody tr:last-child');
     if (filaPromTr) {
       const celdasProm = filaPromTr.querySelectorAll('td');
@@ -468,6 +496,7 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
     }
   }
 
+  actualizarAvisoIncompletos(datos);
   renderizarPieInferiorAsesor(db, idCol, idCur);
 }
 
@@ -494,7 +523,7 @@ function asignarEventosAsesor() {
   });
 
   document.getElementById('btnAsesorColsTodos')?.addEventListener('click', () => {
-    estadoAsesor.colsActivas = { t1: true, t2: true, t3: true, pa: true };
+    estadoAsesor.colsActivas = { t1: true, t2: true, t3: true, t4: true, pa: true };
     renderizarTodoAsesor();
   });
 
@@ -705,7 +734,7 @@ function asignarEventosAsesor() {
     }
 
     exportarCentralizadorAsesorPDF(db, idCol, idCur, {
-      colsArea: obtenerColsAreaSeleccionadas(),
+      colsArea: obtenerColsAreaSeleccionadas(datos),
       datos
     });
   });
@@ -763,7 +792,8 @@ function asignarEventosAsesor() {
       const idArea = btnJalar.dataset.asesorJalar;
       const area = (db.asesorAreas || []).find(a => a.ID_AREA_ASESOR === idArea);
       const resumenDocente = calcularResumenAnualCurso(db, idCol, idCur);
-      const propuesta = proponerImportacionSabana(db, idArea, resumenDocente);
+      const configP = configurarPeriodosAsesor(db, idCol);
+      const propuesta = proponerImportacionSabana(db, idArea, resumenDocente, configP.n);
       const nombreArea = area?.SIGLA || 'esta área';
 
       if (!propuesta.llenar.length && !propuesta.distintas.length) {
@@ -775,7 +805,7 @@ function asignarEventosAsesor() {
 
       let mensaje = `Importar desde tu sábana hacia "${nombreArea}":\n\n• ${propuesta.llenar.length} nota(s) en celdas vacías (se llenarán)\n• ${propuesta.distintas.length} celda(s) ya tienen OTRA nota`;
       if (propuesta.periodosIgnorados) {
-        mensaje += `\n\nAviso: Asesoría maneja 3 periodos; ${propuesta.periodosIgnorados} periodo(s) más de este colegio no se importan.`;
+        mensaje += `\n\nAviso: este centralizador usa ${configP.n} periodos (${configP.etiquetas.join(', ')}); ${propuesta.periodosIgnorados} periodo(s) más de la sábana no se importan.`;
       }
       if (!confirm(mensaje + '\n\n¿Continuar?')) return;
 
@@ -790,7 +820,7 @@ function asignarEventosAsesor() {
       cambios.forEach(c => {
         let reg = db.asesorNotas.find(n => n.ID_EST === c.idEst && n.ID_AREA_ASESOR === idArea);
         if (!reg) {
-          reg = { ID_EST: c.idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '' };
+          reg = { ID_EST: c.idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '', T4: '' };
           db.asesorNotas.push(reg);
         }
         reg[c.trimestre] = c.valor;           // un 0 real se conserva como 0
@@ -870,7 +900,7 @@ function asignarEventosAsesor() {
 
         let reg = db.asesorNotas.find(n => n.ID_EST === idEst && n.ID_AREA_ASESOR === idArea);
         if (!reg) {
-          reg = { ID_EST: idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '' };
+          reg = { ID_EST: idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '', T4: '' };
           db.asesorNotas.push(reg);
         }
         reg[trim] = val;
@@ -918,7 +948,7 @@ function asignarEventosAsesor() {
     e.target.classList.add(esMenor51(e.target.value) ? 'text-rose-600' : 'text-slate-800');
 
     if (!reg) {
-      reg = { ID_EST: idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '' };
+      reg = { ID_EST: idEst, ID_AREA_ASESOR: idArea, T1: '', T2: '', T3: '', T4: '' };
       db.asesorNotas.push(reg);
     }
     reg[trim] = val;

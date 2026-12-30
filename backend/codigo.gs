@@ -65,7 +65,7 @@ const ESTRUCTURA_HOJAS = {
   },
   AsesorNotas: {
     prefijo: '14_ASESOR_NOTAS',
-    cols: ['ID_EST', 'ID_AREA_ASESOR', 'T1', 'T2', 'T3', 'ACTUALIZADO']
+    cols: ['ID_EST', 'ID_AREA_ASESOR', 'T1', 'T2', 'T3', 'T4', 'ACTUALIZADO']
   }
 };
 
@@ -596,9 +596,9 @@ const CONFIG_LOTES = {
     normalizar: it => ({ ESTADO: it.ESTADO })
   },
   AsesorNotas: {
-    claves: ['ID_EST', 'ID_AREA_ASESOR'], valores: ['T1', 'T2', 'T3'],
-    vacio: it => ['T1', 'T2', 'T3'].every(c => it[c] === '' || it[c] === undefined || it[c] === null),
-    normalizar: it => ({ T1: it.T1 ?? '', T2: it.T2 ?? '', T3: it.T3 ?? '' })
+    claves: ['ID_EST', 'ID_AREA_ASESOR'], valores: ['T1', 'T2', 'T3', 'T4'],
+    vacio: it => ['T1', 'T2', 'T3', 'T4'].every(c => it[c] === '' || it[c] === undefined || it[c] === null),
+    normalizar: it => ({ T1: it.T1 ?? '', T2: it.T2 ?? '', T3: it.T3 ?? '', T4: it.T4 ?? '' })
   }
 };
 

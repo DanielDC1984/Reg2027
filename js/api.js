@@ -29,7 +29,7 @@ export const LOTES_VERSIONADOS = {
   guardarCalificacionesLote: { lista: 'notas', tabla: 'Calificaciones', local: 'calificaciones', campos: ['ID_EST', 'ID_ACT'], valores: ['NOTA'] },
   guardarAuxNotasLote: { lista: 'notas', tabla: 'AuxNotas', local: 'auxNotas', campos: ['ID_EST', 'ID_SUB'], valores: ['NOTA'] },
   guardarAsistenciaLote: { lista: 'registros', tabla: 'Asistencia', local: 'asistencia', campos: ['ID_EST', 'ID_CURSO', 'FECHA'], valores: ['ESTADO'] },
-  guardarAsesorNotasLote: { lista: 'notas', tabla: 'AsesorNotas', local: 'asesorNotas', campos: ['ID_EST', 'ID_AREA_ASESOR'], valores: ['T1', 'T2', 'T3'] }
+  guardarAsesorNotasLote: { lista: 'notas', tabla: 'AsesorNotas', local: 'asesorNotas', campos: ['ID_EST', 'ID_AREA_ASESOR'], valores: ['T1', 'T2', 'T3', 'T4'] }
 };
 const CONFIG_POR_TABLA = Object.fromEntries(Object.entries(LOTES_VERSIONADOS).map(([accion, c]) => [c.tabla, { ...c, accion }]));
 

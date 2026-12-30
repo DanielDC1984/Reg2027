@@ -679,6 +679,9 @@
             <label class="inline-flex items-center gap-1 text-xs font-bold cursor-pointer">
               <input type="checkbox" name="chkAsesorCol" value="t3" checked class="accent-indigo-600"> 3T
             </label>
+            <label class="inline-flex items-center gap-1 text-xs font-bold cursor-pointer">
+              <input type="checkbox" name="chkAsesorCol" value="t4" checked class="accent-indigo-600"> 4T
+            </label>
             <label class="inline-flex items-center gap-1 text-xs font-extrabold text-indigo-900 cursor-pointer">
               <input type="checkbox" name="chkAsesorCol" value="pa" checked class="accent-indigo-600"> PA
             </label>
@@ -724,7 +727,8 @@
           </div>
         </div>
 
-        <div id="contenedorTablaAsesor" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-215px)]"></div>
+        <div id="avisoAsesorIncompletos" class="hidden bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold rounded-xl px-3 py-2" role="status"></div>
+          <div id="contenedorTablaAsesor" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-215px)]"></div>
         <div id="pieInferiorAsesor" class="pt-1"></div>
       </section>
     </main>

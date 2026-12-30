@@ -186,3 +186,18 @@ test('limpiarDuplicados: unifica repetidos directamente en el Sheet y no toca lo
   // segunda vez: nada que hacer
   assert.deepEqual({ ...s.ctx.unificarDuplicadosEnHojas(s.ss).unificados }, {});
 });
+
+test('un respaldo viejo de asesoría (sin T4) se restaura sin problema, y uno con T4 conserva el 4.º periodo', () => {
+  const s = nuevo();
+  const token = conSesion(s);
+  const viejo = respaldoDe();
+  viejo.asesorAreas = [{ ID_AREA_ASESOR: 'A1', ID_CURSO: 'k1', NOMBRE: 'MAT', SIGLA: 'MAT', ORDEN: 1 }];
+  viejo.asesorNotas = [{ ID_EST: 'e1', ID_AREA_ASESOR: 'A1', T1: 60, T2: 70, T3: 80 }];
+  assert.ok(restaurar(s, token, viejo).ok);
+  assert.equal(Number(s.tabla('AsesorNotas')[0].T3), 80);
+  const nuevoResp = respaldoDe();
+  nuevoResp.asesorAreas = viejo.asesorAreas;
+  nuevoResp.asesorNotas = [{ ID_EST: 'e1', ID_AREA_ASESOR: 'A1', T1: 60, T2: 70, T3: 80, T4: 90 }];
+  assert.ok(restaurar(s, token, nuevoResp).ok);
+  assert.equal(Number(s.tabla('AsesorNotas')[0].T4), 90);
+});

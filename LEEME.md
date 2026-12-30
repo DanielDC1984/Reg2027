@@ -72,4 +72,13 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
 - El promedio (PA) depende de cuántos trimestres tienen notas; al aparecer el primer 3T se refrescan TODAS las filas.
 - ⚡ Jalar notas de la sábana: muestra cuántas celdas se llenarán y cuántas ya tienen otra nota; por defecto
   conserva lo escrito a mano. Solo importa periodos que ya tienen notas en la sábana (un 0 real se conserva).
-- Límite conocido: Asesoría maneja 3 periodos (T1–T3). Los colegios con 4 (bimestrales) se avisan, pero no se soportan aún.
+
+### Asesoría: periodos configurables y reglas de promedio
+- **Periodos según el régimen del colegio:** Trimestral 3 (1T–3T), Bimestral 4 (1B–4B), Semestral 2 (1S–2S), Anual 1.
+  La hoja `14_ASESOR_NOTAS` agrega sola la columna `T4` (no se pierde nada de lo anterior).
+- **Cada área:** sus notas de periodo y su promedio anual (PA) son siempre enteros.
+- **Promedio general de un periodo** = suma de las notas de TODAS las áreas ÷ cantidad de áreas.
+  **Promedio general anual** = promedio de los promedios generales de los periodos.
+- **N/A:** si a un estudiante le falta una nota, los promedios que dependen de ella muestran **N/A** y no se calculan
+  hasta completarla. Lo que aún no se empezó a calificar queda en blanco (no se llena de N/A).
+- Se pueden tener varios centralizadores (por colegio y curso); cada uno usa los periodos de su colegio.

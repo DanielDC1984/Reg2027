@@ -20,7 +20,9 @@ function textoValores(tabla, v) {
   if (tabla === 'Asistencia') return v.ESTADO ? (ESTADOS_ASISTENCIA[v.ESTADO] || v.ESTADO) : '(sin registro)';
   if (tabla === 'AsesorNotas') {
     const f = (x) => (vacio(x) ? '–' : String(x));
-    return `1T ${f(v.T1)} · 2T ${f(v.T2)} · 3T ${f(v.T3)}`;
+    const partes = [`1: ${f(v.T1)}`, `2: ${f(v.T2)}`, `3: ${f(v.T3)}`];
+    if (!vacio(v.T4)) partes.push(`4: ${f(v.T4)}`);
+    return `Periodos ${partes.join(' · ')}`;
   }
   return vacio(v.NOTA) ? '(sin nota)' : String(v.NOTA);
 }

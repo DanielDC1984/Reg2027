@@ -1,5 +1,6 @@
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 import { dibujarLogoPDF } from './logo.js';
+import { esNoAplica, configurarPeriodosAsesor } from './asesoria-calculo.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -1523,6 +1524,8 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   if (!colegio || !curso) return;
 
   const areas = datos.areasTodas || [];
+  const cfgP = datos.config || configurarPeriodosAsesor(db, idCol);
+  const etiquetaPeriodo = (k) => (k === 'pa' ? 'PA' : (cfgP.etiquetas[cfgP.claves.indexOf(k)] || k.toUpperCase()));
   const docente = obtenerNombreDocente();
   const fechaHoraExport = obtenerFechaHoraExportacion();
   const gestion = textoMayus(colegio.GESTION || new Date().getFullYear());
@@ -1570,7 +1573,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     });
     colsArea.forEach(c => {
       head2.push({
-        content: c === 'pa' ? 'PA' : c.toUpperCase(),
+        content: etiquetaPeriodo(c),
         styles: {
           halign: 'center',
           valign: 'middle',
@@ -1584,7 +1587,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
 
   const etiquetasVerticalesResumen = [];
   colsArea.forEach(k => {
-    const etq = k === 'pa' ? 'AN' : k.toUpperCase();
+    const etq = k === 'pa' ? 'AN' : etiquetaPeriodo(k);
     head1.push(
       { content: '', rowSpan: 2, styles: { fillColor: [30, 41, 59], cellPadding: 0 } },
       { content: '', rowSpan: 2, styles: { fillColor: [51, 65, 85], cellPadding: 0 } }
@@ -1606,14 +1609,15 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
       colsArea.forEach(c => {
         const val = reg[c];
         const esPA = c === 'pa';
-        const reprob = val !== '' && Number(val) < 51;
+        const noAplica = esNoAplica(val);
+        const reprob = !noAplica && val !== '' && val !== undefined && Number(val) < 51;
         fila.push({
           content: val !== '' && val !== undefined ? String(val) : '',
           styles: {
             halign: 'center',
-            fontStyle: esPA || reprob ? 'bold' : 'normal',
-            fillColor: esPA ? [241, 245, 249] : [255, 255, 255],
-            textColor: reprob ? [220, 38, 38] : [15, 23, 42]
+            fontStyle: esPA || reprob || noAplica ? 'bold' : 'normal',
+            fillColor: noAplica ? [254, 243, 199] : (esPA ? [241, 245, 249] : [255, 255, 255]),
+            textColor: noAplica ? [180, 83, 9] : (reprob ? [220, 38, 38] : [15, 23, 42])
           }
         });
       });
@@ -1621,15 +1625,16 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
 
     colsArea.forEach(k => {
       const resP = f.resumenPeriodosEst[k] || { prom: '', rep: '' };
-      const promReprob = resP.prom !== '' && Number(resP.prom) < 51;
+      const promNoAplica = esNoAplica(resP.prom);
+      const promReprob = !promNoAplica && resP.prom !== '' && Number(resP.prom) < 51;
       fila.push(
         {
           content: resP.prom !== '' ? String(resP.prom) : '',
           styles: {
             halign: 'center',
             fontStyle: 'bold',
-            fillColor: [226, 232, 240],
-            textColor: promReprob ? [220, 38, 38] : [15, 23, 42]
+            fillColor: promNoAplica ? [254, 243, 199] : [226, 232, 240],
+            textColor: promNoAplica ? [180, 83, 9] : (promReprob ? [220, 38, 38] : [15, 23, 42])
           }
         },
         {
@@ -1709,7 +1714,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const startYTabla = 22.8;
   const cantFilas = body.length;
   const padV = cantFilas > 35 ? 0.45 : 0.7;
-  const fontBody = totalColsNotas > 40 ? 5.4 : 6.2;
+  const fontBody = totalColsNotas > 55 ? 4.8 : (totalColsNotas > 40 ? 5.4 : 6.2);
 
   doc.autoTable({
     startY: startYTabla,
@@ -1752,6 +1757,18 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
       doc.restoreGraphicsState();
     }
   });
+
+  if ((datos.estudiantesIncompletos || 0) > 0) {
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const yLeyenda = doc.lastAutoTable.finalY + 3.2;
+    if (yLeyenda < pageHeight - marginBottom - 16) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(6.2);
+      doc.setTextColor(180, 83, 9);
+      doc.text('N/A: faltan notas; el promedio no se calcula hasta completarlas (todas las áreas y todos los periodos en curso).', marginX, yLeyenda);
+      doc.setTextColor(0, 0, 0);
+    }
+  }
 
   dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoTotalHoja);
   doc.save(`Centralizador_${textoMayus(curso.CURSO).replace(/\s+/g, '_')}_${gestion}.pdf`);
