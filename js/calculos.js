@@ -1,4 +1,4 @@
-import { redondearEntero } from './config.js';
+import { redondearEntero, esModoPonderado } from './config.js';
 
 export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
   const dimensionesCol = db.dimensiones
@@ -46,7 +46,7 @@ export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
 
         const promedioBruto = sumaNotas / actsEvaluadas.length;
 
-        if (dim.MODO_EVALUACION === 'PONDERADO_100') {
+        if (esModoPonderado(dim.MODO_EVALUACION)) {
           notaDim = redondearEntero((promedioBruto * Number(dim.PUNTAJE_MAX)) / 100);
         } else {
           notaDim = redondearEntero(promedioBruto);

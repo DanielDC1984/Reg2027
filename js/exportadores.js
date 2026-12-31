@@ -1,3 +1,4 @@
+import { esModoPonderado } from './config.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 import { dibujarLogoPDF } from './logo.js';
 import { esNoAplica, configurarPeriodosAsesor } from './asesoria-calculo.js';
@@ -175,7 +176,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
   const grupos = [];
   calculo.dimensiones.forEach(dim => {
     const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
-    const escala = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dim.PUNTAJE_MAX);
+    const escala = esModoPonderado(dim.MODO_EVALUACION) ? 100 : Number(dim.PUNTAJE_MAX);
 
     grupos.push({
       tipo: 'DIMENSION',
@@ -184,7 +185,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
       puntajeMax: Number(dim.PUNTAJE_MAX),
       escala,
       acts,
-      tieneSubtotal: acts.length > 1 || dim.MODO_EVALUACION === 'PONDERADO_100'
+      tieneSubtotal: acts.length > 1 || esModoPonderado(dim.MODO_EVALUACION)
     });
   });
 

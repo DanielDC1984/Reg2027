@@ -1056,7 +1056,7 @@ function construirFichaServidor(ss, est) {
 
     const detalleDims = dimsCol.map(dim => {
       const actsDim = actsPer.filter(a => a.ID_DIM === dim.ID_DIM);
-      const escala = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dim.PUNTAJE_MAX);
+      const escala = esModoPonderado(dim.MODO_EVALUACION) ? 100 : Number(dim.PUNTAJE_MAX);
 
       const actividadesLista = actsDim.map(a => {
         const val = mapaNotas[`${est.ID_EST}__${a.ID_ACT}`];
@@ -1075,7 +1075,7 @@ function construirFichaServidor(ss, est) {
           return acc + (v !== undefined ? v : 0);
         }, 0);
         const prom = suma / actsEvaluadas.length;
-        notaDim = dim.MODO_EVALUACION === 'PONDERADO_100'
+        notaDim = esModoPonderado(dim.MODO_EVALUACION)
           ? Math.round((prom * Number(dim.PUNTAJE_MAX)) / 100)
           : Math.round(prom);
       }
@@ -1429,6 +1429,15 @@ function fechaEstricta(v) {
   return !isNaN(d.getTime()) && d.toISOString().slice(0,10)===s ? s : '';
 }
 function esVacio(v) { return v===null || v===undefined || v===''; }
+// El valor canónico del formulario es DIRECTO_PESO; DIRECTO y vacío provienen
+// de versiones anteriores. El modo desconocido no se convierte silenciosamente.
+function normalizarModoEvaluacion(valor) {
+  const modo=String(valor??'').trim().toUpperCase();
+  if(modo===''||modo==='DIRECTO'||modo==='DIRECTO_PESO') return 'DIRECTO_PESO';
+  if(modo==='PONDERADO_100') return modo;
+  return null;
+}
+function esModoPonderado(valor) { return normalizarModoEvaluacion(valor)==='PONDERADO_100'; }
 function numeroNota(v,max) {
   if(esVacio(v)) return {ok:true,valor:''};
   if((typeof v!=='number'&&typeof v!=='string') || !/^\d+(\.\d+)?$/.test(String(v).trim().replace(',','.'))) return {ok:false};
@@ -1504,10 +1513,10 @@ function validarEntidad(tabla,fila,ctx,restaurando) {
   }
   if(tabla==='Periodos'&&(!fechaEstricta(fila.FECHA_INICIO)||!fechaEstricta(fila.FECHA_FIN)||fechaEstricta(fila.FECHA_INICIO)>fechaEstricta(fila.FECHA_FIN))) return errorDatos(tabla,'fechas del periodo inválidas.');
   if(tabla==='Dimensiones') {
-    const n=numeroNota(fila.PUNTAJE_MAX,100);
-    if(!n.ok||!n.valor||!['DIRECTO','PONDERADO_100'].includes(fila.MODO_EVALUACION)) return errorDatos(tabla,'puntaje máximo o modo de evaluación inválido.');
-    if(previa&&(String(previa.PUNTAJE_MAX)!==String(fila.PUNTAJE_MAX)||previa.MODO_EVALUACION!==fila.MODO_EVALUACION)) {
-      const limite=fila.MODO_EVALUACION==='PONDERADO_100'?100:n.valor;
+    const n=numeroNota(fila.PUNTAJE_MAX,100), modo=normalizarModoEvaluacion(fila.MODO_EVALUACION);
+    if(!n.ok||!n.valor||!modo) return errorDatos(tabla,'puntaje máximo o modo de evaluación inválido.');
+    if(previa&&(String(previa.PUNTAJE_MAX)!==String(fila.PUNTAJE_MAX)||normalizarModoEvaluacion(previa.MODO_EVALUACION)!==modo)) {
+      const limite=modo==='PONDERADO_100'?100:n.valor;
       const acts=new Set(ctx.tabla('Actividades').filter(a=>igualdad(a.ID_DIM,id)).map(a=>String(a.ID_ACT)));
       if(ctx.tabla('Calificaciones').some(r=>acts.has(String(r.ID_ACT))&&!numeroNota(r.NOTA,limite).ok)) return errorDatos(tabla,'hay notas existentes que superan el nuevo máximo; no se modificó la dimensión.');
     }
@@ -1559,9 +1568,8 @@ function validarNotaFila(tabla,it,ctx) {
       if(String(dim.ID_COLEGIO).trim()!==String(curso.ID_COLEGIO).trim()) return errorDatos(tabla,'la dimensión pertenece a otra unidad educativa.');
       // Borrar una nota no requiere comprobar un rango numérico, pero sí sus referencias.
       if(!esVacio(it.NOTA)) {
-        const modo=String(dim.MODO_EVALUACION||'').trim().toUpperCase();
-        // Las dimensiones históricas sin modo se calculan en modo directo en el cuaderno.
-        if(!modo||modo==='DIRECTO') limite=Number(String(dim.PUNTAJE_MAX).trim().replace(',','.'));
+        const modo=normalizarModoEvaluacion(dim.MODO_EVALUACION);
+        if(modo==='DIRECTO_PESO') limite=Number(String(dim.PUNTAJE_MAX).trim().replace(',','.'));
         else if(modo!=='PONDERADO_100') return errorDatos(tabla,'modo de evaluación inválido: revise la dimensión.');
         if(!Number.isFinite(limite)||limite<=0||limite>100) return errorDatos(tabla,'límite de dimensión inválido.');
       }

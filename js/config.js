@@ -23,3 +23,12 @@ export function redondearEntero(valor) {
   const num = Number(valor);
   return isNaN(num) ? 0 : Math.round(num);
 }
+
+// Valores del formulario y compatibilidad con registros históricos.
+export function normalizarModoEvaluacion(valor) {
+  const modo=String(valor??'').trim().toUpperCase();
+  if(modo===''||modo==='DIRECTO'||modo==='DIRECTO_PESO') return 'DIRECTO_PESO';
+  if(modo==='PONDERADO_100') return modo;
+  return null;
+}
+export const esModoPonderado = valor => normalizarModoEvaluacion(valor)==='PONDERADO_100';

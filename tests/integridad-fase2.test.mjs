@@ -187,3 +187,60 @@ test('borrar nota existente con referencias válidas no requiere rango, conserva
  assert.equal(r.conflictos.length,0);
  assert.ok(!s.tabla('Calificaciones').some(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1'));
 });
+
+test('la dimensión DIRECTO_PESO de la interfaz admite alta, modificación, cero y borrado de nota',()=>{
+ const {s,enviar}=preparar(), K='e4__a1';
+ let base='';
+ for(const valor of [4,9,10,0,'']){
+   const r=enviar('guardarCalificacionesLote',{notas:[nota('e4','a1',valor,base)]});
+   assert.ok(r.ok,r.error); assert.equal(r.conflictos.length,0);
+   base=r.versiones[K]; assert.ok(base);
+   const fila=s.tabla('Calificaciones').find(x=>x.ID_EST==='e4'&&x.ID_ACT==='a1');
+   assert.equal(fila?.NOTA,valor===''?undefined:valor);
+ }
+ const r=enviar('guardarCalificacionesLote',{notas:[nota('e4','a1',11,base)]});
+ assert.equal(r.ok,false); assert.match(r.error,/entre 0 y 10/);
+});
+
+test('editar una dimensión DIRECTO histórica al modo canónico conserva las notas',()=>{
+ const {s,T,enviar}=preparar();
+ const hoja=s.hojas.find(h=>h.nombre==='3_DIMENSIONES'), idx=hoja.m[0].indexOf('MODO_EVALUACION');
+ hoja.m[1][idx]='DIRECTO';
+ const antes=JSON.stringify(s.tabla('Calificaciones'));
+ assert.ok(enviar('guardarCalificacionesLote',{notas:[nota('e1','a1',9)]}).ok);
+ const r=enviar('guardarDimension',{payload:{...T.Dimensiones[0],MODO_EVALUACION:'DIRECTO_PESO'}});
+ assert.ok(r.ok,r.error);
+ assert.equal(s.tabla('Dimensiones')[0].MODO_EVALUACION,'DIRECTO_PESO');
+ assert.equal(JSON.stringify(s.tabla('Calificaciones').map(({ACTUALIZADO,...f})=>f)),JSON.stringify(JSON.parse(antes).map(({ACTUALIZADO,...f})=>f)));
+ assert.equal(enviar('guardarDimension',{payload:{...T.Dimensiones[0],MODO_EVALUACION:'INCORRECTO'}}).ok,false);
+});
+
+test('un respaldo con modos directos históricos y actuales se restaura sin perder notas',()=>{
+ const {s,T,enviar}=preparar();
+ const db=dbDesdeTablas(T);
+ db.dimensiones[2].MODO_EVALUACION='DIRECTO';
+ const r=enviar('restaurarRespaldo',{db});
+ assert.ok(r.ok,r.error);
+ assert.equal(s.tabla('Calificaciones').length,T.Calificaciones.length);
+ assert.ok(enviar('guardarCalificacionesLote',{revisionDatos:r.revisionDatos,notas:[nota('e4','a1',5),nota('e4','a4',35)]}).ok);
+});
+
+import {readFileSync} from 'node:fs';
+import {normalizarModoEvaluacion} from '../js/config.js';
+test('modos de evaluación: opciones HTML y normalizadores cliente/servidor coinciden',()=>{
+ const {s,T,enviar}=preparar();
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const select=html.match(/<select\b[^>]*\bid="selModoDim"[^>]*>([\s\S]*?)<\/select>/)[1];
+ const modos=[...select.matchAll(/<option value="([^"]+)"/g)].map(x=>x[1]);
+ assert.deepEqual(modos,['DIRECTO_PESO','PONDERADO_100']);
+ for(const modo of modos){
+   assert.equal(normalizarModoEvaluacion(modo),modo);
+   assert.equal(s.ctx.normalizarModoEvaluacion(modo),modo);
+   const r=enviar('guardarDimension',{payload:{...T.Dimensiones[0],ID_DIM:'prueba_'+modo,MODO_EVALUACION:modo}});
+   assert.ok(r.ok,r.error);
+ }
+ for(const [entrada,esperado] of [['DIRECTO','DIRECTO_PESO'],[' directo_peso ','DIRECTO_PESO'],['','DIRECTO_PESO'],[' ponderado_100 ','PONDERADO_100'],['desconocido',null]]){
+   assert.equal(normalizarModoEvaluacion(entrada),esperado);
+   assert.equal(s.ctx.normalizarModoEvaluacion(entrada),esperado);
+ }
+});

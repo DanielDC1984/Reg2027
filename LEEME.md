@@ -7,7 +7,7 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
-## Fase 2 — integridad de datos (v2)
+## Fase 2 — integridad de datos (v3)
 
 - Indicador de sincronización no modal con pendientes y rechazos; motivo visible en Respaldos; navegación de grilla ajustada a encabezados y columnas fijas.
 - Validación centralizada de notas, asistencia, referencias e importación; lotes inválidos se rechazan antes de escribir. Puntaje directo según dimensión; ponderado, extracurricular y auxiliares/Asesoría, 0–100.

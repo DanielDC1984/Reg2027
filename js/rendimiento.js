@@ -1,3 +1,4 @@
+import { esModoPonderado } from './config.js';
 import { obtenerDBLocal } from './storage.js';
 import { calcularRendimientoPeriodo, promedioAnualDesdePeriodos, calcularAsistenciaPeriodo } from './calculos.js';
 import { prepararVistaFicha, indicePeriodoDetalle, textoResumenConducta } from './ficha.js';
@@ -115,7 +116,7 @@ export function construirDatosFichaLocal(db, idCol, idCur, idEst) {
     const enDesarrollo = Boolean(per.FECHA_INICIO && per.FECHA_FIN && hoy >= per.FECHA_INICIO && hoy <= per.FECHA_FIN);
 
     const dimensiones = calc.dimensiones.map(d => {
-      const escala = d.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(d.PUNTAJE_MAX);
+      const escala = esModoPonderado(d.MODO_EVALUACION) ? 100 : Number(d.PUNTAJE_MAX);
       const actsDim = calc.actividadesPeriodo
         .filter(a => a.ID_DIM === d.ID_DIM)
         .map(a => {

@@ -1,6 +1,6 @@
 import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { validarEntradaNota } from './validacion-notas.js';
-import { generarId, DIAS_SEMANA } from './config.js';
+import { generarId, DIAS_SEMANA, esModoPonderado } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
@@ -315,7 +315,7 @@ function abrirModalTransferirAux(grupo, actividadesCursoPer, dimensiones) {
     const botonesOpciones = actividadesCursoPer.map(act => {
       const dim = dimensiones.find(d => d.ID_DIM === act.ID_DIM);
       const nomDim = dim ? abreviarDimensionSabana(dim.NOMBRE) : 'EXTRA';
-      const maxPts = dim ? (dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX) : 100;
+      const maxPts = dim ? (esModoPonderado(dim.MODO_EVALUACION) ? 100 : dim.PUNTAJE_MAX) : 100;
       return `
         <button type="button" data-pick-act="${esc(act.ID_ACT)}"
           class="w-full text-left p-3 rounded-2xl border border-slate-200 hover:border-purple-500 hover:bg-purple-50/70 transition flex items-center justify-between gap-2">
@@ -787,7 +787,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
       const acts = calculo.actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
       acts.forEach(act => {
         const val = calculo.mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
-        const maxPermitido = dim.MODO_EVALUACION === 'PONDERADO_100' ? 100 : dim.PUNTAJE_MAX;
+        const maxPermitido = esModoPonderado(dim.MODO_EVALUACION) ? 100 : dim.PUNTAJE_MAX;
         const cActual = colIdx++;
         const clsNota = claseNotaMenor51Porciento(val, maxPermitido);
         celdas += `
@@ -1337,7 +1337,7 @@ function asignarEventosSabana() {
 
       const dimDestino = db.dimensiones.find(d => d.ID_DIM === actDestino.ID_DIM);
       const maxDestino = dimDestino
-        ? (dimDestino.MODO_EVALUACION === 'PONDERADO_100' ? 100 : Number(dimDestino.PUNTAJE_MAX))
+        ? (esModoPonderado(dimDestino.MODO_EVALUACION) ? 100 : Number(dimDestino.PUNTAJE_MAX))
         : 100;
 
       const subs = JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');

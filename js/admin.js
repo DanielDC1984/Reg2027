@@ -1,4 +1,4 @@
-import { DIAS_SEMANA, generarId } from './config.js';
+import { DIAS_SEMANA, generarId, esModoPonderado, normalizarModoEvaluacion } from './config.js';
 import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerConflictos, obtenerErroresCola, guardarErroresCola, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube, esperarEnvios, haySesionNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
@@ -157,7 +157,7 @@ function renderizarDimensiones(db, idColegio) {
   }
 
   cont.innerHTML = lista.map(d => {
-    const modoTexto = d.MODO_EVALUACION === 'PONDERADO_100' ? 'Sobre 100 (%)' : 'Directo';
+    const modoTexto = !normalizarModoEvaluacion(d.MODO_EVALUACION) ? 'Modo inválido' : esModoPonderado(d.MODO_EVALUACION) ? 'Sobre 100 (%)' : 'Directo';
     return `
       <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -765,7 +765,7 @@ function asignarEventosAdmin() {
         document.getElementById('hdnIdDim').value = dim.ID_DIM;
         document.getElementById('txtNombreDim').value = dim.NOMBRE;
         document.getElementById('txtPuntajeDim').value = dim.PUNTAJE_MAX;
-        document.getElementById('selModoDim').value = dim.MODO_EVALUACION || 'DIRECTO_PESO';
+        document.getElementById('selModoDim').value = normalizarModoEvaluacion(dim.MODO_EVALUACION) || '';
         document.getElementById('txtOrdenDim').value = dim.ORDEN;
         document.getElementById('chkExtraDim').checked = dim.ES_EXTRACURRICULAR === 'SI';
       }

@@ -1,13 +1,22 @@
 # Cuaderno Pedagógico Digital 2027 — Fase 2: integridad de datos
 
+## Corrección v3 — rechazo al guardar o borrar notas
+
+**Causa identificada:** el formulario guarda `DIRECTO_PESO` para «Directo sobre peso», pero el servidor anterior validaba `DIRECTO`, no el valor real del formulario. El mensaje «Calificaciones: modo de evaluación inválido» es consecuencia de esa incompatibilidad, no de una nota necesariamente incorrecta.
+
+- Se aceptan `DIRECTO_PESO`, el alias histórico `DIRECTO` y el modo histórico vacío como directo. Se mantiene `PONDERADO_100` y su escala de 0 a 100. Se rechazan modos desconocidos y notas fuera de rango. Cliente y servidor interpretan ambos modos de la misma manera.
+- No es necesario modificar las dimensiones de Google Sheets ni migrar sus valores. La actualización no reescribe notas históricas.
+- **Si tienes operaciones rechazadas:** descarga el respaldo y el historial antes de instalar. Actualiza primero el código de Apps Script y crea una nueva versión de la misma implementación; después publica la web actualizada. Sincroniza y verifica cada celda afectada con las notas originales. Si hubo varios cambios en una celda, verifica el último valor deseado y reingresa solo lo que realmente falte, sin sobrescribir cambios posteriores. No reenvíes todo el JSON en bloque.
+- Versión de esta entrega: `2027-fase2-integridad-v3` (GitHub Actions puede reemplazar la etiqueta por fecha y commit).
+
 ## Corrección v2 — avisos y navegación de la sábana
 
 - Los rechazos ya no abren ventanas que interrumpen la escritura. El indicador de sincronización muestra el número de cambios pendientes y de operaciones por revisar. Al pulsar el indicador de revisión, se abre Administración → Respaldos, donde se muestra el último motivo de rechazo y puede descargarse el historial.
 - No se reenvían automáticamente los rechazos históricos. Antes de actualizar, descarga un respaldo JSON y el historial de operaciones rechazadas; si tienes cambios sin guardar en la nube, revisa su motivo y repítelos únicamente cuando hayas confirmado los datos. No borres el historial ni el almacenamiento.
 - Los fallos internos de servidor en los que no se puede confirmar el guardado quedan en la cola para reintentar; no se clasifican como rechazos permanentes. Se mantienen las validaciones de relaciones y rangos; se reconoce el modo directo histórico vacío y se permite borrar una nota con referencias válidas aunque la dimensión tenga un límite inválido.
 - La navegación por flechas, Enter y Tab ajusta el desplazamiento a los encabezados y columnas fijas. La celda activa no debe quedar tapada al subir, bajar o moverse lateralmente, tanto en Sábana como en Asesoría.
-- Actualiza el código GS y la web del ZIP, con la misma implementación y sin cambiar la contraseña. La versión de la aplicación es `2027-fase2-integridad-v2` (GitHub Actions puede reemplazar la etiqueta por fecha y commit). Comprueba que la actualización se cargue antes de probar.
-- No se ha verificado la causa concreta de los rechazos del servidor real: para identificarla consulta «Último motivo» en Respaldos o el campo `error` del JSON. Si persisten, facilita solamente ese texto, sin datos personales de estudiantes.
+- Actualiza el código GS y la web del ZIP, con la misma implementación y sin cambiar la contraseña. La versión de la aplicación es `2027-fase2-integridad-v3` (GitHub Actions puede reemplazar la etiqueta por fecha y commit). Comprueba que la actualización se cargue antes de probar.
+- Si aparecen nuevos rechazos después de esta corrección, consulta «Último motivo» en Respaldos o el campo `error` del JSON. Facilita solamente ese texto, sin datos personales de estudiantes.
 
 ## 1. Qué cambia
 
