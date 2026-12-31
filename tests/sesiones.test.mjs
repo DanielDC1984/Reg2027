@@ -90,20 +90,21 @@ test('portal de familias: 5 intentos fallidos con un CI bloquean ese CI', () => 
   const s = nuevo();
   const {c1,c2}=prepararFamilias(s);
   for (let i = 0; i < 5; i++) {
-    const r = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2000-01-01', codigoFamilia:c1 });
+    const r = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', codigoFamilia:c2 });
     assert.equal(r.ok, false);
   }
-  const bloqueado = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:c1 });
+  assert.ok(s.props.has('INTENTOS_FAMILIAS_V3'));
+  const bloqueado = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', codigoFamilia:c1 });
   assert.equal(bloqueado.ok, false);
   assert.match(bloqueado.error, /Demasiados intentos/);
   // otro CI no se ve afectado
-  assert.ok(s.llamar({ action: 'consultarPortalEstudiante', ci: '2222', fechaNac: '2012-06-11', codigoFamilia:c2 }).ok);
+  assert.ok(s.llamar({ action: 'consultarPortalEstudiante', ci: '2222', codigoFamilia:c2 }).ok);
 });
 
 test('QR verificable: el código emitido se verifica y uno inventado no', () => {
   const s = nuevo();
   const {c1}=prepararFamilias(s);
-  const emitido = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:c1 });
+  const emitido = s.llamar({ action: 'emitirInforme', ci: '1111', codigoFamilia:c1 });
   assert.ok(emitido.ok && /^CP-(?:[0-9A-F]{4}-){7}[0-9A-F]{4}$/.test(emitido.cod));
 
   const v = s.llamar({ action: 'verificarInforme', cod: emitido.cod });

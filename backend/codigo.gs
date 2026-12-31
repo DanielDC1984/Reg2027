@@ -791,6 +791,23 @@ function guardarConfigPortal(params) {
   return { ok: true, config: config };
 }
 
+// Los códigos cortos se guardan como HMAC con una clave privada de este proyecto.
+const ALFABETO_FAMILIA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PREFIJO_FAMILIA = 'v3:';
+function hashCodigoFamilia(codigo, secreto) {
+  return PREFIJO_FAMILIA + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(codigo, secreto));
+}
+function generarCodigoCortoFamilia() {
+  // 25 bits aleatorios del UUID, fuera de los bits fijos de versión/variante.
+  let bits = parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 7), 16) & 0x1ffffff;
+  let codigo = '';
+  for (let i = 0; i < 5; i++) {
+    codigo += ALFABETO_FAMILIA[bits & 31];
+    bits >>>= 5;
+  }
+  return codigo;
+}
+
 function gestionarCodigoFamilia(ss, params, revocar) {
   const id = String(params.idEst || '').trim();
   const est = leerTablaCompleta(ss, 'Estudiantes').find(e => String(e.ID_EST) === id);
@@ -800,11 +817,27 @@ function gestionarCodigoFamilia(ss, params, revocar) {
     registrarEventoSeguridad('ACCESO_FAMILIA_REVOCADO', id);
     return { ok: true };
   }
-  if (String(est.ESTADO).toUpperCase() === 'RETIRADO') return { ok: false, error: 'Estudiante retirado.' };
-  const codigo = Utilities.getUuid().replace(/-/g, '').toUpperCase(); // UUID aleatorio de 32 caracteres hexadecimales
-  upsertFila(ss, 'AccesosFamilia', 'ID_EST', { ID_EST: id, HASH_CODIGO: hashSeguridad(codigo), ACTUALIZADO: new Date().toISOString() });
-  registrarEventoSeguridad('ACCESO_FAMILIA_GENERADO', id);
-  return { ok: true, codigo };
+  if (String(est.ESTADO).trim().toUpperCase() === 'RETIRADO') return { ok: false, error: 'Estudiante retirado.' };
+  const hashes = new Set(leerTablaCompleta(ss, 'AccesosFamilia').map(a => String(a.HASH_CODIGO)));
+  const props = PropertiesService.getScriptProperties();
+  let secreto = props.getProperty('SECRETO_FAMILIAS_V3');
+  if (!secreto) {
+    if (Array.from(hashes).some(h => h.startsWith(PREFIJO_FAMILIA))) {
+      return { ok: false, error: 'Falta la clave privada de familias. Restáurela antes de renovar códigos.' };
+    }
+    secreto = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('SECRETO_FAMILIAS_V3', secreto);
+  }
+  // No duplicar ningún código vigente, incluido el del estudiante que se renueva.
+  for (let i = 0; i < 50; i++) {
+    const codigo = generarCodigoCortoFamilia();
+    const hash = hashCodigoFamilia(codigo, secreto);
+    if (hashes.has(hash)) continue;
+    upsertFila(ss, 'AccesosFamilia', 'ID_EST', { ID_EST: id, HASH_CODIGO: hash, ACTUALIZADO: new Date().toISOString() });
+    registrarEventoSeguridad('ACCESO_FAMILIA_GENERADO', id);
+    return { ok: true, codigo };
+  }
+  return { ok: false, error: 'No se pudo generar un código único. Intente nuevamente.' };
 }
 
 function consultarPortalEstudiante(params) {
@@ -817,32 +850,44 @@ function consultarPortalEstudiante(params) {
 
 function buscarEstudiantePortal(ss, params) {
   if (!leerConfigPortal().portalActivo) return { ok: false, error: 'La consulta en línea está desactivada por el colegio. Consulte directamente con su docente.' };
-  const ciBuscado = String(params.ci || '').replace(/\s+/g, '').trim();
-  const fechaNacBuscada = normalizarFechaIso(params.fechaNac);
-  const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(String(params.fechaNac || '')) && !isNaN(new Date(fechaNacBuscada+'T12:00:00Z').getTime()) && new Date(fechaNacBuscada+'T12:00:00Z').toISOString().slice(0,10) === fechaNacBuscada;
+  const ciBuscado = String(params.ci || '').replace(/\s+/g, '').trim().toUpperCase();
   const codigo = String(params.codigoFamilia || '').replace(/[\s-]/g, '').toUpperCase();
-  if (!ciBuscado || ciBuscado.length > 40 || !fechaValida) return { ok: false, error: 'Ingrese CI, fecha de nacimiento y código de acceso.' };
-  const cache = CacheService.getScriptCache();
-  const claveFallos = 'fallos_fam_' + hashSeguridad(ciBuscado);
-  const fallos = Number(cache.get(claveFallos) || 0);
-  const global = Number(cache.get('fallos_familias_global') || 0);
-  if (fallos >= MAX_INTENTOS || global >= 60) return { ok: false, error: 'Demasiados intentos fallidos. Espere 15 minutos e intente nuevamente.' };
+  if (!ciBuscado || ciBuscado.length > 40 || !codigo || codigo.length > 32) return { ok: false, error: 'Ingrese CI y código de acceso.' };
+
+  // Persistente y bajo el candado del servidor: no depende de desalojos de caché.
+  // Ventana fija de 15 minutos (máximo 60 entradas por ventana).
+  const props = PropertiesService.getScriptProperties();
+  const ahora = Date.now();
+  const ventana = BLOQUEO_SEG * 1000;
+  let intentos;
+  try { intentos = JSON.parse(props.getProperty('INTENTOS_FAMILIAS_V3') || 'null'); } catch (_) {}
+  if (!intentos || !intentos.porCi || ahora >= intentos.hasta) intentos = { hasta: ahora + ventana, global: 0, porCi: {} };
+  const claveFallos = hashSeguridad(ciBuscado);
+  const fallos = Number(intentos.porCi[claveFallos] || 0);
+  if (fallos >= MAX_INTENTOS || intentos.global >= 60) return { ok: false, error: 'Demasiados intentos fallidos. Espere hasta 15 minutos e intente nuevamente.' };
+
   asegurarHojasYCabeceras(ss);
   const accesos = new Map(leerTablaCompleta(ss, 'AccesosFamilia').map(a => [String(a.ID_EST), String(a.HASH_CODIGO)]));
-  const hash = /^[A-F0-9]{32}$/.test(codigo) ? hashSeguridad(codigo) : '';
-  const est = hash && leerTablaCompleta(ss, 'Estudiantes').find(e =>
-    String(e.CI || '').replace(/\s+/g, '').trim() === ciBuscado &&
-    parsearFechaFlexible(e.FECHA_NAC) === fechaNacBuscada &&
+  const secreto = props.getProperty('SECRETO_FAMILIAS_V3');
+  const hash = /^[A-HJ-NP-Z2-9]{5}$/.test(codigo) && secreto
+    ? hashCodigoFamilia(codigo, secreto)
+    : (/^[A-F0-9]{32}$/.test(codigo) ? hashSeguridad(codigo) : ''); // compatibilidad con accesos anteriores
+  const candidatos = hash ? leerTablaCompleta(ss, 'Estudiantes').filter(e =>
+    String(e.CI || '').replace(/\s+/g, '').trim().toUpperCase() === ciBuscado &&
     String(e.ESTADO || 'ACTIVO').trim().toUpperCase() !== 'RETIRADO' &&
     accesos.has(String(e.ID_EST)) && igualdadSegura(accesos.get(String(e.ID_EST)), hash)
-  );
-  if (!est) {
-    cache.put(claveFallos, String(fallos + 1), BLOQUEO_SEG);
-    cache.put('fallos_familias_global', String(global + 1), BLOQUEO_SEG);
+  ) : [];
+  if (candidatos.length !== 1) {
+    intentos.porCi[claveFallos] = fallos + 1;
+    intentos.global++;
+    props.setProperty('INTENTOS_FAMILIAS_V3', JSON.stringify(intentos));
     return { ok: false, error: 'Datos de acceso incorrectos o código no habilitado.' };
   }
-  if (fallos) cache.remove(claveFallos);
-  return { ok: true, est };
+  if (fallos) {
+    delete intentos.porCi[claveFallos];
+    props.setProperty('INTENTOS_FAMILIAS_V3', JSON.stringify(intentos));
+  }
+  return { ok: true, est: candidatos[0] };
 }
 
 function promedioAnualDesdePeriodos(lista) {

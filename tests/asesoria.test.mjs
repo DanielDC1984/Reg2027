@@ -82,14 +82,16 @@ test('centralizador: PA por área calculados a mano, retirado excluido', () => {
   assert.ok(!d.filas.some(f => f.estudiante.ID_EST === 'e3'));
 });
 
-test('cuando aparece el primer 3T, los PA de TODOS pasan a N/A hasta completar las notas de ese periodo', () => {
+test('cuando aparece el primer 3T, solo cambia el divisor del área correspondiente', () => {
   const db = escenarioAsesoria();
   const antes = calcularDatosCentralizador(db, 'c1', 'k1');
   assert.equal(antes.filas.find(f => f.estudiante.ID_EST === 'e1').porArea.A1.pa, 65);
   db.asesorNotas.find(n => n.ID_EST === 'e2' && n.ID_AREA_ASESOR === 'A1').T3 = 80;     // se escribe el 3T de OTRO estudiante
   const despues = calcularDatosCentralizador(db, 'c1', 'k1');
   assert.equal(despues.divisorTrimestres, 3);
-  assert.equal(despues.filas.find(f => f.estudiante.ID_EST === 'e1').porArea.A1.pa, 'N/A');   // le falta su 3T: no se calcula
+  assert.equal(despues.divisoresPorArea.A2, 2);
+  assert.equal(despues.filas.find(f => f.estudiante.ID_EST === 'e1').porArea.A2.pa, 85);
+  assert.equal(despues.filas.find(f => f.estudiante.ID_EST === 'e1').porArea.A1.pa, 43);   // (60 + 70 + 0)/3
   assert.equal(despues.filas.find(f => f.estudiante.ID_EST === 'e2').porArea.A1.pa, 57);      // (40 + 50 + 80) / 3 = 56,67 → 57
 });
 

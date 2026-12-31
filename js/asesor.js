@@ -78,7 +78,7 @@ function actualizarCursosAsesor() {
   renderizarTodoAsesor();
 }
 
-const MENSAJE_NO_APLICA = 'Faltan notas: el promedio no se calcula hasta completarlas.';
+const MENSAJE_NO_APLICA = 'El promedio considera como cero las notas pendientes de los periodos iniciados.';
 
 function obtenerColsAreaSeleccionadas(datos) {
   const cfg = datos?.config
@@ -137,14 +137,14 @@ function clasesPromResumen(val) {
     : 'text-emerald-950 font-black bg-emerald-50/70';
 }
 
-// Cartel sobre la tabla: cuántos estudiantes tienen notas incompletas (sus promedios muestran N/A).
+// Cartel sobre la tabla: cuántos estudiantes tienen notas pendientes que cuentan como cero.
 function actualizarAvisoIncompletos(datos) {
   const aviso = document.getElementById('avisoAsesorIncompletos');
   if (!aviso) return;
   const n = datos?.estudiantesIncompletos || 0;
   aviso.classList.toggle('hidden', n === 0);
   aviso.textContent = n === 0 ? '' :
-    `⚠ ${n} ${n === 1 ? 'estudiante tiene' : 'estudiantes tienen'} notas incompletas: sus promedios muestran N/A y no se calculan hasta completar todas las notas (todas las áreas y todos los periodos en curso).`;
+    `⚠ ${n} ${n === 1 ? 'estudiante tiene' : 'estudiantes tienen'} notas incompletas: las celdas vacías de periodos iniciados cuentan como 0 para promedios y REP; los resultados son provisionales.`;
 }
 
 function renderizarGrillaAsesor(db, idCol, idCur) {
@@ -318,7 +318,7 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
     ? areas.map((a, idx) => `
         <tr class="border-b border-slate-200 hover:bg-slate-50">
           <td class="py-1.5 px-2 text-center font-mono text-[11px] text-slate-500 border-r border-slate-200">${idx + 1}</td>
-          <td class="py-1.5 px-2 text-center font-black text-indigo-950 border-r border-slate-200 whitespace-nowrap">${esc(a.SIGLA)}</td>
+          <td class="py-1.5 px-2 text-center font-black text-indigo-950 border-r border-slate-200 whitespace-nowrap">${esc(a.SIGLA)} <span class="text-slate-500 text-[10px]" title="Periodos iniciados de esta área">(${datos.divisoresPorArea[a.ID_AREA_ASESOR] || 0})</span></td>
           <td class="py-1.5 px-3 font-semibold text-slate-800 border-r border-slate-200">${esc(a.NOMBRE)}</td>
           <td class="py-1.5 px-2 text-center whitespace-nowrap">
             <button type="button" data-asesor-subir="${esc(a.ID_AREA_ASESOR)}" ${idx === 0 ? 'disabled' : ''} title="Subir" class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▲</button>
@@ -339,14 +339,14 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
           <td class="py-1.5 px-2 text-center font-black whitespace-nowrap ${esMenor51(m.promedioHonorNum) ? 'text-rose-600' : 'text-indigo-950'}">${formatearDosDecimales(m.promedioHonorNum)}</td>
         </tr>
       `).join('')
-    : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Complete las notas de todas las áreas para calcular los mejores promedios.</td></tr>`;
+    : `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">Aún no hay promedios positivos.</td></tr>`;
 
   cont.innerHTML = `
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
       <div class="xl:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
         <div class="bg-slate-800 text-white px-3.5 py-2 text-xs font-black tracking-wide flex items-center justify-between">
           <span>ÁREAS / MATERIAS DEL CURSO (${areas.length})</span>
-          <span class="text-[10px] font-bold text-amber-300">CÁLCULO ENTRE ${datos.divisorTrimestres}</span>
+          <span class="text-[10px] font-bold text-amber-300">CÁLCULO POR ÁREA</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs border-collapse">
@@ -431,7 +431,7 @@ function refrescarCalculosEnVivo(db, idCol, idCur, idEst, idArea) {
   const contTabla = document.getElementById('contenedorTablaAsesor');
 
   if (filaEst && contTabla) {
-    // Con la regla "N/A hasta completar las notas", una sola nota puede cambiar el promedio (o el N/A) de OTROS
+    // Una sola nota puede iniciar un periodo de un área y cambiar los promedios de OTROS
     // estudiantes (por ejemplo al aparecer el primer 3T). Por eso se actualizan TODAS las celdas calculadas.
     estadoAsesor.divisorMostrado = datos.divisorTrimestres;
     const porEst = new Map(datos.filas.map(f => [String(f.estudiante.ID_EST), f]));

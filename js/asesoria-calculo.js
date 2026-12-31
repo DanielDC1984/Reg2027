@@ -1,7 +1,7 @@
 // Cálculo del centralizador de Asesoría, sin pantalla (se prueba con pruebas automáticas).
 // Se usa desde js/asesor.js.
 
-// Valor que se muestra cuando faltan notas: el promedio no se calcula hasta completarlas.
+// Compatibilidad con exportaciones de versiones anteriores; los nuevos cálculos no producen N/A.
 export const NO_APLICA = 'N/A';
 export const esNoAplica = (v) => v === NO_APLICA;
 
@@ -29,8 +29,9 @@ export function esMenor51(val) {
 }
 
 export function tieneNumero(val) {
-  if (val === '' || val === null || val === undefined) return false;
-  return !isNaN(Number(String(val).replace(',', '.')));
+  if (val === null || val === undefined || typeof val === 'boolean' || String(val).trim() === '') return false;
+  const num = Number(String(val).replace(',', '.'));
+  return Number.isFinite(num) && num >= 0 && num <= 100;
 }
 
 export function redondearDosDecimales(num) {
@@ -55,7 +56,7 @@ export function obtenerDivisorTrimestresCurso(db, idCur, areasCurso, n = 4) {
       .map(e => String(e.ID_EST))
   );
 
-  let ultimo = 1;
+  let ultimo = 0;
   (db.asesorNotas || []).forEach(nota => {
     if (!idsArea.has(String(nota.ID_AREA_ASESOR)) || !idsEst.has(String(nota.ID_EST))) return;
     for (let k = n; k > ultimo; k--) {
@@ -65,7 +66,7 @@ export function obtenerDivisorTrimestresCurso(db, idCur, areasCurso, n = 4) {
   return ultimo;
 }
 
-// (Heredada: el centralizador ya no la usa; ahora el PA solo se calcula con TODAS las notas de los periodos en curso.)
+// Función heredada para compatibilidad; el centralizador calcula por área.
 export function calcularPA(n1, n2, n3, divisor) {
   const hayAlguna = tieneNumero(n1) || tieneNumero(n2) || tieneNumero(n3);
   if (!hayAlguna) return '';
@@ -83,109 +84,75 @@ export function calcularDatosCentralizador(db, idCol, idCur) {
   const areasTodas = obtenerAreasOrdenadas(db, idCur);
   const nAreas = areasTodas.length;
   const divisorTrimestres = obtenerDivisorTrimestresCurso(db, idCur, areasTodas, cfg.n);
-  const clavesActivas = claves.slice(0, divisorTrimestres);
-
   const estudiantes = db.estudiantes
-    .filter(e => e.ID_CURSO === idCur && String(e.ESTADO || 'EFECTIVO').toUpperCase() !== 'RETIRADO')
+    .filter(e => e.ID_CURSO === idCur && String(e.ESTADO || 'EFECTIVO').trim().toUpperCase() !== 'RETIRADO')
     .sort((a, b) => String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)));
-  const idsEst = new Set(estudiantes.map(e => String(e.ID_EST)));
-
   const vacioReg = () => Object.fromEntries(claves.map(k => [k, '']));
+  const valor = v => tieneNumero(v) ? Number(String(v).replace(',', '.')) : 0;
   const mapaNotas = new Map();
   (db.asesorNotas || []).forEach(n => {
     mapaNotas.set(`${n.ID_EST}__${n.ID_AREA_ASESOR}`,
-      Object.fromEntries(claves.map(k => [k, tieneNumero(n[k.toUpperCase()]) ? Number(n[k.toUpperCase()]) : ''])));
+      Object.fromEntries(claves.map(k => [k, tieneNumero(n[k.toUpperCase()]) ? valor(n[k.toUpperCase()]) : ''])));
   });
 
-  // Qué áreas y qué periodos ya "están en uso" (alguien tiene notas): solo ahí se avisa N/A; lo que no se empezó queda en blanco.
-  const areaEnUso = {};
-  const periodoEnUso = Object.fromEntries(claves.map(k => [k, false]));
-  areasTodas.forEach(area => {
+  // El divisor de cada área es su último periodo con al menos una nota real.
+  // Los periodos anteriores se consideran iniciados; los posteriores no intervienen.
+  const divisoresPorArea = Object.fromEntries(areasTodas.map(area => {
+    let ultimo = 0;
     estudiantes.forEach(est => {
       const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`);
-      if (!reg) return;
-      claves.forEach(k => {
-        if (tieneNumero(reg[k])) { areaEnUso[area.ID_AREA_ASESOR] = true; periodoEnUso[k] = true; }
-      });
+      if (reg) claves.forEach((k, i) => { if (tieneNumero(reg[k])) ultimo = Math.max(ultimo, i + 1); });
     });
-  });
+    return [area.ID_AREA_ASESOR, ultimo];
+  }));
+  const media = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : '';
+  const mostrar = v => v === '' ? '' : Math.round(v);
+  const promedioRep = arr => {
+    const rep = arr.filter(v => Math.round(v) < 51).length;
+    return { prom: mostrar(media(arr)), rep: rep || '' };
+  };
 
   const filas = estudiantes.map(est => {
     const porArea = {};
     const notasPorPeriodo = Object.fromEntries([...claves, 'pa'].map(k => [k, []]));
+    const exactosPorArea = {};
     let incompleto = false;
-    let tieneAlgunaNota = false;
-
     areasTodas.forEach(area => {
-      const reg = mapaNotas.get(`${est.ID_EST}__${area.ID_AREA_ASESOR}`) || vacioReg();
-      if (claves.some(k => tieneNumero(reg[k]))) tieneAlgunaNota = true;
-
-      // PA de cada área: siempre entero; solo se calcula con TODAS las notas de los periodos que ya corren.
-      let pa = '';
-      if (clavesActivas.every(k => tieneNumero(reg[k]))) {
-        pa = Math.round(clavesActivas.reduce((a, k) => a + Number(reg[k]), 0) / divisorTrimestres);
-      } else if (areaEnUso[area.ID_AREA_ASESOR]) {
-        pa = NO_APLICA;
-        incompleto = true;
-      }
-      porArea[area.ID_AREA_ASESOR] = { ...reg, pa };
-
-      claves.forEach(k => { if (tieneNumero(reg[k])) notasPorPeriodo[k].push(Number(reg[k])); });
-      if (tieneNumero(pa)) notasPorPeriodo.pa.push(Number(pa));
+      const id = area.ID_AREA_ASESOR;
+      const reg = mapaNotas.get(`${est.ID_EST}__${id}`) || vacioReg();
+      const activas = claves.slice(0, divisoresPorArea[id]);
+      const notas = activas.map(k => {
+        if (!tieneNumero(reg[k])) incompleto = true;
+        const v = valor(reg[k]);
+        notasPorPeriodo[k].push(v);
+        return v;
+      });
+      const paExacto = media(notas);
+      if (paExacto !== '') notasPorPeriodo.pa.push(paExacto);
+      exactosPorArea[id] = Object.fromEntries([...activas.map(k => [k, valor(reg[k])]), ['pa', paExacto]]);
+      porArea[id] = { ...reg, pa: mostrar(paExacto) };
     });
-
-    // Promedio general de cada periodo = suma de las notas de todas las áreas ÷ cantidad de áreas.
-    const resumenPeriodosEst = {};
-    claves.forEach(k => {
-      const arr = notasPorPeriodo[k];
-      const rep = arr.filter(v => v < 51).length;
-      let prom = '';
-      if (nAreas > 0 && arr.length === nAreas) {
-        prom = Math.round(arr.reduce((a, b) => a + b, 0) / nAreas);
-      } else if (nAreas > 0 && periodoEnUso[k]) {
-        prom = NO_APLICA;
-        incompleto = true;
-      }
-      resumenPeriodosEst[k] = { prom, rep: rep > 0 ? rep : '' };
-    });
-
-    // Promedio general anual = promedio de los promedios generales de los periodos.
-    const generales = clavesActivas.map(k => resumenPeriodosEst[k].prom);
-    const repAnual = notasPorPeriodo.pa.filter(v => v < 51).length;
-    let promedioHonorNum = '';
-    if (generales.length && generales.every(tieneNumero)) {
-      const suma = generales.reduce((a, b) => a + Number(b), 0);
-      resumenPeriodosEst.pa = { prom: Math.round(suma / divisorTrimestres), rep: repAnual > 0 ? repAnual : '' };
-      promedioHonorNum = redondearDosDecimales(suma / divisorTrimestres);
-    } else {
-      const sinCompletar = tieneAlgunaNota || incompleto;
-      resumenPeriodosEst.pa = { prom: sinCompletar ? NO_APLICA : '', rep: repAnual > 0 ? repAnual : '' };
-      if (sinCompletar) incompleto = true;
-    }
-
-    return { estudiante: est, porArea, resumenPeriodosEst, promedioHonorNum, incompleto };
+    // PG del periodo: solo áreas iniciadas para ese periodo. PGA: media de PA exactos.
+    const resumenPeriodosEst = Object.fromEntries([...claves, 'pa'].map(k => [k, promedioRep(notasPorPeriodo[k])]));
+    const promediosExactos = Object.fromEntries([...claves, 'pa'].map(k => [k, media(notasPorPeriodo[k])]));
+    return { estudiante: est, porArea, resumenPeriodosEst, promedioHonorNum: promediosExactos.pa, incompleto, exactosPorArea, promediosExactos };
   });
 
-  const promedioDe = (valores) => {
-    const nums = valores.filter(tieneNumero).map(Number);
-    return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : '—';
+  // Promedios de curso coherentes con los valores exactos, incluidos los ceros de celdas pendientes.
+  const promedioDe = valores => {
+    const nums = valores.filter(tieneNumero).map(valor);
+    return nums.length ? mostrar(media(nums)) : '—';
   };
-
-  const promediosPorArea = {};
-  areasTodas.forEach(area => {
-    promediosPorArea[area.ID_AREA_ASESOR] = Object.fromEntries(
-      [...claves, 'pa'].map(k => [k, promedioDe(filas.map(f => f.porArea[area.ID_AREA_ASESOR]?.[k]))])
-    );
-  });
-
-  const promediosResumenCurso = Object.fromEntries(
-    [...claves, 'pa'].map(k => [k, promedioDe(filas.map(f => f.resumenPeriodosEst[k]?.prom))])
-  );
-  const promedioGeneralCurso = promedioDe(filas.map(f => f.resumenPeriodosEst.pa?.prom));
+  const promediosPorArea = Object.fromEntries(areasTodas.map(area => [area.ID_AREA_ASESOR, Object.fromEntries(
+    [...claves, 'pa'].map(k => [k, promedioDe(filas.map(f => f.exactosPorArea[area.ID_AREA_ASESOR]?.[k]))])
+  )]));
+  const promediosResumenCurso = Object.fromEntries([...claves, 'pa'].map(k =>
+    [k, promedioDe(filas.map(f => f.promediosExactos[k]))]));
+  const promedioGeneralCurso = promediosResumenCurso.pa;
 
   const mejoresPromedios = [...filas]
-    .filter(f => tieneNumero(f.promedioHonorNum) && Number(f.promedioHonorNum) > 0)
-    .sort((a, b) => Number(b.promedioHonorNum) - Number(a.promedioHonorNum))
+    .filter(f => tieneNumero(f.promedioHonorNum) && f.promedioHonorNum > 0)
+    .sort((a, b) => b.promedioHonorNum - a.promedioHonorNum)
     .slice(0, 10);
 
   return {
@@ -193,6 +160,7 @@ export function calcularDatosCentralizador(db, idCol, idCur) {
     claves,
     areasTodas,
     divisorTrimestres,
+    divisoresPorArea,
     filas,
     estudiantesIncompletos: filas.filter(f => f.incompleto).length,
     promediosPorArea,

@@ -490,8 +490,8 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
         p: Number(ficha.promedioAnual || 0),
         s: (ficha.boletinPeriodos || []).map(b => [String(b.periodo), Number(b.notaFinal || 0), b.enDesarrollo ? 1 : 0, b.asistenciaPeriodo ? `${b.asistenciaPeriodo.pct}%` : ''])
       };
-      if (opciones.ci && opciones.fechaNac) {
-        resp = await llamarServidor('emitirInforme', { ci: opciones.ci, fechaNac: opciones.fechaNac, codigoFamilia: opciones.codigoFamilia, snapshot });
+      if (opciones.ci && opciones.codigoFamilia) {
+        resp = await llamarServidor('emitirInforme', { ci: opciones.ci, codigoFamilia: opciones.codigoFamilia, snapshot });
       } else if (ficha.idEst && haySesionNube()) {
         resp = await llamarServidor('emitirInforme', { idEst: ficha.idEst, snapshot }, { sinCerrarSesion: true });
       }

@@ -345,7 +345,6 @@ function configurarLogin() {
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
-    const fechaNac = document.getElementById('famFechaNac').value;
     const codigoFamilia = document.getElementById('famCodigo').value.trim();
     const resBox = document.getElementById('resultadoConsultaFamilia');
     const btn = document.getElementById('btnConsultarFamilia');
@@ -356,7 +355,7 @@ function configurarLogin() {
     resBox.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">Cargando boletín individual...</p>';
 
     try {
-      const resp = await llamarServidor('consultarPortalEstudiante', { ci, fechaNac, codigoFamilia });
+      const resp = await llamarServidor('consultarPortalEstudiante', { ci, codigoFamilia });
       if (panelFam.classList.contains('hidden')) return;
       if (!resp.ok) {
         cardLogin.classList.remove('max-w-4xl');
@@ -375,7 +374,7 @@ function configurarLogin() {
           ${generarHtmlBoletinIndividual(resp.ficha)}
         `;
         document.getElementById('btnDescargarPdfFamilia')?.addEventListener('click', () => {
-          exportarFichaEstudiantePDF(resp.ficha, { ci, fechaNac, codigoFamilia });
+          exportarFichaEstudiantePDF(resp.ficha, { ci, codigoFamilia });
         });
       }
     } catch {

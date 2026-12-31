@@ -11,8 +11,8 @@ function preparar() {
   const doc=(action,data={})=>s.llamar({action,token,...data});
   return {s,doc,token};
 }
-function familia(s,codigo,fechaNac='2012-05-10') {
-  return s.llamar({action:'consultarPortalEstudiante',ci:'1111',fechaNac,codigoFamilia:codigo});
+function familia(s,codigo,ci='1111') {
+  return s.llamar({action:'consultarPortalEstudiante',ci,codigoFamilia:codigo});
 }
 test('contraseña débil en propiedades no habilita la API y una fuerte se migra sin texto plano',()=>{
   const debil=crearServidor({propiedades:{PIN_DOCENTE:'2026'}});
@@ -23,15 +23,18 @@ test('contraseña débil en propiedades no habilita la API y una fuerte se migra
   assert.equal(s.props.has('PIN_DOCENTE'),false);
   assert.equal(doc('cambiarPinDocente',{nuevoPin:'Otro-Docente-2027',pinActual:'Incorrecta-2027'}).ok,false);
 });
-test('portal cerrado inicialmente; código obligatorio, fecha exacta, renovación y revocación',()=>{
+test('portal cerrado inicialmente; CI y código obligatorio, renovación y revocación',()=>{
   const {s,doc}=preparar();
   const c1=doc('generarCodigoFamilia',{idEst:'e1'}).codigo;
+  assert.match(c1,/^[A-HJ-NP-Z2-9]{5}$/);
   assert.equal(familia(s,c1).ok,false);
   doc('guardarConfigPortal',{portalActivo:true,mostrarConducta:false});
   assert.equal(familia(s,'').ok,false);
-  assert.equal(familia(s,c1,'2012-05-11').ok,false);
+  assert.equal(familia(s,c1,'2222').ok,false);
   assert.ok(familia(s,c1).ok);
-  assert.ok(!JSON.stringify(s.tabla('AccesosFamilia')).includes(c1));
+  assert.ok(s.tabla('AccesosFamilia')[0].HASH_CODIGO.startsWith('v3:'));
+  assert.notEqual(s.tabla('AccesosFamilia')[0].HASH_CODIGO,s.ctx.hashSeguridad(c1));
+  assert.ok(s.props.has('SECRETO_FAMILIAS_V3'));
   const c2=doc('generarCodigoFamilia',{idEst:'e1'}).codigo;
   assert.notEqual(c1,c2);
   assert.equal(familia(s,c1).ok,false);
@@ -91,4 +94,41 @@ test('mínimo de 7 caracteres: configuración, inicio y cambio de contraseña',(
   assert.equal(s.llamar({action:'cambiarPinDocente',token:login.token,pinActual:deSiete,nuevoPin:deSeis}).ok,false);
   assert.equal(s.llamar({action:'cambiarPinDocente',token:login.token,pinActual:deSiete,nuevoPin:otraDeSiete}).ok,true);
   assert.equal(s.llamar({action:'iniciarSesion',pin:otraDeSiete}).ok,true);
+});
+
+test('código anterior de 32 caracteres funciona sin nacimiento hasta su renovación',()=>{
+  const legacy='AABBCCDDEEFF00112233445566778899';
+  const T=tablasBase();
+  const s=crearServidor({tablas:T,propiedades:{PIN_DOCENTE:clave}});
+  const token=s.llamar({action:'iniciarSesion',pin:clave}).token;
+  s.ctx.upsertFila(s.ss,'AccesosFamilia','ID_EST',{ID_EST:'e1',HASH_CODIGO:s.ctx.hashSeguridad(legacy),ACTUALIZADO:''});
+  s.llamar({action:'guardarConfigPortal',token,portalActivo:true});
+  assert.ok(familia(s,legacy).ok);
+  const c=s.llamar({action:'generarCodigoFamilia',token,idEst:'e1'}).codigo;
+  assert.equal(familia(s,legacy).ok,false);
+  assert.ok(familia(s,c.toLowerCase()).ok);
+});
+test('generar códigos únicos y no reconstruir un secreto perdido',()=>{
+  const {s,doc}=preparar();
+  const c1=doc('generarCodigoFamilia',{idEst:'e1'}).codigo;
+  const c2=doc('generarCodigoFamilia',{idEst:'e2'}).codigo;
+  assert.notEqual(c1,c2);
+  s.props.delete('SECRETO_FAMILIAS_V3');
+  assert.equal(doc('generarCodigoFamilia',{idEst:'e1'}).ok,false);
+});
+
+test('fallos familiares persisten sin caché y el PDF comparte el límite; la ventana expirada permite consultar',()=>{
+  const {s,doc}=preparar();
+  doc('guardarConfigPortal',{portalActivo:true});
+  const c=doc('generarCodigoFamilia',{idEst:'e1'}).codigo;
+  const mal=c==='AAAAA'?'BBBBB':'AAAAA';
+  for(let i=0;i<5;i++) {
+    assert.equal(s.llamar({action:'emitirInforme',ci:'1111',codigoFamilia:mal}).ok,false);
+    s.cache.clear();
+  }
+  assert.match(familia(s,c).error,/Demasiados intentos/);
+  const cuenta=JSON.parse(s.props.get('INTENTOS_FAMILIAS_V3'));
+  cuenta.hasta=0;
+  s.props.set('INTENTOS_FAMILIAS_V3',JSON.stringify(cuenta));
+  assert.ok(familia(s,c).ok);
 });

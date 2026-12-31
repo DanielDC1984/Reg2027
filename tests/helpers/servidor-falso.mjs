@@ -74,6 +74,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
       getUuid: () => crypto.randomUUID(),
       DigestAlgorithm: { SHA_256: 'sha256' },
       computeDigest: (_alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt)).digest()),
+      computeHmacSha256Signature: (txt, clave) => Array.from(crypto.createHmac('sha256', String(clave)).update(String(txt)).digest()),
       base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString('base64url'),
       formatDate: (d, _tz, patron) => formatearFecha(d, patron)
     },

@@ -1765,7 +1765,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(6.2);
       doc.setTextColor(180, 83, 9);
-      doc.text('N/A: faltan notas; el promedio no se calcula hasta completarlas (todas las áreas y todos los periodos en curso).', marginX, yLeyenda);
+      doc.text('Provisional: celdas vacías de periodos iniciados cuentan como 0; cada área usa su propio divisor.', marginX, yLeyenda);
       doc.setTextColor(0, 0, 0);
     }
   }

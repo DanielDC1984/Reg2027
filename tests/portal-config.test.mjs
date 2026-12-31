@@ -14,7 +14,7 @@ const nuevo = () => {
   s.codigo = s.enviar('generarCodigoFamilia', {idEst:'e1'}).codigo;
   return s;
 };
-const familia = (s) => s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:s.codigo });
+const familia = (s) => s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', codigoFamilia:s.codigo });
 
 test('por defecto el portal está cerrado y no muestra conducta', () => {
   const s = nuevo();
@@ -47,7 +47,7 @@ test('desactivar el portal bloquea consulta y emisión de informes en línea, si
     assert.equal(r.ok, false);
     assert.match(r.error, /desactivada/);
   }
-  assert.equal(s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:s.codigo }).ok, false);
+  assert.equal(s.llamar({ action: 'emitirInforme', ci: '1111', codigoFamilia:s.codigo }).ok, false);
   // al reactivar, la familia entra normal (no quedó bloqueada por intentos)
   s.enviar('guardarConfigPortal', { portalActivo: true, mostrarConducta: true });
   assert.ok(familia(s).ok);
@@ -56,7 +56,7 @@ test('desactivar el portal bloquea consulta y emisión de informes en línea, si
 test('con el portal desactivado, la verificación de QR de informes ya entregados sigue funcionando', () => {
   const s = nuevo();
   s.enviar('guardarConfigPortal',{portalActivo:true,mostrarConducta:true});
-  const emitido = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:s.codigo });
+  const emitido = s.llamar({ action: 'emitirInforme', ci: '1111', codigoFamilia:s.codigo });
   s.enviar('guardarConfigPortal', { portalActivo: false, mostrarConducta: true });
   assert.ok(s.llamar({ action: 'verificarInforme', cod: emitido.cod }).ok);
 });

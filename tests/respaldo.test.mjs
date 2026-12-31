@@ -17,7 +17,7 @@ test('restaurar reemplaza los datos, crea copia previa y no toca los informes (Q
   const token = conSesion(s);
   s.llamar({action:'guardarConfigPortal',token,portalActivo:true,mostrarConducta:true});
   const codigoFamilia=s.llamar({action:'generarCodigoFamilia',token,idEst:'e1'}).codigo;
-  const qr = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10', codigoFamilia });
+  const qr = s.llamar({ action: 'emitirInforme', ci: '1111', codigoFamilia });
   assert.ok(qr.ok);
 
   // Respaldo "antiguo": sin el estudiante e5 ni sus notas, y con otra nota para e1.

@@ -7,15 +7,15 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
-## Seguridad — Fase 1 (versión 2)
+## Seguridad — Fase 1 (familias y Asesoría v3)
 - No hay PIN predeterminado ni recuperación con una clave pública. Se exige una contraseña de 7 a 128 caracteres que incluya letras y un número o símbolo. Conviene utilizar una frase única de 12 o más caracteres; 7 es el mínimo admitido, no la longitud recomendada.
 - El servidor guarda una huella SHA-256 con sal de la credencial (no la contraseña en texto claro). No es un servicio de identidad ni un KDF de contraseñas de servidor especializado. El propietario configura/restablece la credencial desde el editor; consulta la guía de actualización.
 - Sesión del servidor: token temporal con caducidad deslizante de 20 minutos y límite absoluto de 8 horas. Token del cliente **solo en memoria**, no en localStorage. La sesión local se bloquea transcurridos 15 minutos sin interacción. Cambiar la contraseña invalida las sesiones anteriores.
 - Bóveda local cifrada AES-256-GCM y PBKDF2-SHA256 (600.000 iteraciones). La primera migración requiere inicio de sesión en línea. Solo se suprimen las copias heredadas tras confirmar la transacción de IndexedDB. No hay alternativa de almacenamiento nuevo en texto claro. Las discrepancias entre copias se guardan como rescates cifrados.
 - Si se cambió la contraseña en otro dispositivo, ingrese la nueva para la nube y la anterior únicamente para abrir la bóveda de ese dispositivo. Sin la clave anterior no es posible recuperar una bóveda cifrada; no la borre si quedan cambios pendientes.
 - Un solo editor por navegador cuando Web Locks está disponible. No abra dos pestañas docentes simultáneamente en navegadores sin dicha API.
-- Cinco intentos fallidos bloquean temporalmente mediante CacheService. Los límites son de mejor esfuerzo; el caché de Google puede expirar o desalojar registros.
-- El portal familiar requiere CI, fecha exacta y código asignado por el docente. Por defecto consulta y conducta están desactivadas. Genere, renueve o revoque códigos en Administración → Portal de Familias. Entregue cada código por canal privado.
+- Cinco intentos fallidos de docente bloquean temporalmente mediante CacheService. Los límites son de mejor esfuerzo; el caché de Google puede expirar o desalojar registros.
+- El portal familiar requiere CI del estudiante y código asignado de 5 caracteres. Los códigos de 32 caracteres anteriores siguen vigentes hasta su renovación. Los códigos cortos se guardan como HMAC privado y el bloqueo persistente limita fallos (5 por CI y 60 en total por ventana de 15 min). Por defecto consulta y conducta están desactivadas. Genere, renueve o revoque códigos en Administración → Portal de Familias. Entregue cada código por canal privado.
 - El QR público informa únicamente si existe un registro de emisión vigente y su fecha; admite QR anteriores. Los nuevos informes tienen un identificador más largo y su resumen se contrasta con la nube. El docente puede consultar el resumen privado o revocar un QR. El QR no es una firma digital del archivo PDF ni prueba que este no haya sido editado.
 - Hojas adicionales: `15_ACCESOS_FAMILIA` guarda las huellas de códigos; `16_AUDITORIA_SEGURIDAD` registra accesos exitosos y operaciones sensibles sin contraseñas, CI ni notas. Proteja el acceso al Sheet y sus copias. No se sincronizan esas hojas a los clientes ni se incluyen en JSON.
 - Los PDF, Excel y respaldos JSON descargados siguen siendo archivos sin cifrar. Guárdelos de forma privada. Los respaldos Drive deben conservar permisos privados.
@@ -75,16 +75,14 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
 - El cálculo vive en `js/asesoria-calculo.js` (sin pantalla, con pruebas); `js/asesor.js` solo dibuja y guarda.
 - Notas: se aceptan enteros y decimales con coma o punto (75,5 → 76); lo que no sea 0 a 100 (abc, -5, 150) se rechaza
   con aviso, nunca se convierte en otra nota. Al pegar desde Excel, las celdas inválidas se omiten y se informa cuántas.
-- El promedio (PA) depende de cuántos trimestres tienen notas; al aparecer el primer 3T se refrescan TODAS las filas.
+- El promedio (PA) depende del último periodo iniciado de cada área; al aparecer la primera nota de un periodo se refrescan todas las filas.
 - ⚡ Jalar notas de la sábana: muestra cuántas celdas se llenarán y cuántas ya tienen otra nota; por defecto
   conserva lo escrito a mano. Solo importa periodos que ya tienen notas en la sábana (un 0 real se conserva).
 
 ### Asesoría: periodos configurables y reglas de promedio
 - **Periodos según el régimen del colegio:** Trimestral 3 (1T–3T), Bimestral 4 (1B–4B), Semestral 2 (1S–2S), Anual 1.
   La hoja `14_ASESOR_NOTAS` agrega sola la columna `T4` (no se pierde nada de lo anterior).
-- **Cada área:** sus notas de periodo y su promedio anual (PA) son siempre enteros.
-- **Promedio general de un periodo** = suma de las notas de TODAS las áreas ÷ cantidad de áreas.
-  **Promedio general anual** = promedio de los promedios generales de los periodos.
-- **N/A:** si a un estudiante le falta una nota, los promedios que dependen de ella muestran **N/A** y no se calculan
-  hasta completarla. Lo que aún no se empezó a calificar queda en blanco (no se llena de N/A).
+- **Cada área:** divisor independiente, según el último periodo con al menos una nota de un estudiante activo; cero real cuenta como nota. Hasta ese periodo los vacíos cuentan como 0, sin alterar las celdas. Los periodos posteriores y áreas sin ninguna nota se excluyen.
+- **PG por periodo** = media de notas de las áreas iniciadas en ese periodo.
+- **PGA** = media de los PA exactos de las áreas iniciadas. Se redondea solo para mostrar enteros en el centralizador; clasificación de mejores promedios con precisión completa (dos decimales visibles). REP incluye los vacíos de periodos iniciados como cero; resultados provisionales hasta completar notas.
 - Se pueden tener varios centralizadores (por colegio y curso); cada uno usa los periodos de su colegio.
