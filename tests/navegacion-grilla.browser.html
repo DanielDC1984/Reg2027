@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Prueba de navegación de grilla</title>
+<link rel="stylesheet" href="../css/tailwind.css">
+<style>
+body{margin:0;padding:18px;}
+#grilla{max-height:390px;width:620px;overflow:auto;border:1px solid #aaa;}
+table{border-collapse:collapse;min-width:1600px;table-layout:fixed}
+thead{position:sticky;top:0;z-index:20;background:#afbcd8}
+thead th{height:58px;background:#afbcd8;}
+td,th{border:1px solid #888;min-width:75px;height:28px;}
+td.sticky{position:sticky;left:0;background:white;z-index:10;min-width:120px;}
+input{width:68px}
+</style>
+</head><body>
+<div id="grilla"><table><thead><tr><th rowspan="2">Estudiante</th><th colspan="18">Notas</th></tr><tr id="h"></tr></thead><tbody id="body"></tbody></table></div>
+<pre id="resultado">PENDIENTE</pre>
+<script type="module">
+import {enfocarCeldaEnGrilla,asegurarCeldaEnGrilla} from '../js/navegacion-grilla.js';
+const grilla=document.getElementById('grilla'),h=document.getElementById('h'),body=document.getElementById('body'),resultado=document.getElementById('resultado');
+h.innerHTML=Array.from({length:18},(_,i)=>'<th>Área '+i+'</th>').join('');
+body.innerHTML=Array.from({length:45},(_,r)=>'<tr><td class="sticky">Alumno '+(r+1)+'</td>'+Array.from({length:18},(_,c)=>'<td><input data-r="'+r+'" data-c="'+c+'" value="80"></td>').join('')+'</tr>').join('');
+function visible(input){
+  const r=input.closest('td').getBoundingClientRect(),head=grilla.querySelector('thead').getBoundingClientRect(),box=grilla.getBoundingClientRect(),fixed=input.closest('tr').querySelector('.sticky').getBoundingClientRect();
+  return r.top>=head.bottom-1 && r.bottom<=box.bottom+1 && r.left>=fixed.right-1 && r.right<=box.right+1;
+}
+grilla.addEventListener('focusin',e=>{if(e.target.matches('input'))asegurarCeldaEnGrilla(e.target,grilla);});
+const obtener=(r,c)=>body.querySelector('[data-r="'+r+'"][data-c="'+c+'"]');
+let fallos=[];let n=0;
+function verificar(r,c){
+ const input=obtener(r,c);enfocarCeldaEnGrilla(input,grilla);n++;
+ if(!visible(input)||document.activeElement!==input||window.scrollY!==0) fallos.push(r+','+c+' — scroll='+grilla.scrollTop+','+grilla.scrollLeft);
+}
+for(let f=0;f<45;f++) verificar(f,8);
+for(let f=44;f>=0;f--) verificar(f,8);
+for(let c=0;c<18;c++) verificar(20,c);
+for(let c=17;c>=0;c--) verificar(20,c);
+resultado.textContent=fallos.length?'FALLO '+fallos.join('; '):'OK '+n+' movimientos en ambas direcciones';
+</script></body></html>

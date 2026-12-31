@@ -1,7 +1,9 @@
+import { resumirEstadoSync } from './estado-sync.js';
 import {
   obtenerDBLocal,
   obtenerColaOffline,
   obtenerConflictos,
+  obtenerErroresCola,
   prepararAlmacenamientoSeguro, abrirAlmacenamientoSeguro, rotarClaveLocal, bloquearAlmacenamientoSeguro, almacenamientoSeguroAbierto, cambiosLocalesPendientesDeGuardar, obtenerRescatesLocales,
   obtenerToken,
   guardarToken,
@@ -87,21 +89,27 @@ function verificarParametroQR() {
   return true;
 }
 
-function actualizarEstadoRed() {
+let motivoPendienteSync = '';
+function actualizarEstadoRed(ev) {
   const badge = document.getElementById('badgeConexion');
   if (!badge) return;
-  const cola = obtenerColaOffline().length;
-
-  if (!navigator.onLine || obtenerToken() === 'local') {
-    badge.className = 'bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
-    badge.textContent = `🔴 Offline (${cola} pend.)`;
-  } else if (cola > 0) {
-    badge.className = 'bg-sky-500/20 text-sky-200 border border-sky-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
-    badge.textContent = `🔄 Sincronizando (${cola})...`;
-  } else {
-    badge.className = 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
-    badge.textContent = '🟢 Sincronizado';
-  }
+  if (ev?.detail?.motivo !== undefined) motivoPendienteSync = ev.detail.motivo || '';
+  const rechazos = obtenerErroresCola();
+  const estado = resumirEstadoSync({
+    enLinea: navigator.onLine, sesionLocal: obtenerToken() === 'local',
+    pendientes: obtenerColaOffline().length, rechazos
+  });
+  const base = 'border text-[11px] font-bold px-2.5 py-1 rounded-full';
+  badge.className = base + (estado.tipo === 'aviso'
+    ? ' bg-amber-500/20 text-amber-200 border-amber-400/40'
+    : estado.tipo === 'pendiente' ? ' bg-sky-500/20 text-sky-200 border-sky-400/40'
+    : ' bg-emerald-500/20 text-emerald-200 border-emerald-400/40');
+  badge.textContent = (estado.tipo === 'aviso' ? '⚠ ' : estado.tipo === 'pendiente' ? '↻ ' : '● ') + estado.texto;
+  if (!estado.cola) motivoPendienteSync = '';
+  badge.disabled = !estado.porRevisar;
+  badge.title = estado.porRevisar ? 'Ver operaciones rechazadas y su motivo en Respaldos'
+    : estado.cola ? (motivoPendienteSync || 'Cambios pendientes de sincronizar') : '';
+  if (estado.porRevisar) badge.classList.add('cursor-pointer');
 }
 
 export function actualizarBannerPeriodo() {
@@ -199,6 +207,14 @@ function configurarMenuLateral() {
 
   botones.forEach(btn => btn.addEventListener('click', () => activarVista(btn.dataset.tab)));
   botonesInferiores.forEach(btn => btn.addEventListener('click', () => activarVista(btn.dataset.tabInf)));
+  document.getElementById('badgeConexion')?.addEventListener('click', () => {
+    if (!obtenerErroresCola().some(r => !r.revisado)) return;
+    activarVista('vistaAdmin');
+    const panel=document.getElementById('panelOperacionesRechazadas');
+    const cabecera=panel?.closest('[data-plegable]')?.querySelector('[aria-expanded]');
+    if(cabecera?.getAttribute('aria-expanded')==='false') cabecera.click();
+    panel?.scrollIntoView({block:'center',behavior:'smooth'});
+  });
 }
 
 let bloqueando = false;
@@ -460,9 +476,9 @@ function inicializarInterfazDocente() {
   });
 
   // Otro dispositivo cambió algo que este también cambió: se pide decidir cuál valor conservar.
-  window.addEventListener('operaciones-rechazadas', () => {
-    alert('El servidor rechazó una o más operaciones. Se conservaron para revisión en Administración → Respaldos. Sincronice y revise los datos antes de repetirlas.');
-  });
+  // Solo actualizar el indicador: no interrumpir la edición ni mover el foco.
+  window.addEventListener('operaciones-rechazadas', actualizarEstadoRed);
+  window.addEventListener('estado-sincronizacion', actualizarEstadoRed);
   window.addEventListener('conflictos-notas', () => {
     setTimeout(() => abrirModalConflictos(refrescarTodasLasVistas), 0);
   });

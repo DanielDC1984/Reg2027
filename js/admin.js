@@ -1,5 +1,5 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerConflictos, obtenerErroresCola, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerConflictos, obtenerErroresCola, guardarErroresCola, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube, esperarEnvios, haySesionNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
@@ -1128,14 +1128,24 @@ function configurarRescates() {
 }
 
 function mostrarRechazos() {
-  const n=obtenerErroresCola().length, cont=document.getElementById('panelOperacionesRechazadas');
+  const lista=obtenerErroresCola(), nuevos=lista.filter(r=>!r.revisado);
+  const cont=document.getElementById('panelOperacionesRechazadas');
   if(!cont) return;
-  cont.classList.toggle('hidden',!n);
-  document.getElementById('lblOperacionesRechazadas').textContent=n+' operación(es) rechazadas por el servidor. Se conservaron en este dispositivo para revisión.';
+  cont.classList.toggle('hidden',!lista.length);
+  document.getElementById('lblOperacionesRechazadas').textContent=
+    nuevos.length ? nuevos.length+' operación(es) por revisar. Historial: '+lista.length+'.'
+      : lista.length+' operación(es) rechazadas, ya marcadas como revisadas.';
+  const ultima=nuevos[nuevos.length-1] || lista[lista.length-1];
+  document.getElementById('lblMotivoRechazo').textContent=ultima?'Último motivo: '+(ultima.error||'No especificado'):'';
+  document.getElementById('btnRechazosRevisados').disabled=!nuevos.length;
 }
 function configurarRechazos() {
   mostrarRechazos();
   window.addEventListener('operaciones-rechazadas',mostrarRechazos);
+  document.getElementById('btnRechazosRevisados')?.addEventListener('click',()=>{
+    guardarErroresCola(obtenerErroresCola().map(r=>r.revisado?r:{...r,revisado:new Date().toISOString()}));
+    window.dispatchEvent(new CustomEvent('operaciones-rechazadas',{detail:{cantidad:0}}));
+  });
   document.getElementById('btnExportarRechazos')?.addEventListener('click',()=>{
     const blob=new Blob([JSON.stringify({fecha:new Date().toISOString(),operaciones:obtenerErroresCola()},null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob), a=document.createElement('a');

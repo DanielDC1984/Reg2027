@@ -183,3 +183,22 @@ test('sincronización conserva versión de una nota vacía sin agregar una fila 
   assert.ok((await api.enviarConRespaldoOffline('guardarCalificacionesLote',{notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:4}]})).ok);
   assert.equal(servidor.tabla('Calificaciones').find(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1').NOTA,4);
 });
+
+test('error interno temporal: conserva la operación pendiente y no la archiva como rechazada', async () => {
+  reiniciar();await iniciarSesion();await api.sincronizarTodoDesdeNube();
+  let fallos=0;
+  const orig=servidor.ctx.guardarCalificacionesLote;
+  servidor.ctx.guardarCalificacionesLote=(...args)=>{
+    if(fallos++<2) throw new Error('Fallo simulado');
+    return orig(...args);
+  };
+  const r=await api.enviarConRespaldoOffline('guardarCalificacionesLote',{notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:6}]});
+  assert.equal(r.encolado,true);
+  assert.equal(storage.obtenerColaOffline().length,1);
+  assert.equal(storage.obtenerErroresCola().length,0);
+  await api.procesarColaPendiente();
+  assert.equal(storage.obtenerColaOffline().length,1);
+  assert.equal(await api.procesarColaPendiente(),1);
+  assert.equal(storage.obtenerColaOffline().length,0);
+  assert.equal(servidor.tabla('Calificaciones').find(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1').NOTA,6);
+});

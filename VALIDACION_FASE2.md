@@ -15,3 +15,10 @@ Casos comprobados con datos sintéticos:
 - Sintaxis JS y Apps Script, IDs HTML, recursos de service worker y ZIP comprobados.
 
 No se accedió al servidor de producción ni se ejecutó un navegador real. Se requiere prueba de aceptación con una copia del Google Sheet. No se afirma validación del conjunto completo de pruebas de IndexedDB.
+
+## Corrección v2: avisos y navegación
+
+- 225 pruebas superadas. Continúan pendientes únicamente los dos archivos de almacenamiento por ausencia de fake-indexeddb.
+- 8 pruebas nuevas: geometría de encabezado fijo/columna congelada, enfoque sin desplazamiento automático, indicador de rechazos, retención y reintento de errores internos, compatibilidad con dimensiones históricas y borrado independiente del rango.
+- Se agregó una prueba manual HTML en `tests/navegacion-grilla.browser.html`. No pudo ejecutarse Chromium porque existe el lanzador pero falta el binario real. Comprobar la navegación en el navegador instalado.
+- No se ha reproducido el motivo específico del rechazo de producción: falta consultar el campo error del historial de operaciones.

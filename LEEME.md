@@ -7,8 +7,9 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
-## Fase 2 — integridad de datos (v1)
+## Fase 2 — integridad de datos (v2)
 
+- Indicador de sincronización no modal con pendientes y rechazos; motivo visible en Respaldos; navegación de grilla ajustada a encabezados y columnas fijas.
 - Validación centralizada de notas, asistencia, referencias e importación; lotes inválidos se rechazan antes de escribir. Puntaje directo según dimensión; ponderado, extracurricular y auxiliares/Asesoría, 0–100.
 - Para evitar que cambios antiguos resuciten registros, la hoja privada `17_CONTROL_BORRADOS` conserva identificadores y versiones de borrados. No editarla ni eliminarla. El cliente descarga las versiones, pero no agrega notas ficticias.
 - Las operaciones rechazadas se conservan localmente, en el registro disponible en Administración → Respaldos. El archivo de exportación contiene datos privados; no se reenvía automáticamente.

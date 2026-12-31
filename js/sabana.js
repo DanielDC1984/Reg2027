@@ -1,3 +1,4 @@
+import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { validarEntradaNota } from './validacion-notas.js';
 import { generarId, DIAS_SEMANA } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
@@ -111,12 +112,6 @@ function inyectarEstilosHojaCalculo() {
     }
   `;
   document.head.appendChild(style);
-}
-
-function asegurarCeldaVisible(inputEl) {
-  if (!inputEl) return;
-  const celda = inputEl.closest('td') || inputEl;
-  celda.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function inyectarContenedorModalesSabana() {
@@ -896,9 +891,8 @@ export function renderizarGrillaSabana(focoDestino = null) {
       `input.celda-nota-excel[data-row="${focoDestino.row}"][data-col="${focoDestino.col}"]`
     );
     if (siguienteInput) {
-      siguienteInput.focus();
+      enfocarCeldaEnGrilla(siguienteInput, contenedor);
       siguienteInput.select();
-      asegurarCeldaVisible(siguienteInput);
     }
   }
 }
@@ -1001,6 +995,7 @@ function asignarEventosSabana() {
   contenedor.addEventListener('focusin', (e) => {
     if (e.target.classList.contains('celda-nota-excel')) {
       e.target.select();
+      asegurarCeldaEnGrilla(e.target, contenedor);
     }
   });
 
@@ -1027,8 +1022,7 @@ function asignarEventosSabana() {
     );
 
     if (destino) {
-      destino.focus();
-      asegurarCeldaVisible(destino);
+      enfocarCeldaEnGrilla(destino, contenedor);
     }
   });
 
@@ -1094,7 +1088,7 @@ function asignarEventosSabana() {
       });
     });
 
-    if(invalidas) { alert('Pegado cancelado: '+invalidas+' nota(s) inválidas o fuera de rango. No se modificó ninguna celda.'); return; }
+    if(invalidas) { mostrarToastSabana('Pegado cancelado: '+invalidas+' nota(s) inválidas. No se modificaron celdas.','error'); return; }
     if (loteOficial.length > 0 || loteAux.length > 0) {
       guardarDBLocal(db);
       renderizarGrillaSabana({ row: filaInicio, col: colInicio });
@@ -1414,7 +1408,11 @@ function asignarEventosSabana() {
       const maxPermitido = Number(e.target.dataset.max || 100);
       const rawVal = e.target.value.trim();
       const v=validarEntradaNota(rawVal,maxPermitido,true);
-      if(e.target.validity?.badInput || !v.valido) { alert('Ingrese una nota entre 0 y '+maxPermitido+'.'); renderizarGrillaSabana(); return; }
+      if(e.target.validity?.badInput || !v.valido) {
+        const anterior=obtenerDBLocal().calificaciones.find(c=>String(c.ID_EST)===idEst&&String(c.ID_ACT)===idAct);
+        e.target.value=anterior?.NOTA??'';
+        mostrarToastSabana('Nota inválida: ingrese un número entre 0 y '+maxPermitido+'.','error'); return;
+      }
       const notaVal=v.valor;
       e.target.value = notaVal;
 
@@ -1440,7 +1438,11 @@ function asignarEventosSabana() {
       const idSub = e.target.dataset.auxSub;
       const rawVal = e.target.value.trim();
       const v=validarEntradaNota(rawVal,100,false);
-      if(e.target.validity?.badInput || !v.valido) { alert('Ingrese una nota auxiliar entre 0 y 100.'); renderizarGrillaSabana(); return; }
+      if(e.target.validity?.badInput || !v.valido) {
+        const anterior=(obtenerDBLocal().auxNotas||[]).find(c=>String(c.ID_EST)===idEst&&String(c.ID_SUB)===idSub);
+        e.target.value=anterior?.NOTA??'';
+        mostrarToastSabana('Nota auxiliar inválida: ingrese un número entre 0 y 100.','error'); return;
+      }
       const notaVal=v.valor;
       e.target.value = notaVal;
 

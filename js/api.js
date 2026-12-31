@@ -131,6 +131,16 @@ export function iniciarSesionServidor(pin) {
   return llamarServidor('iniciarSesion', { pin });
 }
 
+function notificarEstadoSync(motivo) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('estado-sincronizacion',{detail:{motivo}}));
+}
+function encolarConAviso(operacion,motivo) {
+  encolarOperacion(operacion);
+  notificarEstadoSync(motivo);
+}
+export function esErrorTemporal(resp) {
+  return Boolean(resp && (resp.transitorio || resp.recuperacionPendiente || esErrorDePin(resp) || /error interno del servidor/i.test(String(resp.error||''))));
+}
 function esErrorDePin(resp) {
   if (resp && resp.sesionInvalida) return true;
   return Boolean(resp && resp.error && /PIN|intentos|ocupado|sesi[oó]n/i.test(String(resp.error)));
@@ -169,7 +179,7 @@ async function enviarInterno(action, extraDataOriginal) {
   const extraData = adjuntarBase(action, { revisionDatos: obtenerVersiones().__revisionDatos || '', ...extraDataOriginal });
 
   if (!navigator.onLine || !tokenNube()) {
-    encolarOperacion({ action, extraData });
+    encolarConAviso({ action, extraData });
     return { ok: true, encolado: true };
   }
 
@@ -177,23 +187,24 @@ async function enviarInterno(action, extraDataOriginal) {
   if (obtenerColaOffline().length > 0) {
     await procesarColaPendiente();
     if (obtenerColaOffline().length > 0) {
-      encolarOperacion({ action, extraData });
+      encolarConAviso({ action, extraData });
       return { ok: true, encolado: true };
     }
   }
 
   try {
     const resp = await llamarServidor(action, extraData);
-    if (!resp.ok && (!resp.error || esErrorDePin(resp) || resp.recuperacionPendiente)) {
-      encolarOperacion({ action, extraData });
+    if (!resp.ok && (!resp.error || esErrorTemporal(resp))) {
+      encolarConAviso({ action, extraData },resp.error || 'Error temporal del servidor');
       return { ok: true, encolado: true, aviso: resp.error || '' };
     }
     if (!resp.ok) {
       await archivarRechazos([{ action, extraData, error: resp.error, fecha: new Date().toISOString() }]);
     } else procesarRespuestaVersionada(action, resp);
+    notificarEstadoSync();
     return resp;
   } catch {
-    encolarOperacion({ action, extraData });
+    encolarConAviso({ action, extraData });
     return { ok: true, encolado: true };
   }
 }
@@ -207,7 +218,7 @@ export async function procesarColaPendiente() {
   const resueltos = new Set();
   const conError = [];
   const propias = {};   // versiones que dejaron MIS propias operaciones en esta pasada
-  let sincronizados = 0;
+  let sincronizados = 0, motivoPendiente = '';
 
   try {
     for (const item of cola) {
@@ -217,7 +228,8 @@ export async function procesarColaPendiente() {
           procesarRespuestaVersionada(item.action, resp, propias);
           resueltos.add(item.idOp);
           sincronizados++;
-        } else if (esErrorDePin(resp) || resp.recuperacionPendiente) {
+        } else if (!resp.error || esErrorTemporal(resp)) {
+          motivoPendiente=resp.error||'Error temporal del servidor';
           break; // PIN inválido o bloqueo: conservar todo lo pendiente y no insistir
         } else {
           // Error permanente del servidor: se aparta para no bloquear el resto de la cola.
@@ -226,6 +238,7 @@ export async function procesarColaPendiente() {
           resueltos.add(item.idOp);
         }
       } catch {
+        motivoPendiente='No se pudo confirmar la conexión con el servidor.';
         break; // Sin red: conservar el orden y reintentar luego
       }
     }
@@ -237,6 +250,7 @@ export async function procesarColaPendiente() {
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('operaciones-rechazadas', {detail:{cantidad:conError.length}}));
     }
     procesandoCola = false;
+    notificarEstadoSync(motivoPendiente);
   }
   return sincronizados;
 }

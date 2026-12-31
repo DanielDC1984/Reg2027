@@ -167,3 +167,23 @@ test('restauración exitosa bloquea cambios de revisiones anteriores; mantiene e
  assert.ok(s.llamar({action:'consultarPortalEstudiante',ci:'1111',codigoFamilia:c}).ok);
  assert.equal(s.llamar({action:'consultarPortalEstudiante',ci:'CHANGED',codigoFamilia:c2}).ok,false);
 });
+
+test('dimensión histórica con modo vacío conserva el rango directo, y modo con espacios es reconocido',()=>{
+ const {s,enviar}=preparar();
+ const hoja=s.hojas.find(h=>h.nombre==='3_DIMENSIONES'), idx=hoja.m[0].indexOf('MODO_EVALUACION');
+ hoja.m[1][idx]='';
+ hoja.m[2][idx]=' ponderado_100 ';
+ assert.ok(enviar('guardarCalificacionesLote',{notas:[nota('e1','a1',9),nota('e1','a2',90)]}).ok);
+ assert.equal(enviar('guardarCalificacionesLote',{notas:[nota('e1','a1',11)]}).ok,false);
+});
+
+test('borrar nota existente con referencias válidas no requiere rango, conserva control de conflictos',()=>{
+ const {s,enviar}=preparar();
+ const hoja=s.hojas.find(h=>h.nombre==='3_DIMENSIONES'), idx=hoja.m[0].indexOf('MODO_EVALUACION');
+ hoja.m[1][idx]='MODO_DESCONOCIDO';
+ assert.equal(enviar('guardarCalificacionesLote',{notas:[nota('e1','a1',6)]}).ok,false);
+ const r=enviar('guardarCalificacionesLote',{notas:[nota('e1','a1','','')]});
+ assert.ok(r.ok,r.error);
+ assert.equal(r.conflictos.length,0);
+ assert.ok(!s.tabla('Calificaciones').some(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1'));
+});

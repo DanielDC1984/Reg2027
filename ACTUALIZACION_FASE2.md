@@ -1,5 +1,14 @@
 # Cuaderno Pedagógico Digital 2027 — Fase 2: integridad de datos
 
+## Corrección v2 — avisos y navegación de la sábana
+
+- Los rechazos ya no abren ventanas que interrumpen la escritura. El indicador de sincronización muestra el número de cambios pendientes y de operaciones por revisar. Al pulsar el indicador de revisión, se abre Administración → Respaldos, donde se muestra el último motivo de rechazo y puede descargarse el historial.
+- No se reenvían automáticamente los rechazos históricos. Antes de actualizar, descarga un respaldo JSON y el historial de operaciones rechazadas; si tienes cambios sin guardar en la nube, revisa su motivo y repítelos únicamente cuando hayas confirmado los datos. No borres el historial ni el almacenamiento.
+- Los fallos internos de servidor en los que no se puede confirmar el guardado quedan en la cola para reintentar; no se clasifican como rechazos permanentes. Se mantienen las validaciones de relaciones y rangos; se reconoce el modo directo histórico vacío y se permite borrar una nota con referencias válidas aunque la dimensión tenga un límite inválido.
+- La navegación por flechas, Enter y Tab ajusta el desplazamiento a los encabezados y columnas fijas. La celda activa no debe quedar tapada al subir, bajar o moverse lateralmente, tanto en Sábana como en Asesoría.
+- Actualiza el código GS y la web del ZIP, con la misma implementación y sin cambiar la contraseña. La versión de la aplicación es `2027-fase2-integridad-v2` (GitHub Actions puede reemplazar la etiqueta por fecha y commit). Comprueba que la actualización se cargue antes de probar.
+- No se ha verificado la causa concreta de los rechazos del servidor real: para identificarla consulta «Último motivo» en Respaldos o el campo `error` del JSON. Si persisten, facilita solamente ese texto, sin datos personales de estudiantes.
+
 ## 1. Qué cambia
 
 Se parte de la versión Fase 1 v3: contraseña docente mínimo 7 caracteres, acceso familiar por CI y código individual de 5 caracteres, y promedios de Asesoría independientes por área. Estas reglas no cambian.

@@ -176,9 +176,9 @@
           <button id="btnSincronizarManual" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
             🔄 Sincronizar
           </button>
-          <span id="badgeConexion" class="bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-xs font-bold px-2.5 py-1 rounded-full">
-            🟢 Sincronizado
-          </span>
+          <button type="button" id="badgeConexion" disabled aria-live="polite" class="bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-xs font-bold px-2.5 py-1 rounded-full">
+            ● Sincronizado
+          </button>
         </div>
       </div>
     </header>
@@ -466,8 +466,10 @@
           <p id="lblEstadoAlmacenamiento" class="text-xs text-slate-500"></p>
           <div id="panelOperacionesRechazadas" class="hidden border border-amber-300 bg-amber-50 rounded-xl p-3 space-y-2">
             <p id="lblOperacionesRechazadas" class="text-xs font-bold text-amber-900"></p>
+            <p id="lblMotivoRechazo" class="text-xs text-amber-900"></p>
             <button type="button" id="btnExportarRechazos" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3 py-2 rounded-xl">Descargar operaciones rechazadas (JSON)</button>
-            <p class="text-xs text-slate-600">Contiene datos privados; guárdelo de forma segura. Revise los cambios antes de volver a ingresarlos.</p>
+            <button type="button" id="btnRechazosRevisados" class="text-xs font-bold text-amber-900 px-2 py-2 rounded-lg border border-amber-300">Marcar como revisados</button>
+            <p class="text-xs text-slate-600">Revise los cambios antes de volver a ingresarlos. Marcar como revisados conserva el historial. El archivo contiene datos privados.</p>
           </div>
           <div class="flex flex-wrap gap-2 pt-1">
             <button type="button" id="btnRestaurarRespaldo"

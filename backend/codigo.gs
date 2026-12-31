@@ -156,7 +156,7 @@ function doPost(e) {
     }));
   } catch (err) {
     console.error('Error interno:', err.message || String(err));
-    return responderJSON({ ok: false, error: 'Error interno del servidor. Consulte al administrador.' });
+    return responderJSON({ ok: false, transitorio:true, error: 'Error interno del servidor. No se confirmó el guardado; reintente la sincronización.' });
   }
 }
 
@@ -1548,15 +1548,23 @@ function validarNotaFila(tabla,it,ctx) {
     ref=ctx.buscar('Actividades',it.ID_ACT);
     if(ref) {
       const curso=ctx.buscar('Cursos',ref.ID_CURSO), per=ctx.buscar('Periodos',ref.ID_PERIODO);
-      if(!curso||!per||String(per.ID_COLEGIO)!==String(curso.ID_COLEGIO)) return errorDatos(tabla,'actividad con referencias inválidas.');
+      if(!curso) return errorDatos(tabla,'la actividad no tiene un curso válido.');
+      if(!per) return errorDatos(tabla,'el periodo de la actividad no existe.');
+      if(String(per.ID_COLEGIO).trim()!==String(curso.ID_COLEGIO).trim()) return errorDatos(tabla,'el periodo pertenece a otra unidad educativa.');
     }
     if(ref&&ref.ID_DIM!=='EXTRA_CURSO') {
       const dim=ctx.buscar('Dimensiones',ref.ID_DIM);
       const curso=ctx.buscar('Cursos',ref.ID_CURSO);
-      if(!dim||String(dim.ID_COLEGIO)!==String(curso.ID_COLEGIO)) return errorDatos(tabla,'actividad con referencias inválidas.');
-      if(dim.MODO_EVALUACION==='DIRECTO') limite=Number(dim.PUNTAJE_MAX);
-      else if(dim.MODO_EVALUACION!=='PONDERADO_100') return errorDatos(tabla,'modo de evaluación inválido.');
-      if(!Number.isFinite(limite)||limite<=0||limite>100) return errorDatos(tabla,'límite de dimensión inválido.');
+      if(!dim) return errorDatos(tabla,'la dimensión de la actividad no existe.');
+      if(String(dim.ID_COLEGIO).trim()!==String(curso.ID_COLEGIO).trim()) return errorDatos(tabla,'la dimensión pertenece a otra unidad educativa.');
+      // Borrar una nota no requiere comprobar un rango numérico, pero sí sus referencias.
+      if(!esVacio(it.NOTA)) {
+        const modo=String(dim.MODO_EVALUACION||'').trim().toUpperCase();
+        // Las dimensiones históricas sin modo se calculan en modo directo en el cuaderno.
+        if(!modo||modo==='DIRECTO') limite=Number(String(dim.PUNTAJE_MAX).trim().replace(',','.'));
+        else if(modo!=='PONDERADO_100') return errorDatos(tabla,'modo de evaluación inválido: revise la dimensión.');
+        if(!Number.isFinite(limite)||limite<=0||limite>100) return errorDatos(tabla,'límite de dimensión inválido.');
+      }
     }
   } else if(tabla==='AuxNotas') ref=ctx.sub(it.ID_SUB);
   else if(tabla==='AsesorNotas') ref=ctx.buscar('AsesorAreas',it.ID_AREA_ASESOR);

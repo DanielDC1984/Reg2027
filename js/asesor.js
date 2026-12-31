@@ -1,3 +1,4 @@
+import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { generarId } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
@@ -405,7 +406,7 @@ function moverAceldaEditable(contTabla, rInicio, cInicio, dir) {
     while (r >= 0 && r <= maxRows) {
       const target = contTabla.querySelector(`input.celda-nota-asesor[data-row="${r}"][data-col="${cInicio}"]`);
       if (target) {
-        target.focus();
+        enfocarCeldaEnGrilla(target,contTabla);
         return;
       }
       r += paso;
@@ -418,7 +419,7 @@ function moverAceldaEditable(contTabla, rInicio, cInicio, dir) {
   while (c >= 0 && c <= maxCol) {
     const target = contTabla.querySelector(`input.celda-nota-asesor[data-row="${rInicio}"][data-col="${c}"]`);
     if (target) {
-      target.focus();
+      enfocarCeldaEnGrilla(target,contTabla);
       return;
     }
     c += pasoCol;
@@ -839,6 +840,9 @@ function asignarEventosAsesor() {
   document.getElementById('pieInferiorAsesor')?.addEventListener('click', manejarAccionArea);
 
   const contTabla = document.getElementById('contenedorTablaAsesor');
+  contTabla?.addEventListener('focusin', e=>{
+    if(e.target.classList.contains('celda-nota-asesor')) asegurarCeldaEnGrilla(e.target,contTabla);
+  });
 
   contTabla?.addEventListener('input', (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
@@ -913,7 +917,7 @@ function asignarEventosAsesor() {
       renderizarGrillaAsesor(db, idCol, idCur);
       renderizarPieInferiorAsesor(db, idCol, idCur);
       const primerInp = contTabla.querySelector(`input.celda-nota-asesor[data-row="${rIni}"][data-col="${cIni}"]`);
-      if (primerInp) primerInp.focus();
+      if (primerInp) enfocarCeldaEnGrilla(primerInp,contTabla);
       await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: Array.from(modificados.values()) });
     }
 
