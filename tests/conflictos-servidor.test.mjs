@@ -4,8 +4,8 @@ import { crearServidor } from './helpers/servidor-falso.mjs';
 import { tablasBase } from './helpers/datos.mjs';
 
 const nuevo = () => {
-  const s = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: '7777' } });
-  s.token = s.llamar({ action: 'iniciarSesion', pin: '7777' }).token;
+  const s = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
+  s.token = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
   s.enviar = (action, extra) => s.llamar({ action, token: s.token, ...extra });
   return s;
 };

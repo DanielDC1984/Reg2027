@@ -480,31 +480,22 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   try {
     if (navigator.onLine) {
       let resp;
+      const snapshot = {
+        u: String(ficha.colegioNombre || ''),
+        g: String(ficha.gestion || ''),
+        e: String(ficha.estudiante || ''),
+        i: String(ficha.ci || 'S/N'),
+        r: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})`,
+        d: docenteNombre,
+        p: Number(ficha.promedioAnual || 0),
+        s: (ficha.boletinPeriodos || []).map(b => [String(b.periodo), Number(b.notaFinal || 0), b.enDesarrollo ? 1 : 0, b.asistenciaPeriodo ? `${b.asistenciaPeriodo.pct}%` : ''])
+      };
       if (opciones.ci && opciones.fechaNac) {
-        resp = await llamarServidor('emitirInforme', { ci: opciones.ci, fechaNac: opciones.fechaNac });
+        resp = await llamarServidor('emitirInforme', { ci: opciones.ci, fechaNac: opciones.fechaNac, codigoFamilia: opciones.codigoFamilia, snapshot });
       } else if (ficha.idEst && haySesionNube()) {
-        const snapshot = {
-          u: String(ficha.colegioNombre || ''),
-          g: String(ficha.gestion || ''),
-          e: String(ficha.estudiante || ''),
-          i: String(ficha.ci || 'S/N'),
-          r: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})`,
-          d: docenteNombre,
-          p: Number(ficha.promedioAnual || 0),
-          s: (ficha.boletinPeriodos || []).map(b => [
-            String(b.periodo),
-            Number(b.notaFinal || 0),
-            b.enDesarrollo ? 1 : 0,
-            b.asistenciaPeriodo ? `${b.asistenciaPeriodo.pct}%` : ''
-          ]),
-          m: fechaHoraExport
-        };
-        // sinCerrarSesion: si la sesión venció, el PDF se genera igual (sin QR) en vez de sacar al docente del sistema.
         resp = await llamarServidor('emitirInforme', { idEst: ficha.idEst, snapshot }, { sinCerrarSesion: true });
-        if (resp && resp.sesionInvalida) avisoSinQr = true;
-      } else if (ficha.idEst) {
-        avisoSinQr = true;
       }
+      if (!resp?.ok) avisoSinQr = true;
       if (resp && resp.ok && resp.cod) {
         codigoVerif = resp.cod;
         if (resp.emitido) fechaHoraExport = resp.emitido;
@@ -861,12 +852,12 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   doc.setFontSize(6.6);
   doc.setTextColor(30, 41, 59);
   doc.text(
-    'Escanee el código QR con la cámara de su dispositivo móvil para comprobar la veracidad de las calificaciones,',
+    'Escanee el código QR para comprobar que existe un registro de emisión vigente.',
     textX,
     boxY + 9.8
   );
   doc.text(
-    'asistencia y estado académico emitidos directamente desde el Cuaderno Pedagógico Digital del Docente.',
+    'Por privacidad no se muestran notas ni datos personales; no certifica el contenido del PDF.',
     textX,
     boxY + 13.3
   );
@@ -874,12 +865,12 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Código de Verificación: ${String(codigoVerif)}   |   Docente: ${docenteNombre}`, textX, boxY + 18.2);
+  doc.text(`Código: ${String(codigoVerif)}`, textX, boxY + 18.2);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.4);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Fecha y hora de emisión: ${String(fechaHoraExport)}   |   Documento validado electrónicamente (sin firma manuscrita)`, textX, boxY + 22.2);
+  doc.text(`Fecha y hora de emisión: ${String(fechaHoraExport)}   |   Registro de emisión, no firma digital`, textX, boxY + 22.2);
 
   // --- PIE DE PÁGINA EN TODAS LAS HOJAS ---
   const totalPaginas = doc.internal.getNumberOfPages();
@@ -903,7 +894,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
 
   doc.save(`Ficha_${String(ficha.estudiante).replace(/\s+/g, '_')}.pdf`);
   if (avisoSinQr) {
-    mostrarMensajeBreve('PDF generado sin código QR de verificación. Para incluirlo, vuelva a ingresar su PIN (la sesión en la nube venció o ingresó sin conexión).');
+    mostrarMensajeBreve('PDF generado sin QR de verificación. Compruebe su sesión, conexión y que las calificaciones coincidan con la nube.');
   }
 }
 

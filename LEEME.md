@@ -7,17 +7,23 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
-## Seguridad (resumen)
-- El PIN se envía **una sola vez** al iniciar sesión; después se usa un token temporal (6 h sin uso).
-- Sin internet, el PIN se verifica localmente con un derivado (nunca se guarda el PIN).
-- 5 intentos fallidos de PIN bloquean 15 minutos (también por CI en el portal de familias).
-- Si olvidas el PIN o quedas bloqueado, en Apps Script ejecuta:
-  - `desbloquearPinDocente` → quita el bloqueo.
-  - `restablecerPinPorDefecto` → vuelve al PIN `2026` y cierra todas las sesiones.
+## Seguridad — Fase 1 (versión 2)
+- No hay PIN predeterminado ni recuperación con una clave pública. Se exige una contraseña de 7 a 128 caracteres que incluya letras y un número o símbolo. Conviene utilizar una frase única de 12 o más caracteres; 7 es el mínimo admitido, no la longitud recomendada.
+- El servidor guarda una huella SHA-256 con sal de la credencial (no la contraseña en texto claro). No es un servicio de identidad ni un KDF de contraseñas de servidor especializado. El propietario configura/restablece la credencial desde el editor; consulta la guía de actualización.
+- Sesión del servidor: token temporal con caducidad deslizante de 20 minutos y límite absoluto de 8 horas. Token del cliente **solo en memoria**, no en localStorage. La sesión local se bloquea transcurridos 15 minutos sin interacción. Cambiar la contraseña invalida las sesiones anteriores.
+- Bóveda local cifrada AES-256-GCM y PBKDF2-SHA256 (600.000 iteraciones). La primera migración requiere inicio de sesión en línea. Solo se suprimen las copias heredadas tras confirmar la transacción de IndexedDB. No hay alternativa de almacenamiento nuevo en texto claro. Las discrepancias entre copias se guardan como rescates cifrados.
+- Si se cambió la contraseña en otro dispositivo, ingrese la nueva para la nube y la anterior únicamente para abrir la bóveda de ese dispositivo. Sin la clave anterior no es posible recuperar una bóveda cifrada; no la borre si quedan cambios pendientes.
+- Un solo editor por navegador cuando Web Locks está disponible. No abra dos pestañas docentes simultáneamente en navegadores sin dicha API.
+- Cinco intentos fallidos bloquean temporalmente mediante CacheService. Los límites son de mejor esfuerzo; el caché de Google puede expirar o desalojar registros.
+- El portal familiar requiere CI, fecha exacta y código asignado por el docente. Por defecto consulta y conducta están desactivadas. Genere, renueve o revoque códigos en Administración → Portal de Familias. Entregue cada código por canal privado.
+- El QR público informa únicamente si existe un registro de emisión vigente y su fecha; admite QR anteriores. Los nuevos informes tienen un identificador más largo y su resumen se contrasta con la nube. El docente puede consultar el resumen privado o revocar un QR. El QR no es una firma digital del archivo PDF ni prueba que este no haya sido editado.
+- Hojas adicionales: `15_ACCESOS_FAMILIA` guarda las huellas de códigos; `16_AUDITORIA_SEGURIDAD` registra accesos exitosos y operaciones sensibles sin contraseñas, CI ni notas. Proteja el acceso al Sheet y sus copias. No se sincronizan esas hojas a los clientes ni se incluyen en JSON.
+- Los PDF, Excel y respaldos JSON descargados siguen siendo archivos sin cifrar. Guárdelos de forma privada. Los respaldos Drive deben conservar permisos privados.
+- Consulte **ACTUALIZACION_FASE1.md** para desplegar sin poner en riesgo las notas pendientes.
 
 ## Respaldo y restauración
 - Administración → Respaldos: descargar JSON, copia del Sheet en Drive y **restaurar desde un JSON**
-  (valida el archivo, crea antes una copia en Drive y exige escribir RESTAURAR). Para el respaldo semanal
+  (valida el archivo, crea antes una copia en Drive y exige escribir RESTAURAR; la escritura todavía no es una transacción integral). Para el respaldo semanal
   automático ejecuta una vez `instalarRespaldoAutomatico` en Apps Script.
 
 ## Si agregas clases de Tailwind nuevas
@@ -30,10 +36,10 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
   la app muestra una ventana para elegir "Conservar el mío" o "Usar el de la nube".
 
 ## Almacenamiento en el dispositivo
-- Los datos del cuaderno, la cola sin conexión, las versiones y los conflictos se guardan en **IndexedDB**
-  (cientos de MB) en lugar de localStorage (~5 MB). Los datos viejos se migran solos la primera vez.
-- Si IndexedDB no está disponible, se usa localStorage como antes. Si falla un guardado, la app avisa.
-- Administración → Respaldos muestra el modo, el espacio usado y si está protegido contra borrado automático.
+- La primera apertura autenticada migra los datos previos desde IndexedDB o localStorage a la bóveda cifrada.
+- Administración → Respaldos muestra el modo, el espacio usado y el estado de persistencia.
+- Si hay diferencias entre copias anteriores, puede descargarlas desde Administración → Respaldos. La descarga queda sin cifrar y no restaura automáticamente los datos.
+- No borre los datos del sitio sin sincronizar y respaldar primero.
 
 ## Interfaz
 - **Celular/tableta:** barra inferior con los 6 módulos (se oculta en pantallas grandes, donde sigue el menú lateral).
@@ -48,7 +54,7 @@ El flujo de GitHub recompila `css/tailwind.css`. Sin GitHub: `npm install` y `np
 - **Logo:** Administración → Datos del docente. Se reduce y se guarda en este dispositivo; sale en la cabecera
   de los PDF (sábana, asistencia, centralizador, boletín anual e informe individual).
 - **Portal de familias:** Administración → 5.0.3. Se puede desactivar la consulta en línea o solo ocultar la conducta.
-  Por defecto todo está activo. La verificación de QR de informes ya entregados siempre funciona.
+  Por defecto las consultas y la conducta están desactivadas. Los códigos de verificación anteriores siguen siendo reconocidos, sin mostrar información personal públicamente.
 
 ## Actualizaciones de la app
 - Al abrir la app (y cada 30 min o al volver a la pestaña) se busca una versión nueva. Si la hay, aparece el aviso

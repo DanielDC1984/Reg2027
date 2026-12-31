@@ -5,8 +5,8 @@ import { tablasBase, dbDesdeTablas } from './helpers/datos.mjs';
 import { analizarRespaldo } from '../js/respaldo.js';
 
 const clon = (o) => JSON.parse(JSON.stringify(o));
-const nuevo = () => crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: '7777' } });
-const conSesion = (s) => s.llamar({ action: 'iniciarSesion', pin: '7777' }).token;
+const nuevo = () => crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
+const conSesion = (s) => s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
 const restaurar = (s, token, db) => s.llamar({ action: 'restaurarRespaldo', token, db });
 const respaldoDe = () => dbDesdeTablas(clon(tablasBase()));
 const TABLAS = ['Colegios','Periodos','Dimensiones','Cursos','Estudiantes','Actividades','Calificaciones','Asistencia','Comportamiento','AuxGrupos','AuxNotas','AsesorAreas','AsesorNotas'];
@@ -15,7 +15,9 @@ const foto = (s) => Object.fromEntries(TABLAS.map(k => [k, s.tabla(k)]));
 test('restaurar reemplaza los datos, crea copia previa y no toca los informes (QR)', () => {
   const s = nuevo();
   const token = conSesion(s);
-  const qr = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10' });
+  s.llamar({action:'guardarConfigPortal',token,portalActivo:true,mostrarConducta:true});
+  const codigoFamilia=s.llamar({action:'generarCodigoFamilia',token,idEst:'e1'}).codigo;
+  const qr = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10', codigoFamilia });
   assert.ok(qr.ok);
 
   // Respaldo "antiguo": sin el estudiante e5 ni sus notas, y con otra nota para e1.
@@ -41,7 +43,7 @@ test('ida y vuelta: exportar desde un servidor y restaurar en otro deja los dato
   const tOrigen = conSesion(origen);
   const exportado = origen.llamar({ action: 'obtenerTodo', token: tOrigen }).db;
 
-  const destino = crearServidor({ propiedades: { PIN_DOCENTE: '7777' } });   // Sheet vacío
+  const destino = crearServidor({ propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });   // Sheet vacío
   const r = restaurar(destino, conSesion(destino), exportado);
   assert.ok(r.ok, r.error);
   assert.deepEqual(foto(destino), foto(origen));

@@ -2,13 +2,12 @@
 // CUADERNO PEDAGÓGICO DIGITAL — BACKEND GOOGLE APPS SCRIPT (Código.gs)
 // ============================================================================
 
-const PIN_MAESTRO_POR_DEFECTO = '2026';
+// No existe clave predeterminada. El propietario configura una contraseña en las propiedades del script.
+const MIN_CLAVE_DOCENTE = 7;
 const MAX_INTENTOS = 5;        // intentos fallidos antes de bloquear
 const BLOQUEO_SEG = 900;       // 15 minutos
-const TTL_SESION_SEG = 21600;  // 6 horas (máximo de CacheService); se renueva con cada uso
-// Transición: poner en true SOLO si algún dispositivo aún usa la versión vieja de la app
-// (que enviaba el PIN en cada petición). Dejar en false en uso normal.
-const ACEPTAR_PIN_EN_CADA_PETICION = false;
+const TTL_SESION_SEG = 1200;   // 20 minutos sin uso
+const MAX_SESION_MS = 8 * 60 * 60 * 1000;
 
 const ESTRUCTURA_HOJAS = {
   Colegios: {
@@ -57,7 +56,15 @@ const ESTRUCTURA_HOJAS = {
   },
   Informes: {
     prefijo: '12_INFORMES',
-    cols: ['COD', 'ID_EST', 'EMITIDO', 'SNAPSHOT_JSON']
+    cols: ['COD', 'ID_EST', 'EMITIDO', 'SNAPSHOT_JSON', 'REVOCADO']
+  },
+  AccesosFamilia: {
+    prefijo: '15_ACCESOS_FAMILIA',
+    cols: ['ID_EST', 'HASH_CODIGO', 'ACTUALIZADO']
+  },
+  Auditoria: {
+    prefijo: '16_AUDITORIA_SEGURIDAD',
+    cols: ['FECHA', 'EVENTO', 'REFERENCIA']
   },
   AsesorAreas: {
     prefijo: '13_ASESOR_AREAS',
@@ -70,11 +77,7 @@ const ESTRUCTURA_HOJAS = {
 };
 
 function doGet(e) {
-  const pUrl = (e && e.parameter) ? e.parameter : {};
-  const accion = String(pUrl.accion || pUrl.action || '').trim();
-  if (accion === 'consultarPortalEstudiante') {
-    return responderJSON(consultarPortalEstudiante(pUrl));
-  }
+  // No aceptar credenciales ni consultas de familias en URLs.
   return responderJSON({ ok: true, mensaje: 'API Cuaderno Pedagógico activa' });
 }
 
@@ -87,17 +90,16 @@ function doPost(e) {
     } catch {
       body = {};
     }
-    const pUrl = (e && e.parameter) ? e.parameter : {};
 
-    const accion = String(body.accion || body.action || pUrl.accion || pUrl.action || '').trim();
-    const pin = body.pin || pUrl.pin || '';
+    const accion = String(body.accion || body.action || '').trim();
+    const pin = body.pin || '';
     const params = body.params || body.payload || body.data || body;
 
     if (accion === 'consultarPortalEstudiante') {
-      return responderJSON(consultarPortalEstudiante(params));
+      return responderJSON(conCandado(() => consultarPortalEstudiante(params)));
     }
     if (accion === 'verificarInforme') {
-      return responderJSON(verificarInforme(params));
+      return responderJSON(conCandado(() => verificarInforme(params)));
     }
     if (accion === 'emitirInforme' && params.ci) {
       return responderJSON(conCandado(() => emitirInforme(params, false)));
@@ -105,17 +107,17 @@ function doPost(e) {
 
     // ---- Inicio de sesión: el PIN solo se envía aquí; después se usa un token temporal.
     if (accion === 'iniciarSesion') {
-      const chequeoPin = comprobarPinConLimite(pin);
-      if (!chequeoPin.ok) return responderJSON(chequeoPin);
-      return responderJSON({
-        ok: true,
-        token: crearSesion(),
-        pinPorDefecto: !PropertiesService.getScriptProperties().getProperty('PIN_DOCENTE')
-      });
+      if (body.seguridadCliente !== 2) return responderJSON({ok:false,error:'Actualice el Cuaderno Pedagógico a la versión de seguridad 2.'});
+      return responderJSON(conCandado(() => {
+        const chequeo = comprobarPinConLimite(pin);
+        if (!chequeo.ok) return chequeo;
+        registrarEventoSeguridad('SESION_INICIADA', 'DOCENTE');
+        return { ok: true, token: crearSesion(), seguridadVersion: 2 };
+      }));
     }
 
     // ---- Resto de acciones docentes: requieren una sesión válida
-    const tokenRecibido = body.token || pUrl.token || '';
+    const tokenRecibido = body.token || '';
     const acceso = comprobarAcceso(tokenRecibido, pin);
     if (!acceso.ok) return responderJSON(acceso);
 
@@ -131,15 +133,20 @@ function doPost(e) {
       return responderJSON(obtenerTodoElSistema(ss));
     }
     if (accion === 'emitirInforme') {
-      return responderJSON(conCandado(() => emitirInforme(params, true)));
+      return responderJSON(conCandado(() => {
+        if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
+        return emitirInforme(params, true);
+      }));
     }
 
     return responderJSON(conCandado(() => {
+      if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
       asegurarHojasYCabeceras(ss);
       return ejecutarAccionDocente(ss, accion, params);
     }));
   } catch (err) {
-    return responderJSON({ ok: false, error: err.message || String(err) });
+    console.error('Error interno:', err.message || String(err));
+    return responderJSON({ ok: false, error: 'Error interno del servidor. Consulte al administrador.' });
   }
 }
 
@@ -157,13 +164,13 @@ function conCandado(fn) {
 
 // ============================================================================
 // SESIONES: el PIN se envía una sola vez; el servidor entrega un token aleatorio
-// que vence a las 6 horas sin uso. Cambiar el PIN invalida todas las sesiones.
+// que vence a los 20 minutos sin uso (máximo absoluto de 8 horas).
 // ============================================================================
 function claveSesion(token) {
   const hash = Utilities.base64EncodeWebSafe(
     Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token))
   );
-  return 'ses_' + hash;
+  return 'ses_v2_' + hash;
 }
 
 function versionSesiones() {
@@ -172,16 +179,20 @@ function versionSesiones() {
 
 function crearSesion() {
   const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  CacheService.getScriptCache().put(claveSesion(token), versionSesiones(), TTL_SESION_SEG);
+  CacheService.getScriptCache().put(claveSesion(token), JSON.stringify({version: versionSesiones(), inicio: Date.now()}), TTL_SESION_SEG);
   return token;
 }
 
 function validarSesion(token) {
-  if (!token || String(token).length < 32) return false;
+  if (!/^[0-9a-f]{64}$/i.test(String(token || ''))) return false;
   const cache = CacheService.getScriptCache();
   const clave = claveSesion(token);
   const v = cache.get(clave);
-  if (v === null || v !== versionSesiones()) return false;
+  if (!v) return false;
+  try {
+    const ses = JSON.parse(v);
+    if (ses.version !== versionSesiones() || Date.now() - ses.inicio >= MAX_SESION_MS) return false;
+  } catch { return false; }
   cache.put(clave, v, TTL_SESION_SEG); // renueva el vencimiento (sesión deslizante)
   return true;
 }
@@ -197,7 +208,6 @@ function invalidarTodasLasSesiones() {
 
 function comprobarAcceso(token, pin) {
   if (validarSesion(token)) return { ok: true };
-  if (ACEPTAR_PIN_EN_CADA_PETICION && pin) return comprobarPinConLimite(pin);
   return {
     ok: false,
     sesionInvalida: true,
@@ -208,6 +218,7 @@ function comprobarAcceso(token, pin) {
 function comprobarPinConLimite(pin) {
   const cache = CacheService.getScriptCache();
   const clave = 'fallos_pin_docente';
+  if (!credencialDisponible()) return { ok: false, error: 'Acceso docente todavía no configurado. El propietario debe establecer una contraseña segura en Apps Script.' };
   const fallos = Number(cache.get(clave) || 0);
   if (fallos >= MAX_INTENTOS) {
     return { ok: false, error: 'Demasiados intentos fallidos de PIN. Espere 15 minutos.' };
@@ -255,6 +266,14 @@ function ejecutarAccionDocente(ss, accion, params) {
       return { ok: true, config: leerConfigPortal() };
     case 'guardarConfigPortal':
       return guardarConfigPortal(params);
+    case 'generarCodigoFamilia':
+      return gestionarCodigoFamilia(ss, params, false);
+    case 'revocarCodigoFamilia':
+      return gestionarCodigoFamilia(ss, params, true);
+    case 'revocarInforme':
+      return revocarInforme(ss, params);
+    case 'consultarInformeDocente':
+      return consultarInformeDocente(ss, params);
     case 'crearRespaldoDrive':
       return crearRespaldoDrive(false);
     case 'restaurarRespaldo':
@@ -308,10 +327,72 @@ function responderJSON(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function validarPinDocente(pinRecibido) {
+function claveDocenteSegura(clave) {
+  const c = String(clave || '');
+  return c.length >= MIN_CLAVE_DOCENTE && c.length <= 128 && /[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(c) && /[^A-Za-zÁÉÍÓÚáéíóúÑñ\s]/.test(c) && !/^(.+)\1+$/.test(c);
+}
+function hashSeguridad(texto) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(texto)));
+}
+function igualdadSegura(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function credencialDisponible() {
+  const p = PropertiesService.getScriptProperties();
+  return Boolean(p.getProperty('CREDENCIAL_DOCENTE_V2') || claveDocenteSegura(p.getProperty('PIN_DOCENTE')));
+}
+function guardarCredencialDocente(clave) {
   const props = PropertiesService.getScriptProperties();
-  const pinReal = props.getProperty('PIN_DOCENTE') || PIN_MAESTRO_POR_DEFECTO;
-  return String(pinRecibido || '').trim() === String(pinReal).trim();
+  const sal = Utilities.getUuid() + Utilities.getUuid();
+  props.setProperty('CREDENCIAL_DOCENTE_V2', JSON.stringify({ sal, hash: hashSeguridad(sal + ':' + clave) }));
+  props.deleteProperty('PIN_DOCENTE');
+}
+function validarPinDocente(pinRecibido) {
+  const pin = String(pinRecibido || '').trim();
+  if (!claveDocenteSegura(pin)) return false;
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty('CREDENCIAL_DOCENTE_V2');
+  if (raw) {
+    try {
+      const c = JSON.parse(raw);
+      return igualdadSegura(c.hash, hashSeguridad(c.sal + ':' + pin));
+    } catch { return false; }
+  }
+  const anterior = props.getProperty('PIN_DOCENTE');
+  if (!anterior || !igualdadSegura(anterior, pin)) return false;
+  guardarCredencialDocente(pin);
+  invalidarTodasLasSesiones();
+  return true;
+}
+// Ejecutar manualmente desde el editor de Apps Script tras definir PIN_DOCENTE
+// en Configuración del proyecto > Propiedades del script. No escribir la clave en el código.
+function configurarCredencialDocente() {
+  return conCandado(() => {
+    const pin = String(PropertiesService.getScriptProperties().getProperty('PIN_DOCENTE') || '').trim();
+    if (!claveDocenteSegura(pin)) throw new Error('Configure PIN_DOCENTE con 7 a 128 caracteres, letras y números o símbolos.');
+    guardarCredencialDocente(pin);
+    invalidarTodasLasSesiones();
+    desbloquearPinDocente();
+    registrarEventoSeguridad('CREDENCIAL_CONFIGURADA', 'PROPIETARIO');
+    return { ok: true };
+  });
+}
+function registrarEventoSeguridad(evento, referencia) {
+  // No guardar contraseñas, CI, fecha de nacimiento, códigos completos ni boletines.
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let hoja = obtenerHojaReal(ss, 'Auditoria');
+    if (!hoja) {
+      hoja = ss.insertSheet(ESTRUCTURA_HOJAS.Auditoria.prefijo);
+      hoja.getRange(1, 1, 1, 3).setValues([ESTRUCTURA_HOJAS.Auditoria.cols]);
+      hoja.setFrozenRows(1);
+    }
+    hoja.appendRow([new Date().toISOString(), evento, String(referencia || '').replace(/^[=+@-]/, '_')]);
+  } catch (err) { console.error('No se pudo registrar evento de seguridad.'); }
 }
 
 function obtenerHojaReal(ss, clave) {
@@ -382,15 +463,6 @@ function parsearFechaFlexible(val) {
   return normalizarFechaIso(s);
 }
 
-function fechasCoincidenConMargen(f1, f2) {
-  if (!f1 || !f2) return false;
-  if (f1 === f2) return true;
-  const d1 = new Date(`${f1}T12:00:00Z`);
-  const d2 = new Date(`${f2}T12:00:00Z`);
-  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return false;
-  return Math.abs(d1.getTime() - d2.getTime()) <= 86400000;
-}
-
 function leerTablaCompleta(ss, clave) {
   const hoja = obtenerHojaReal(ss, clave);
   if (!hoja) return [];
@@ -420,7 +492,7 @@ function leerTablaCompleta(ss, clave) {
 function obtenerTodoElSistema(ss) {
   return {
     ok: true,
-    pinPorDefecto: !PropertiesService.getScriptProperties().getProperty('PIN_DOCENTE'),
+    seguridadVersion: 2,
     db: {
       colegios: leerTablaCompleta(ss, 'Colegios'),
       periodos: leerTablaCompleta(ss, 'Periodos'),
@@ -700,68 +772,77 @@ function guardarAsesorNotasLote(ss, notas) { return guardarLoteVersionado(ss, 'A
 // CONFIGURACIÓN DEL PORTAL DE FAMILIAS (la decide el docente desde Administración)
 //  - portalActivo: si es false, las familias no pueden consultar ni descargar informes en línea.
 //  - mostrarConducta: si es false, el boletín en línea no incluye los reportes de conducta.
-// Por defecto todo está activo (igual que antes). La verificación de QR siempre funciona.
+// Por defecto la consulta y la conducta están desactivadas. La consulta QR es pública y mínima.
 // ============================================================================
 function leerConfigPortal() {
   let c = {};
   try {
     const raw = PropertiesService.getScriptProperties().getProperty('PORTAL_CONFIG');
     c = raw ? JSON.parse(raw) : {};
-  } catch (err) {
-    c = {};
-  }
-  return { portalActivo: c.portalActivo !== false, mostrarConducta: c.mostrarConducta !== false };
+  } catch { c = {}; }
+  return { portalActivo: c.portalActivo === true, mostrarConducta: c.mostrarConducta === true };
 }
 
 function guardarConfigPortal(params) {
-  const esFalso = v => v === false || v === 'false';
-  const config = { portalActivo: !esFalso(params.portalActivo), mostrarConducta: !esFalso(params.mostrarConducta) };
+  const esVerdadero = v => v === true || v === 'true';
+  const config = { portalActivo: esVerdadero(params.portalActivo), mostrarConducta: esVerdadero(params.mostrarConducta) };
   PropertiesService.getScriptProperties().setProperty('PORTAL_CONFIG', JSON.stringify(config));
+  registrarEventoSeguridad('CONFIG_PORTAL', config.portalActivo ? 'ACTIVO' : 'INACTIVO');
   return { ok: true, config: config };
+}
+
+function gestionarCodigoFamilia(ss, params, revocar) {
+  const id = String(params.idEst || '').trim();
+  const est = leerTablaCompleta(ss, 'Estudiantes').find(e => String(e.ID_EST) === id);
+  if (!est) return { ok: false, error: 'Estudiante inexistente.' };
+  if (revocar) {
+    eliminarFila(ss, 'AccesosFamilia', 'ID_EST', id);
+    registrarEventoSeguridad('ACCESO_FAMILIA_REVOCADO', id);
+    return { ok: true };
+  }
+  if (String(est.ESTADO).toUpperCase() === 'RETIRADO') return { ok: false, error: 'Estudiante retirado.' };
+  const codigo = Utilities.getUuid().replace(/-/g, '').toUpperCase(); // UUID aleatorio de 32 caracteres hexadecimales
+  upsertFila(ss, 'AccesosFamilia', 'ID_EST', { ID_EST: id, HASH_CODIGO: hashSeguridad(codigo), ACTUALIZADO: new Date().toISOString() });
+  registrarEventoSeguridad('ACCESO_FAMILIA_GENERADO', id);
+  return { ok: true, codigo };
 }
 
 function consultarPortalEstudiante(params) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const b = buscarEstudiantePortal(ss, params);
   if (!b.ok) return b;
+  registrarEventoSeguridad('CONSULTA_FAMILIA', String(b.est.ID_EST));
   return construirFichaServidor(ss, b.est);
 }
 
 function buscarEstudiantePortal(ss, params) {
-  if (!leerConfigPortal().portalActivo) {
-    return { ok: false, error: 'La consulta en línea está desactivada por el colegio. Consulte directamente con su docente.' };
-  }
+  if (!leerConfigPortal().portalActivo) return { ok: false, error: 'La consulta en línea está desactivada por el colegio. Consulte directamente con su docente.' };
   const ciBuscado = String(params.ci || '').replace(/\s+/g, '').trim();
-  const fechaNacBuscada = parsearFechaFlexible(params.fechaNac);
-
-  if (!ciBuscado || !fechaNacBuscada) {
-    return { ok: false, error: 'Ingrese su Cédula de Identidad y Fecha de Nacimiento.' };
-  }
-
+  const fechaNacBuscada = normalizarFechaIso(params.fechaNac);
+  const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(String(params.fechaNac || '')) && !isNaN(new Date(fechaNacBuscada+'T12:00:00Z').getTime()) && new Date(fechaNacBuscada+'T12:00:00Z').toISOString().slice(0,10) === fechaNacBuscada;
+  const codigo = String(params.codigoFamilia || '').replace(/[\s-]/g, '').toUpperCase();
+  if (!ciBuscado || ciBuscado.length > 40 || !fechaValida) return { ok: false, error: 'Ingrese CI, fecha de nacimiento y código de acceso.' };
   const cache = CacheService.getScriptCache();
-  const claveFallos = 'fallos_fam_' + ciBuscado.replace(/[^0-9A-Za-z]/g, '').slice(0, 40);
+  const claveFallos = 'fallos_fam_' + hashSeguridad(ciBuscado);
   const fallos = Number(cache.get(claveFallos) || 0);
-  if (fallos >= MAX_INTENTOS) {
-    return { ok: false, error: 'Demasiados intentos fallidos. Espere 15 minutos e intente nuevamente.' };
-  }
-
+  const global = Number(cache.get('fallos_familias_global') || 0);
+  if (fallos >= MAX_INTENTOS || global >= 60) return { ok: false, error: 'Demasiados intentos fallidos. Espere 15 minutos e intente nuevamente.' };
   asegurarHojasYCabeceras(ss);
-  const estudiantes = leerTablaCompleta(ss, 'Estudiantes');
-  const est = estudiantes.find(e => {
-    const ciHoja = String(e.CI || '').replace(/\s+/g, '').trim();
-    const nacHoja = parsearFechaFlexible(e.FECHA_NAC);
-    const estadoHoja = String(e.ESTADO || 'ACTIVO').trim().toUpperCase();
-    return ciHoja === ciBuscado &&
-      fechasCoincidenConMargen(nacHoja, fechaNacBuscada) &&
-      estadoHoja !== 'RETIRADO';
-  });
-
+  const accesos = new Map(leerTablaCompleta(ss, 'AccesosFamilia').map(a => [String(a.ID_EST), String(a.HASH_CODIGO)]));
+  const hash = /^[A-F0-9]{32}$/.test(codigo) ? hashSeguridad(codigo) : '';
+  const est = hash && leerTablaCompleta(ss, 'Estudiantes').find(e =>
+    String(e.CI || '').replace(/\s+/g, '').trim() === ciBuscado &&
+    parsearFechaFlexible(e.FECHA_NAC) === fechaNacBuscada &&
+    String(e.ESTADO || 'ACTIVO').trim().toUpperCase() !== 'RETIRADO' &&
+    accesos.has(String(e.ID_EST)) && igualdadSegura(accesos.get(String(e.ID_EST)), hash)
+  );
   if (!est) {
     cache.put(claveFallos, String(fallos + 1), BLOQUEO_SEG);
-    return { ok: false, error: 'No se encontró ningún estudiante con esos datos. Verifique su CI y fecha de nacimiento.' };
+    cache.put('fallos_familias_global', String(global + 1), BLOQUEO_SEG);
+    return { ok: false, error: 'Datos de acceso incorrectos o código no habilitado.' };
   }
   if (fallos) cache.remove(claveFallos);
-  return { ok: true, est: est };
+  return { ok: true, est };
 }
 
 function promedioAnualDesdePeriodos(lista) {
@@ -1032,88 +1113,103 @@ function construirFichaServidor(ss, est) {
 }
 
 function generarCodigoInforme() {
-  const hex = Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
-  return `CP-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+  const hex = Utilities.getUuid().replace(/-/g, '').toUpperCase();
+  return 'CP-' + hex.match(/.{4}/g).join('-');
 }
-
+function formatoCodigoInforme(cod) {
+  return /^CP-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/.test(cod) ||
+    /^CP-(?:[0-9A-F]{4}-){7}[0-9A-F]{4}$/.test(cod);
+}
 function sanearSnapshot(s) {
-  const txt = (v, max) => String(v === undefined || v === null ? '' : v).slice(0, max || 120);
-  const periodos = Array.isArray(s.s) ? s.s.slice(0, 12) : [];
+  const txt = (v, max) => String(v == null ? '' : v).trim().slice(0, max || 120);
   return {
     u: txt(s.u), g: txt(s.g, 20), e: txt(s.e), i: txt(s.i, 30), r: txt(s.r), d: txt(s.d),
     p: Number(s.p) || 0,
-    s: periodos.map(it => [txt(it[0], 60), Number(it[1]) || 0, it[2] ? 1 : 0, txt(it[3], 10)]),
+    s: (Array.isArray(s.s) ? s.s.slice(0, 12) : []).map(it => [txt(it[0], 60), Number(it[1]) || 0, it[2] ? 1 : 0, txt(it[3], 10)]),
     m: ''
   };
 }
-
 function emitirInforme(params, esDocente) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   asegurarHojasYCabeceras(ss);
   const props = PropertiesService.getScriptProperties();
-  let snapshot;
-  let idEst;
-
+  let est;
   if (esDocente) {
-    snapshot = sanearSnapshot(params.snapshot || {});
-    idEst = String(params.idEst || '');
-    if (snapshot.d) props.setProperty('NOMBRE_DOCENTE', snapshot.d);
+    est = leerTablaCompleta(ss, 'Estudiantes').find(e => String(e.ID_EST) === String(params.idEst || ''));
+    if (!est) return { ok: false, error: 'Estudiante inexistente.' };
   } else {
     const b = buscarEstudiantePortal(ss, params);
     if (!b.ok) return b;
-    const r = construirFichaServidor(ss, b.est);
-    if (!r.ok) return r;
-    const f = r.ficha;
-    snapshot = sanearSnapshot({
-      u: f.colegioNombre, g: f.gestion, e: f.estudiante, i: f.ci,
-      r: `${f.cursoNombre} (${f.areaNombre})`,
-      d: props.getProperty('NOMBRE_DOCENTE') || '',
-      p: f.promedioAnual,
-      s: (f.boletinPeriodos || []).map(bp => [
-        bp.periodo, bp.notaFinal, bp.enDesarrollo ? 1 : 0,
-        bp.asistenciaPeriodo ? `${bp.asistenciaPeriodo.pct}%` : ''
-      ])
-    });
-    idEst = String(b.est.ID_EST);
+    est = b.est;
   }
-
+  const r = construirFichaServidor(ss, est);
+  if (!r.ok) return r;
+  const f = r.ficha;
+  const snapshot = sanearSnapshot({
+    u: f.colegioNombre, g: f.gestion, e: f.estudiante, i: f.ci,
+    r: f.cursoNombre + ' (' + f.areaNombre + ')',
+    d: props.getProperty('NOMBRE_DOCENTE') || '',
+    p: f.promedioAnual,
+    s: (f.boletinPeriodos || []).map(bp => [bp.periodo, bp.notaFinal, bp.enDesarrollo ? 1 : 0, bp.asistenciaPeriodo ? bp.asistenciaPeriodo.pct + '%' : ''])
+  });
+  // El QR certifica únicamente lo que coincide con la nube; jamás una nota aportada por el cliente.
+  if (params.snapshot) {
+    const pedido = sanearSnapshot(params.snapshot);
+    const comparable = x => JSON.stringify([x.u.toUpperCase(),x.g,x.e.toUpperCase(),x.i,x.r.toUpperCase(),x.p,x.s]);
+    if (comparable(pedido) !== comparable(snapshot)) return { ok: false, error: 'El informe local no coincide con los datos en la nube. Sincronice antes de emitir el QR.' };
+    if (esDocente && pedido.d) {
+      snapshot.d = pedido.d;
+      props.setProperty('NOMBRE_DOCENTE', pedido.d);
+    }
+  } else if (esDocente) {
+    return { ok: false, error: 'Se requiere comprobar el resumen local antes de emitir el informe.' };
+  }
   const emitido = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'America/La_Paz', 'dd/MM/yyyy HH:mm');
   snapshot.m = emitido;
   const cod = generarCodigoInforme();
   const hoja = obtenerHojaReal(ss, 'Informes');
-  hoja.appendRow([cod, idEst, emitido, JSON.stringify(snapshot)]);
-  return { ok: true, cod: cod, emitido: emitido };
+  const headers = cabecerasReales(hoja, 'Informes');
+  hoja.appendRow(armarFila(headers, ESTRUCTURA_HOJAS.Informes.cols, { COD: cod, ID_EST: est.ID_EST, EMITIDO: emitido, SNAPSHOT_JSON: JSON.stringify(snapshot), REVOCADO: '' }, null));
+  registrarEventoSeguridad('INFORME_EMITIDO', String(est.ID_EST));
+  return { ok: true, cod, emitido };
 }
-
 function verificarInforme(params) {
   const cod = String(params.cod || '').trim().toUpperCase();
   const cache = CacheService.getScriptCache();
   const fallos = Number(cache.get('fallos_verificar') || 0);
-  if (fallos >= 30) {
-    return { ok: false, error: 'Demasiadas consultas. Intente nuevamente en unos minutos.' };
-  }
-  if (!/^CP-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(cod)) {
-    cache.put('fallos_verificar', String(fallos + 1), BLOQUEO_SEG);
-    return { ok: false, error: 'Código de verificación con formato inválido.' };
-  }
-
+  if (fallos >= 30) return { ok: false, error: 'Demasiadas consultas. Intente nuevamente en unos minutos.' };
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const hoja = obtenerHojaReal(ss, 'Informes');
-  const lastRow = hoja ? hoja.getLastRow() : 0;
-  if (lastRow >= 2) {
-    const codigos = hoja.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]).trim().toUpperCase());
-    const pos = codigos.indexOf(cod);
-    if (pos >= 0) {
-      try {
-        const datos = JSON.parse(hoja.getRange(pos + 2, 4).getValue());
-        return { ok: true, datos: datos };
-      } catch {
-        return { ok: false, error: 'El registro del informe está dañado.' };
-      }
+  if (formatoCodigoInforme(cod)) {
+    const r = leerTablaCompleta(ss, 'Informes').find(f => String(f.COD).toUpperCase() === cod);
+    if (r) {
+      if (r.REVOCADO) return { ok: false, revocado: true, error: 'Este informe fue revocado por el docente.' };
+      try { if (!JSON.parse(r.SNAPSHOT_JSON)) throw new Error('Registro inválido'); } catch { return {ok:false,error:'Registro no verificable.'}; }
+      // La verificación pública NO devuelve nombre, CI, curso, notas o asistencia.
+      return { ok: true, datos: { emitido: String(r.EMITIDO || ''), estado: 'VIGENTE', alcance: 'REGISTRO_DE_EMISION' } };
     }
   }
   cache.put('fallos_verificar', String(fallos + 1), BLOQUEO_SEG);
-  return { ok: false, error: 'Este código NO corresponde a ningún informe emitido por el sistema.' };
+  return { ok: false, error: 'Código no correspondiente a un informe vigente.' };
+}
+function consultarInformeDocente(ss, params) {
+  const cod = String(params.cod || '').trim().toUpperCase();
+  if (!formatoCodigoInforme(cod)) return { ok:false, error:'Código inválido.' };
+  const r = leerTablaCompleta(ss, 'Informes').find(f => String(f.COD).toUpperCase() === cod);
+  if (!r) return { ok:false, error:'Informe inexistente.' };
+  try {
+    const datos = JSON.parse(r.SNAPSHOT_JSON);
+    registrarEventoSeguridad('INFORME_CONSULTADO_DOCENTE', String(r.ID_EST));
+    return { ok:true, datos, emitido:r.EMITIDO, revocado:Boolean(r.REVOCADO), historico:cod.length === 17 };
+  } catch { return { ok:false, error:'Registro no verificable.' }; }
+}
+function revocarInforme(ss, params) {
+  const cod = String(params.cod || '').trim().toUpperCase();
+  if (!formatoCodigoInforme(cod)) return { ok: false, error: 'Código inválido.' };
+  const r = leerTablaCompleta(ss, 'Informes').find(f => String(f.COD).toUpperCase() === cod);
+  if (!r) return { ok: false, error: 'Informe inexistente.' };
+  upsertFila(ss, 'Informes', 'COD', { ...r, REVOCADO: new Date().toISOString() });
+  registrarEventoSeguridad('INFORME_REVOCADO', String(r.ID_EST));
+  return { ok: true };
 }
 
 function borrarFilasSi(ss, clave, pred) {
@@ -1186,6 +1282,7 @@ function eliminarConCascada(ss, tipo, ids) {
   borrados += borrarFilasSi(ss, 'Comportamiento', r => en(estudiantes, r.ID_EST) || en(cursos, r.ID_CURSO));
   borrados += borrarFilasSi(ss, 'AuxGrupos', r => en(grupos, r.ID_GRUPO));
   borrados += borrarFilasSi(ss, 'Actividades', r => en(acts, r.ID_ACT));
+  borrados += borrarFilasSi(ss, 'AccesosFamilia', r => en(estudiantes, r.ID_EST));
   borrados += borrarFilasSi(ss, 'Estudiantes', r => en(estudiantes, r.ID_EST));
   if (tipo === 'colegio' || tipo === 'curso') {
     borrados += borrarFilasSi(ss, 'Cursos', r => en(cursos, r.ID_CURSO));
@@ -1422,26 +1519,18 @@ function limpiarDuplicados() {
 
 function cambiarPinDocenteServidor(params) {
   const nuevoPin = String(params.nuevoPin || '').trim();
-  if (nuevoPin.length < 4) {
-    return { ok: false, error: 'El nuevo PIN debe tener al menos 4 caracteres.' };
-  }
-  const props = PropertiesService.getScriptProperties();
-  props.setProperty('PIN_DOCENTE', nuevoPin);
-  CacheService.getScriptCache().remove('fallos_pin_docente');
-  invalidarTodasLasSesiones();           // cualquier otro dispositivo debe volver a ingresar
-  return { ok: true, token: crearSesion() };  // la sesión actual sigue activa con un token nuevo
+  if (!claveDocenteSegura(nuevoPin)) return { ok: false, error: 'La nueva contraseña debe tener 7 a 128 caracteres, letras y números o símbolos.' };
+  const chequeo = comprobarPinConLimite(params.pinActual);
+  if (!chequeo.ok) return chequeo;
+  guardarCredencialDocente(nuevoPin);
+  invalidarTodasLasSesiones();
+  registrarEventoSeguridad('CREDENCIAL_CAMBIADA', 'DOCENTE');
+  return { ok: true, token: crearSesion() };
 }
-
-// ============================================================================
-// RECUPERACIÓN (ejecutar manualmente desde el editor de Apps Script si olvidó el PIN
-// o quedó bloqueado por intentos fallidos).
-// ============================================================================
 function desbloquearPinDocente() {
   CacheService.getScriptCache().remove('fallos_pin_docente');
 }
-
+// Recuperación: use configurarCredencialDocente; nunca se reactiva una clave pública.
 function restablecerPinPorDefecto() {
-  PropertiesService.getScriptProperties().deleteProperty('PIN_DOCENTE');
-  CacheService.getScriptCache().remove('fallos_pin_docente');
-  invalidarTodasLasSesiones();
+  throw new Error('Restablecimiento inseguro deshabilitado. Configure PIN_DOCENTE y ejecute configurarCredencialDocente.');
 }

@@ -32,7 +32,7 @@ function datos() {
 }
 const ficha = (ahora, id = 'e1') => {
   const T = datos();
-  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: '7777' }, ahora });
+  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: 'Prueba-Docente-27', PORTAL_CONFIG: JSON.stringify({portalActivo:true,mostrarConducta:true}) }, ahora });
   return { s, T, ficha: plano(s.ctx.construirFichaServidor(s.ss, T.Estudiantes.find(e => e.ID_EST === id)).ficha) };
 };
 
@@ -128,8 +128,8 @@ test('conducta: detalle del periodo en desarrollo y solo conteos de los demás',
 
 test('si el colegio oculta la conducta, no llega ni el resumen', () => {
   const T = datos();
-  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: '7777' }, ahora: '2027-03-10' });
-  const token = s.llamar({ action: 'iniciarSesion', pin: '7777' }).token;
+  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: 'Prueba-Docente-27', PORTAL_CONFIG: JSON.stringify({portalActivo:true,mostrarConducta:true}) }, ahora: '2027-03-10' });
+  const token = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
   s.llamar({ action: 'guardarConfigPortal', token, portalActivo: true, mostrarConducta: false });
   const f = plano(s.ctx.construirFichaServidor(s.ss, T.Estudiantes[0]).ficha);
   assert.deepEqual(f.comportamiento, []);

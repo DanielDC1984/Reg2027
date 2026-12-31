@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { crearServidor } from './helpers/servidor-falso.mjs';
 import { tablasBase } from './helpers/datos.mjs';
 
-const nuevo = (props = { PIN_DOCENTE: '7777' }) => crearServidor({ tablas: tablasBase(), propiedades: props });
+const nuevo = (props = { PIN_DOCENTE: 'Prueba-Docente-27' }) => crearServidor({ tablas: tablasBase(), propiedades: props });
 
 test('iniciarSesion con PIN correcto entrega un token y no hace falta enviar el PIN después', () => {
   const s = nuevo();
-  const r = s.llamar({ action: 'iniciarSesion', pin: '7777' });
+  const r = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' });
   assert.ok(r.ok && r.token && r.token.length >= 32);
   const sync = s.llamar({ action: 'obtenerTodo', token: r.token });
   assert.ok(sync.ok && sync.db);
@@ -15,7 +15,7 @@ test('iniciarSesion con PIN correcto entrega un token y no hace falta enviar el 
 
 test('sin token (aunque se envíe el PIN en cada petición) se rechaza', () => {
   const s = nuevo();
-  const r = s.llamar({ action: 'obtenerTodo', pin: '7777' });
+  const r = s.llamar({ action: 'obtenerTodo', pin: 'Prueba-Docente-27' });
   assert.equal(r.ok, false);
   assert.equal(r.sesionInvalida, true);
 });
@@ -30,7 +30,7 @@ test('un token inventado se rechaza', () => {
 test('5 PIN incorrectos bloquean, incluso con el PIN correcto después', () => {
   const s = nuevo();
   for (let i = 0; i < 5; i++) assert.equal(s.llamar({ action: 'iniciarSesion', pin: '0000' }).ok, false);
-  const r = s.llamar({ action: 'iniciarSesion', pin: '7777' });
+  const r = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' });
   assert.equal(r.ok, false);
   assert.match(r.error, /Demasiados intentos/);
 });
@@ -39,66 +39,78 @@ test('desbloquearPinDocente levanta el bloqueo', () => {
   const s = nuevo();
   for (let i = 0; i < 5; i++) s.llamar({ action: 'iniciarSesion', pin: '0000' });
   s.ctx.desbloquearPinDocente();
-  assert.ok(s.llamar({ action: 'iniciarSesion', pin: '7777' }).ok);
+  assert.ok(s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).ok);
 });
 
 test('cambiar el PIN invalida las sesiones de otros dispositivos y mantiene la actual', () => {
   const s = nuevo();
-  const otro = s.llamar({ action: 'iniciarSesion', pin: '7777' }).token;
-  const actual = s.llamar({ action: 'iniciarSesion', pin: '7777' }).token;
-  const r = s.llamar({ action: 'cambiarPinDocente', token: actual, nuevoPin: '8888' });
+  const otro = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
+  const actual = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
+  const r = s.llamar({ action: 'cambiarPinDocente', token: actual, nuevoPin: 'Nueva-Clave-2027', pinActual: 'Prueba-Docente-27' });
   assert.ok(r.ok && r.token);
   assert.equal(s.llamar({ action: 'obtenerTodo', token: otro }).sesionInvalida, true);
   assert.equal(s.llamar({ action: 'obtenerTodo', token: actual }).sesionInvalida, true); // el token viejo ya no sirve
   assert.ok(s.llamar({ action: 'obtenerTodo', token: r.token }).ok);                       // el nuevo sí
-  assert.equal(s.llamar({ action: 'iniciarSesion', pin: '7777' }).ok, false);
-  assert.ok(s.llamar({ action: 'iniciarSesion', pin: '8888' }).ok);
+  assert.equal(s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).ok, false);
+  assert.ok(s.llamar({ action: 'iniciarSesion', pin: 'Nueva-Clave-2027' }).ok);
 });
 
 test('cerrarSesion invalida el token', () => {
   const s = nuevo();
-  const { token } = s.llamar({ action: 'iniciarSesion', pin: '7777' });
+  const { token } = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' });
   assert.ok(s.llamar({ action: 'cerrarSesion', token }).ok);
   assert.equal(s.llamar({ action: 'obtenerTodo', token }).sesionInvalida, true);
 });
 
-test('sin PIN guardado se usa el PIN por defecto y se avisa', () => {
+test('sin contraseña configurada no existe una clave predeterminada', () => {
   const s = nuevo({});
-  const r = s.llamar({ action: 'iniciarSesion', pin: '2026' });
-  assert.ok(r.ok);
-  assert.equal(r.pinPorDefecto, true);
+  assert.equal(s.llamar({ action:'iniciarSesion', pin:'2026' }).ok, false);
+  assert.equal(s.llamar({ action:'iniciarSesion', pin:'Prueba-Docente-27' }).ok, false);
 });
-
-test('restablecerPinPorDefecto vuelve a 2026 y cierra todas las sesiones', () => {
+test('propietario configura y restablece una credencial fuerte, nunca predeterminada', () => {
   const s = nuevo();
-  const { token } = s.llamar({ action: 'iniciarSesion', pin: '7777' });
-  s.ctx.restablecerPinPorDefecto();
-  assert.equal(s.llamar({ action: 'obtenerTodo', token }).sesionInvalida, true);
-  assert.ok(s.llamar({ action: 'iniciarSesion', pin: '2026' }).ok);
+  const {token}=s.llamar({ action:'iniciarSesion', pin:'Prueba-Docente-27' });
+  assert.throws(()=>s.ctx.restablecerPinPorDefecto());
+  s.props.set('PIN_DOCENTE','Nueva-Clave-2027');
+  assert.ok(s.ctx.configurarCredencialDocente().ok);
+  assert.equal(s.llamar({action:'obtenerTodo',token}).sesionInvalida,true);
+  assert.equal(s.llamar({action:'iniciarSesion',pin:'2026'}).ok,false);
+  assert.ok(s.llamar({action:'iniciarSesion',pin:'Nueva-Clave-2027'}).ok);
+  assert.ok(!s.props.has('PIN_DOCENTE'));
 });
+function prepararFamilias(s) {
+  const token=s.llamar({action:'iniciarSesion',pin:'Prueba-Docente-27'}).token;
+  s.llamar({action:'guardarConfigPortal',token,portalActivo:true,mostrarConducta:true});
+  const c1=s.llamar({action:'generarCodigoFamilia',token,idEst:'e1'}).codigo;
+  const c2=s.llamar({action:'generarCodigoFamilia',token,idEst:'e2'}).codigo;
+  return {token,c1,c2};
+}
 
 test('portal de familias: 5 intentos fallidos con un CI bloquean ese CI', () => {
   const s = nuevo();
+  const {c1,c2}=prepararFamilias(s);
   for (let i = 0; i < 5; i++) {
-    const r = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2000-01-01' });
+    const r = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2000-01-01', codigoFamilia:c1 });
     assert.equal(r.ok, false);
   }
-  const bloqueado = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2012-05-10' });
+  const bloqueado = s.llamar({ action: 'consultarPortalEstudiante', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:c1 });
   assert.equal(bloqueado.ok, false);
   assert.match(bloqueado.error, /Demasiados intentos/);
   // otro CI no se ve afectado
-  assert.ok(s.llamar({ action: 'consultarPortalEstudiante', ci: '2222', fechaNac: '2012-06-11' }).ok);
+  assert.ok(s.llamar({ action: 'consultarPortalEstudiante', ci: '2222', fechaNac: '2012-06-11', codigoFamilia:c2 }).ok);
 });
 
 test('QR verificable: el código emitido se verifica y uno inventado no', () => {
   const s = nuevo();
-  const emitido = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10' });
-  assert.ok(emitido.ok && /^CP-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(emitido.cod));
+  const {c1}=prepararFamilias(s);
+  const emitido = s.llamar({ action: 'emitirInforme', ci: '1111', fechaNac: '2012-05-10', codigoFamilia:c1 });
+  assert.ok(emitido.ok && /^CP-(?:[0-9A-F]{4}-){7}[0-9A-F]{4}$/.test(emitido.cod));
 
   const v = s.llamar({ action: 'verificarInforme', cod: emitido.cod });
   assert.ok(v.ok);
-  assert.equal(v.datos.e, 'PEREZ ANA');
-  assert.equal(v.datos.p, 47);
+  assert.equal(v.datos.estado, 'VIGENTE');
+  assert.equal(v.datos.e, undefined);
+  assert.equal(v.datos.p, undefined);
 
   assert.equal(s.llamar({ action: 'verificarInforme', cod: 'CP-AAAA-BBBB-CCCC' }).ok, false);
   assert.equal(s.llamar({ action: 'verificarInforme', cod: 'inventado' }).ok, false);

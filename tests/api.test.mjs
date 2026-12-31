@@ -31,10 +31,10 @@ const storage = await import('../js/storage.js');
 function reiniciar() {
   memoria.clear();
   red.enLinea = true; red.caida = false; red.llamadas.length = 0;
-  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: '7777' } });
+  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
 }
 const iniciarSesion = async () => {
-  const r = await api.iniciarSesionServidor('7777');
+  const r = await api.iniciarSesionServidor('Prueba-Docente-27');
   storage.guardarToken(r.token);
   return r;
 };

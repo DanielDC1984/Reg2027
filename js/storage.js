@@ -1,3 +1,4 @@
+import { BOVEDA_ID, nuevaBoveda, descifrarBoveda, cifrarBoveda } from './boveda.js';
 // ============================================================================
 // ALMACENAMIENTO LOCAL
 // Los datos grandes (base del cuaderno, cola sin conexión, versiones y conflictos) viven en
@@ -13,10 +14,11 @@ const KEYS_LOCAL = {
   QUEUE: 'reg_pedagogico_cola_v1',
   VERSIONES: 'reg_pedagogico_versiones_v1',     // marca ACTUALIZADO que este dispositivo vio de cada nota
   CONFLICTOS: 'reg_pedagogico_conflictos_v1',   // cambios que chocaron con otro dispositivo (por resolver)
+  ERRORES: 'reg_pedagogico_cola_errores_v1',
   LOGO: 'reg_pedagogico_logo_v1'                // logo del colegio para los PDF (solo en este dispositivo)
 };
 
-const CLAVES_IDB = [KEYS_LOCAL.DB, KEYS_LOCAL.QUEUE, KEYS_LOCAL.VERSIONES, KEYS_LOCAL.CONFLICTOS, KEYS_LOCAL.LOGO];
+const CLAVES_IDB = [KEYS_LOCAL.DB, KEYS_LOCAL.QUEUE, KEYS_LOCAL.VERSIONES, KEYS_LOCAL.CONFLICTOS, KEYS_LOCAL.LOGO, KEYS_LOCAL.ERRORES];
 const NOMBRE_BD = 'reg_pedagogico_idb';
 const ALMACEN = 'kv';
 
@@ -46,6 +48,16 @@ let canal = null;
 const sucios = new Set();
 let volcadoProgramado = false;
 let volcadoActual = Promise.resolve();
+let seguridadActiva = false;
+let tokenMemoria = '';
+let claveBoveda = null;
+let salBoveda = null;
+let falloBoveda = false;
+let liberarPestana = null;
+let pendientePestana = null;
+let rotando = false;
+let escribiendoSeguro = false;
+
 
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => localStorage.setItem(k, v);
@@ -99,6 +111,7 @@ export async function iniciarAlmacenamiento() {
   try {
     bd = await abrirBD();
     const guardado = await leerTodoBD();
+    if (guardado.has(BOVEDA_ID)) { modo = 'bloqueado'; return { modo, motivo: 'Bóveda cifrada; inicie sesión.' }; }
     cache = new Map();
     const aEscribir = [];
 
@@ -131,6 +144,121 @@ export async function iniciarAlmacenamiento() {
   }
 }
 
+// En producción se activa ANTES de inicializar cualquier módulo. La ruta no cifrada
+// solo se conserva para la migración y las pruebas de versiones anteriores.
+export function prepararAlmacenamientoSeguro() {
+  seguridadActiva = true;
+  modo = 'bloqueado';
+  tokenMemoria = '';
+  lsRemove(KEYS_LOCAL.TOKEN);
+  lsRemove(KEYS_LOCAL.PIN);
+}
+
+async function reservarPestana() {
+  if (liberarPestana || !globalThis.navigator?.locks) return;
+  let resolver;
+  const obtenida = new Promise(r => { resolver = r; });
+  pendientePestana = navigator.locks.request('reg-pedagogico-boveda-v2', { ifAvailable:true }, lock => {
+    if (!lock) { resolver(false); return; }
+    return new Promise(r => { liberarPestana = r; resolver(true); });
+  }).catch(() => resolver(false));
+  if (!await obtenida) throw new Error('El cuaderno ya está abierto en otra pestaña. Ciérrela primero.');
+}
+
+function liberarReserva() {
+  if (liberarPestana) liberarPestana();
+  liberarPestana = null;
+  pendientePestana = null;
+}
+
+async function abrirBDSegura() {
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB no disponible. No se guardarán datos sin cifrar.');
+  if (!bd) bd = await abrirBD();
+  return leerTodoBD();
+}
+
+// No se migra nada sin autenticación en línea; una clave incorrecta nunca sobrescribe la bóveda.
+export async function abrirAlmacenamientoSeguro(frase, { permitirMigracion = false } = {}) {
+  if (!seguridadActiva) prepararAlmacenamientoSeguro();
+  if (modo === 'seguro') throw new Error('La bóveda ya está abierta.');
+  await reservarPestana();
+  try {
+    const guardado = await abrirBDSegura();
+    const registro = guardado.get(BOVEDA_ID);
+    if (registro) {
+      const abierto = await descifrarBoveda(registro, frase);
+      cache = abierto.mapa;
+      claveBoveda = abierto.clave;
+      salBoveda = registro.sal;
+      // Una versión antigua no debe volver a escribir texto claro. Conservar cualquier resto como rescate cifrado.
+      const restos = Array.from(guardado).filter(([k]) => k !== BOVEDA_ID);
+      for (const k of CLAVES_IDB) { const v = lsGet(k); if (v !== null) restos.push(['ls_'+k, v]); }
+      if (restos.length) {
+        restos.forEach(([k,v]) => { if (typeof v === 'string') cache.set('rescate_'+k, v); });
+        await escribirBD([[BOVEDA_ID, await cifrarBoveda(cache, claveBoveda, salBoveda)]], [...guardado.keys()].filter(k=>k!==BOVEDA_ID));
+      }
+    } else {
+      if (!permitirMigracion) throw new Error('Primera activación: conéctese a internet para proteger el cuaderno.');
+      const mapa = new Map();
+      for (const [k,v] of guardado) if (typeof v === 'string') mapa.set(k, v);
+      for (const k of CLAVES_IDB) {
+        const local = lsGet(k);
+        if (local === null) continue;
+        if (mapa.has(k) && mapa.get(k) !== local) mapa.set('rescate_ls_'+k, local);
+        else mapa.set(k, local);
+      }
+      // La creación del registro y la eliminación de copias antiguas son una sola transacción.
+      const nueva = await nuevaBoveda(mapa, frase);
+      await escribirBD([[BOVEDA_ID, nueva.registro]], [...guardado.keys()]);
+      cache = mapa;
+      claveBoveda = nueva.clave;
+      salBoveda = nueva.registro.sal;
+    }
+    // Solo después de confirmarse IndexedDB se elimina el texto claro heredado.
+    CLAVES_IDB.forEach(lsRemove);
+    lsRemove(KEYS_LOCAL.TOKEN);
+    lsRemove(KEYS_LOCAL.PIN);
+    lsRemove('reg_pedagogico_pinhash_v1');
+    falloBoveda = false;
+    modo = 'seguro';
+    try { navigator.storage?.persist?.().catch(()=>{}); } catch {}
+    return { modo, rescates: [...cache.keys()].filter(k=>k.startsWith('rescate_') || k.startsWith('ls_previo_')).length };
+  } catch (e) {
+    cache = new Map(); claveBoveda = null; salBoveda = null; modo = 'bloqueado';
+    liberarReserva();
+    throw e;
+  }
+}
+
+export function almacenamientoSeguroAbierto() { return modo === 'seguro'; }
+export function cambiosLocalesPendientesDeGuardar() { return modo==='seguro' && (sucios.size || volcadoProgramado || escribiendoSeguro || rotando || falloBoveda); }
+export function obtenerRescatesLocales() {
+  return Object.fromEntries([...cache].filter(([k])=>k.startsWith('rescate_') || k.startsWith('ls_previo_')));
+}
+
+export async function rotarClaveLocal(frase) {
+  if (modo !== 'seguro') throw new Error('Bóveda bloqueada.');
+  if (!await esperarGuardado()) throw new Error('No se pudo confirmar el guardado anterior.');
+  rotando = true;
+  try {
+    const nueva = await nuevaBoveda(new Map(cache), frase);
+    await escribirBD([[BOVEDA_ID, nueva.registro]]);
+    claveBoveda = nueva.clave;
+    salBoveda = nueva.registro.sal;
+  } finally {
+    rotando = false;
+    if (sucios.size) programarVolcado();
+  }
+}
+export async function bloquearAlmacenamientoSeguro() {
+  if (modo === 'seguro' && !await esperarGuardado()) return false;
+  tokenMemoria = ''; cache = new Map(); claveBoveda = null; salBoveda = null;
+  modo = 'bloqueado';
+  if (bd) { bd.close(); bd = null; }
+  liberarReserva();
+  return true;
+}
+
 // Varias pestañas: si otra pestaña guardó algo, esta recarga esa clave desde IndexedDB.
 function abrirCanal() {
   if (typeof BroadcastChannel === 'undefined') return;
@@ -150,13 +278,29 @@ function abrirCanal() {
 }
 
 function programarVolcado() {
-  if (volcadoProgramado) return;
+  if (volcadoProgramado || rotando) return;
   volcadoProgramado = true;
   volcadoActual = volcadoActual.then(volcar, volcar);
 }
 
 async function volcar() {
   volcadoProgramado = false;
+  if (rotando) return;
+  if (modo === 'seguro' && sucios.size) {
+    const claves = [...sucios];
+    sucios.clear();
+    escribiendoSeguro = true;
+    try {
+      const registro = await cifrarBoveda(new Map(cache), claveBoveda, salBoveda);
+      await escribirBD([[BOVEDA_ID, registro]]);
+      falloBoveda = false;
+    } catch (err) {
+      claves.forEach(k=>sucios.add(k));
+      falloBoveda = true;
+      avisar('almacenamiento-error', { mensaje: 'No se pudo guardar la bóveda cifrada. No se generó copia sin cifrar.', respaldado:false });
+    } finally { escribiendoSeguro = false; }
+    return;
+  }
   if (!sucios.size || modo !== 'idb') { sucios.clear(); return; }
   const claves = Array.from(sucios);
   sucios.clear();
@@ -176,20 +320,27 @@ async function volcar() {
 
 // Espera a que lo último pedido para guardar ya esté escrito en el dispositivo.
 export async function esperarGuardado() {
+  while (rotando) await new Promise(r=>setTimeout(r,50));
   let previo;
   do {
     previo = volcadoActual;
     await previo;
   } while (previo !== volcadoActual);
+  if (modo === 'seguro' && falloBoveda) {
+    programarVolcado(); await volcadoActual;
+  }
+  return !falloBoveda;
 }
 
 function leer(clave) {
-  if (modo === 'idb') return cache.has(clave) ? cache.get(clave) : null;
+  if (modo === 'bloqueado') return null;
+  if (modo === 'idb' || modo === 'seguro') return cache.has(clave) ? cache.get(clave) : null;
   return lsGet(clave);
 }
 
 function escribir(clave, valor) {
-  if (modo === 'idb') {
+  if (modo === 'bloqueado') throw new Error('Bóveda bloqueada.');
+  if (modo === 'idb' || modo === 'seguro') {
     cache.set(clave, valor);
     sucios.add(clave);
     programarVolcado();
@@ -199,7 +350,8 @@ function escribir(clave, valor) {
 }
 
 function borrar(clave) {
-  if (modo === 'idb') {
+  if (modo === 'bloqueado') throw new Error('Bóveda bloqueada.');
+  if (modo === 'idb' || modo === 'seguro') {
     cache.delete(clave);
     sucios.add(clave);
     programarVolcado();
@@ -216,6 +368,7 @@ export async function __reiniciarAlmacenamientoParaPruebas() {
   cache = new Map();
   sucios.clear();
   modo = 'local';
+  seguridadActiva = false; tokenMemoria = ''; claveBoveda = null; salBoveda = null; falloBoveda = false; liberarReserva();
 }
 
 export function modoAlmacenamiento() {
@@ -260,15 +413,17 @@ export function limpiarDBLocal() {
 // Sesión (pequeño: se queda en localStorage)
 // ---------------------------------------------------------------------------
 export function obtenerToken() {
-  return localStorage.getItem(KEYS_LOCAL.TOKEN) || '';
+  return seguridadActiva ? tokenMemoria : localStorage.getItem(KEYS_LOCAL.TOKEN) || '';
 }
 
 export function guardarToken(token) {
-  localStorage.setItem(KEYS_LOCAL.TOKEN, token);
+  if (seguridadActiva) tokenMemoria = token;
+  else localStorage.setItem(KEYS_LOCAL.TOKEN, token);
 }
 
 // Cierra la sesión local. Conserva los datos del cuaderno y la cola de cambios pendientes.
 export function cerrarSesionDocente() {
+  tokenMemoria = '';
   localStorage.removeItem(KEYS_LOCAL.TOKEN);
   localStorage.removeItem(KEYS_LOCAL.PIN); // PIN en texto plano de versiones anteriores
 }
@@ -348,4 +503,11 @@ export function guardarLogo(logo) {
 
 export function borrarLogo() {
   borrar(KEYS_LOCAL.LOGO);
+}
+
+export function obtenerErroresCola() {
+  try { return JSON.parse(leer(KEYS_LOCAL.ERRORES) || '[]'); } catch { return []; }
+}
+export function guardarErroresCola(lista) {
+  escribir(KEYS_LOCAL.ERRORES, JSON.stringify(lista));
 }

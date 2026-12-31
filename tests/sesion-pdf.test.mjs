@@ -18,8 +18,8 @@ const storage = await import('../js/storage.js');
 
 async function conSesionVencida() {
   mem.clear();
-  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: '7777' } });
-  storage.guardarToken((await api.iniciarSesionServidor('7777')).token);
+  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
+  storage.guardarToken((await api.iniciarSesionServidor('Prueba-Docente-27')).token);
   servidor.ctx.invalidarTodasLasSesiones();          // la sesión de la nube deja de valer
   let avisos = 0;
   const oyente = () => { avisos++; };

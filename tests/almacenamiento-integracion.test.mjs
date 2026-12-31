@@ -15,7 +15,7 @@ globalThis.window = new EventTarget();
 globalThis.CustomEvent = class extends Event { constructor(t, o) { super(t); this.detail = o?.detail; } };
 const red = { enLinea: true };
 Object.defineProperty(globalThis, 'navigator', { value: { get onLine() { return red.enLinea; } }, configurable: true });
-const servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: '7777' } });
+const servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
 globalThis.fetch = async (_u, o) => ({ json: async () => servidor.llamar(JSON.parse(o.body)) });
 
 const storage = await import('../js/storage.js');
@@ -23,7 +23,7 @@ const api = await import('../js/api.js');
 
 test('cambios hechos sin internet sobreviven a cerrar la app y se envían al reabrir', async () => {
   await storage.iniciarAlmacenamiento();
-  storage.guardarToken((await api.iniciarSesionServidor('7777')).token);
+  storage.guardarToken((await api.iniciarSesionServidor('Prueba-Docente-27')).token);
   await api.sincronizarTodoDesdeNube();
 
   red.enLinea = false;

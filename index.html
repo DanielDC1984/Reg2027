@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#1e1b4b">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
@@ -53,15 +54,20 @@
         <div id="panelLoginDocente">
           <form id="formLoginDocente" class="space-y-4">
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">PIN de Acceso Docente</label>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Contraseña de acceso docente</label>
               <div class="relative">
-                <input type="password" id="loginPinDocente" required placeholder="Ingrese su PIN maestro"
+                <input type="password" id="loginPinDocente" autocomplete="current-password" maxlength="128" required placeholder="Ingrese su contraseña"
                   class="w-full border-2 border-slate-200 focus:border-indigo-600 rounded-xl px-3.5 py-2.5 text-sm font-bold outline-none pr-10">
-                <button type="button" id="btnTogglePin" title="Mostrar/Ocultar PIN"
+                <button type="button" id="btnTogglePin" title="Mostrar/Ocultar contraseña"
                   class="absolute right-3 top-2.5 text-slate-500 hover:text-slate-700 text-sm">
                   👁️
                 </button>
               </div>
+            </div>
+            <div id="panelClaveLocalAnterior" class="hidden space-y-1">
+              <label for="claveLocalAnterior" class="block text-xs font-bold text-slate-700">Contraseña anterior de este dispositivo</label>
+              <input type="password" id="claveLocalAnterior" autocomplete="off" maxlength="128" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm">
+              <p class="text-xs text-slate-500">Solo se utiliza aquí para recuperar la bóveda local si cambió la contraseña en otro dispositivo. No se envía al servidor.</p>
             </div>
             <p id="msgLoginDocente" class="hidden text-xs text-rose-600 font-bold text-center bg-rose-50 p-2 rounded-xl border border-rose-200"></p>
             <button type="submit" id="btnEntrarDocente"
@@ -76,13 +82,17 @@
           <form id="formLoginFamilias" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Cédula de Identidad (CI)</label>
-              <input type="text" id="famCi" required placeholder="Ej. 12345678"
+              <input type="text" id="famCi" required maxlength="40" autocomplete="off" placeholder="Ej. 12345678"
                 class="w-full border-2 border-slate-200 focus:border-emerald-600 rounded-xl px-3 py-2 text-xs font-bold outline-none">
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Fecha de Nacimiento</label>
               <input type="date" id="famFechaNac" required
                 class="w-full border-2 border-slate-200 focus:border-emerald-600 rounded-xl px-3 py-2 text-xs font-bold outline-none">
+            </div>
+            <div>
+              <label for="famCodigo" class="block text-xs font-bold text-slate-700 mb-1">Código de acceso individual</label>
+              <input type="password" id="famCodigo" required maxlength="48" autocomplete="off" placeholder="Solicite su código al docente" class="w-full border-2 border-slate-200 focus:border-emerald-600 rounded-xl px-3 py-2 text-xs font-bold outline-none">
             </div>
             <button type="submit" id="btnConsultarFamilia"
               class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-2.5 rounded-xl shadow-md transition">
@@ -425,17 +435,18 @@
 
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.0.1 Seguridad y PIN de Acceso Docente</h2>
-            <span id="lblPinActualizado" class="hidden text-xs font-bold text-emerald-700">✅ PIN actualizado</span>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-950">5.0.1 Seguridad y Contraseña de acceso docente</h2>
+            <span id="lblPinActualizado" class="hidden text-xs font-bold text-emerald-700">✅ Contraseña actualizada</span>
           </div>
-          <form id="formCambiarPinDocente" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input type="password" id="txtNuevoPinAdmin" required minlength="4" placeholder="Nuevo PIN (mín. 4 dígitos)"
+          <form id="formCambiarPinDocente" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="password" id="txtPinActualAdmin" required autocomplete="current-password" maxlength="128" placeholder="Contraseña actual" class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
+            <input type="password" id="txtNuevoPinAdmin" required minlength="7" maxlength="128" autocomplete="new-password" placeholder="Nueva contraseña (mín. 7 caracteres)"
               class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
-            <input type="password" id="txtConfirmarPinAdmin" required minlength="4" placeholder="Confirmar nuevo PIN"
+            <input type="password" id="txtConfirmarPinAdmin" required minlength="7" maxlength="128" autocomplete="new-password" placeholder="Confirmar contraseña"
               class="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
             <button type="submit" id="btnGuardarNuevoPin"
               class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
-              🔐 Actualizar PIN
+              🔐 Actualizar contraseña
             </button>
           </form>
         </div>
@@ -446,6 +457,7 @@
             <span id="lblRespaldoDrive" class="hidden text-xs font-bold text-emerald-700"></span>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnRescatesLocales" class="hidden bg-amber-600 text-white text-xs font-bold px-3 py-2 rounded-xl">Descargar copias heredadas de rescate</button>
             <button type="button" id="btnRespaldoJson"
               class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
               ⬇️ Descargar respaldo (JSON)
@@ -505,7 +517,24 @@
             <button type="button" id="btnGuardarPortal" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl">Guardar</button>
             <span id="lblPortalEstado" class="text-xs font-bold"></span>
           </div>
-          <p class="text-[11px] text-slate-500">El cambio se aplica de inmediato para todas las familias. Requiere internet.</p>
+          <p class="text-[11px] text-slate-500">La consulta está desactivada inicialmente. Cada familia necesita su CI, fecha de nacimiento exacta y código individual.</p>
+          <div class="border-t border-slate-200 pt-3 space-y-2">
+            <label for="selectAccesoFamilia" class="block text-xs font-bold text-slate-700">Seleccionar estudiante</label>
+            <select id="selectAccesoFamilia" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs"></select>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btnGenerarAccesoFamilia" class="bg-indigo-600 text-white text-xs font-bold px-3 py-2 rounded-xl">Generar / renovar código</button>
+              <button type="button" id="btnRevocarAccesoFamilia" class="bg-rose-600 text-white text-xs font-bold px-3 py-2 rounded-xl">Revocar acceso</button>
+            </div>
+            <p id="estadoAccesoFamilia" class="text-xs break-all" aria-live="polite"></p>
+            <p class="text-[11px] text-slate-500">El código se muestra una sola vez. Entréguelo de forma privada a la familia. Al renovarlo, el anterior deja de funcionar.</p>
+          </div>
+          <div class="border-t border-slate-200 pt-3 space-y-2">
+            <label for="txtRevocarInforme" class="block text-xs font-bold text-slate-700">Revocar un informe QR</label>
+            <input id="txtRevocarInforme" maxlength="48" placeholder="Código CP-..." class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs">
+            <button type="button" id="btnConsultarInformePrivado" class="bg-indigo-600 text-white text-xs font-bold px-3 py-2 rounded-xl">Consultar informe (privado)</button>
+            <button type="button" id="btnRevocarInforme" class="bg-rose-600 text-white text-xs font-bold px-3 py-2 rounded-xl">Revocar informe</button>
+            <p id="estadoRevocarInforme" class="text-xs" aria-live="polite"></p>
+          </div>
         </div>
 
         <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">

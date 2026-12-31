@@ -10,12 +10,11 @@ import {
   obtenerVersiones,
   guardarVersiones,
   obtenerConflictos,
-  guardarConflictos
+  guardarConflictos, obtenerErroresCola, guardarErroresCola, esperarGuardado
 } from './storage.js';
 
 // Acciones públicas: NO se les adjunta el token de sesión docente.
 const ACCIONES_PUBLICAS = new Set(['consultarPortalEstudiante', 'verificarInforme', 'iniciarSesion']);
-const CLAVE_COLA_ERRORES = 'reg_pedagogico_cola_errores_v1';
 
 let procesandoCola = false;
 
@@ -107,13 +106,15 @@ export function haySesionNube() {
 // opciones.sinCerrarSesion: si el servidor dice que la sesión venció, NO se cierra la sesión local ni se muestra
 // la pantalla de PIN; quien llama decide qué hacer (p. ej. generar un PDF sin QR).
 export async function llamarServidor(action, extraData = {}, opciones = {}) {
-  const payload = { action, ...extraData };
+  const payload = { action, ...extraData, seguridadCliente: 2 };
   if (!ACCIONES_PUBLICAS.has(action)) payload.token = tokenNube();
 
   const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    keepalive: action === 'cerrarSesion',
+    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined
   });
   const data = await res.json();
   if (data && data.sesionInvalida && !opciones.sinCerrarSesion) {
@@ -227,8 +228,8 @@ export async function procesarColaPendiente() {
     guardarColaOffline(actual);
     if (conError.length) {
       try {
-        const previos = JSON.parse(localStorage.getItem(CLAVE_COLA_ERRORES) || '[]');
-        localStorage.setItem(CLAVE_COLA_ERRORES, JSON.stringify([...previos, ...conError].slice(-50)));
+        const previos = obtenerErroresCola();
+        guardarErroresCola([...previos, ...conError].slice(-50));
       } catch { /* sin espacio: se ignora */ }
     }
     procesandoCola = false;
@@ -248,4 +249,11 @@ function rebasar(item, propias) {
       return (it.BASE !== undefined && propias[k] !== undefined) ? { ...it, BASE: propias[k] } : it;
     })
   };
+}
+
+export async function esperarEnvios() {
+  await cadenaEnvios;
+  // Un reenvío de cola iniciado por el evento online puede estar activo.
+  while (procesandoCola) await new Promise(r=>setTimeout(r, 100));
+  return esperarGuardado();
 }

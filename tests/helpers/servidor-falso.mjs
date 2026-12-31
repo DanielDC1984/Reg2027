@@ -119,7 +119,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
   };
 
   const llamar = (cuerpo) => JSON.parse(
-    ctx.doPost({ postData: { contents: JSON.stringify(cuerpo) }, parameter: {} }).getContent()
+    ctx.doPost({ postData: { contents: JSON.stringify({seguridadCliente:2,...cuerpo}) }, parameter: {} }).getContent()
   );
 
   return { ctx, ss, hojas, tabla, llamar, props, cache, drive: estado };

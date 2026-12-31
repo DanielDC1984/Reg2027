@@ -2,16 +2,15 @@ import {
   obtenerDBLocal,
   obtenerColaOffline,
   obtenerConflictos,
-  iniciarAlmacenamiento,
+  prepararAlmacenamientoSeguro, abrirAlmacenamientoSeguro, rotarClaveLocal, bloquearAlmacenamientoSeguro, almacenamientoSeguroAbierto, cambiosLocalesPendientesDeGuardar, obtenerRescatesLocales,
   obtenerToken,
   guardarToken,
   cerrarSesionDocente
 } from './storage.js';
-import { guardarVerificadorPin, verificarPinLocal, hayVerificadorPin } from './seguridad.js';
 import { esc, hoyLocal } from './utils.js';
 import { marcarBarraInferior, mostrarAvisoActualizacion } from './interfaz.js';
 import { renderizarInicio, configurarInicio } from './inicio.js';
-import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, iniciarSesionServidor } from './api.js';
+import { sincronizarTodoDesdeNube, procesarColaPendiente, llamarServidor, iniciarSesionServidor, esperarEnvios } from './api.js';
 import { abrirModalConflictos } from './conflictos.js';
 import { inicializarModuloAdmin, renderizarTodoAdmin } from './admin.js';
 import { inicializarModuloSabana, refrescarFiltrosSabana } from './sabana.js';
@@ -50,60 +49,16 @@ function renderQRInvalido(cardQR, mensaje) {
 }
 
 function renderQRValido(cardQR, codigo, raw) {
-  const datos = {
-    ue: raw.u, gest: raw.g, est: raw.e, ci: raw.i, cur: raw.r, doc: raw.d,
-    prom: raw.p, emit: raw.m,
-    pers: Array.isArray(raw.s) ? raw.s.map(item => ({ p: item[0], n: item[1], d: item[2], asis: item[3] || '' })) : []
-  };
-
-  const filasPeriodos = datos.pers.map(p => `
-    <div class="flex items-center justify-between py-2 px-3 bg-slate-50 rounded-xl border border-slate-200">
-      <div>
-        <div class="flex items-center gap-1.5">
-          <span class="font-bold text-slate-800">${esc(p.p)}</span>
-          ${p.d ? '<span class="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[9px] font-black">EN DESARROLLO</span>' : ''}
-        </div>
-        ${p.asis ? `<span class="text-[10px] text-slate-500 font-semibold">Asistencia: ${esc(p.asis)}</span>` : ''}
-      </div>
-      <span class="font-black text-sm ${Number(p.n) >= 51 ? 'text-emerald-700' : 'text-rose-600'}">${esc(Number(p.n) || 0)} pts</span>
-    </div>
-  `).join('');
-
   cardQR.innerHTML = `
     <div class="bg-emerald-700 text-white p-5 text-center">
-      <div class="w-12 h-12 mx-auto mb-2 rounded-2xl bg-white/20 flex items-center justify-center text-2xl">✅</div>
-      <h1 class="text-base font-black tracking-tight">INFORME PEDAGÓGICO VERIFICADO</h1>
-      <p class="text-[11px] text-emerald-100 mt-0.5">Código de Autenticidad: <strong>${esc(codigo)}</strong></p>
+      <h1 class="text-base font-black">REGISTRO DE EMISIÓN VIGENTE</h1>
+      <p class="text-xs mt-2">Código: <strong>${esc(codigo)}</strong></p>
     </div>
-
-    <div class="p-5 space-y-3 text-xs">
-      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-1">
-        <p class="text-[10px] font-extrabold text-indigo-700 uppercase">${esc(datos.ue)} (${esc(datos.gest)})</p>
-        <h2 class="text-sm font-black text-slate-900">${esc(datos.est)}</h2>
-        <p class="text-slate-600 font-semibold">CI: ${esc(datos.ci || 'S/N')} • Curso: ${esc(datos.cur)}</p>
-        <p class="text-slate-500 text-[11px]">Docente: <strong>${esc(datos.doc)}</strong></p>
-      </div>
-
-      <div class="space-y-1.5">
-        <p class="text-[11px] font-extrabold uppercase text-slate-700">Calificaciones y Asistencia Registradas:</p>
-        ${filasPeriodos}
-        <div class="flex items-center justify-between py-2 px-3 bg-indigo-950 text-white rounded-xl">
-          <span class="font-bold">PROMEDIO ANUAL</span>
-          <span class="text-sm font-black">${esc(Number(datos.prom) || 0)} pts</span>
-        </div>
-      </div>
-
-      <div class="text-center text-[11px] text-slate-500 pt-1">
-        Emitido el: <strong>${esc(datos.emit)}</strong>
-      </div>
-
-      <div class="pt-2 text-center">
-        <a href="${esc(window.location.pathname)}" class="inline-block bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl">
-          Ir al Portal del Cuaderno Pedagógico
-        </a>
-      </div>
-    </div>
-  `;
+    <div class="p-5 space-y-3 text-sm">
+      <p>Emitido el: <strong>${esc(raw.emitido || 'Fecha no disponible')}</strong></p>
+      <p class="text-xs text-slate-600">El código corresponde a un informe registrado y no revocado. Por privacidad no se muestran datos personales ni calificaciones. Esta consulta no verifica por sí sola que el archivo PDF no haya sido modificado.</p>
+      <a href="${esc(window.location.pathname)}" class="inline-block bg-indigo-600 text-white text-xs font-bold px-5 py-2.5 rounded-xl">Ir al portal</a>
+    </div>`;
 }
 
 function verificarParametroQR() {
@@ -117,7 +72,7 @@ function verificarParametroQR() {
   pantallaQR.classList.remove('hidden');
 
   const codigo = String(token).trim().toUpperCase();
-  if (!/^CP-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo)) {
+  if (!/^CP-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/.test(codigo) && !/^CP-(?:[0-9A-F]{4}-){7}[0-9A-F]{4}$/.test(codigo)) {
     renderQRInvalido(cardQR, 'El enlace escaneado no es un código válido (los informes antiguos con QR no son verificables; solicite uno nuevo).');
     return true;
   }
@@ -137,7 +92,7 @@ function actualizarEstadoRed() {
   if (!badge) return;
   const cola = obtenerColaOffline().length;
 
-  if (!navigator.onLine) {
+  if (!navigator.onLine || obtenerToken() === 'local') {
     badge.className = 'bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full';
     badge.textContent = `🔴 Offline (${cola} pend.)`;
   } else if (cola > 0) {
@@ -246,10 +201,35 @@ function configurarMenuLateral() {
   botonesInferiores.forEach(btn => btn.addEventListener('click', () => activarVista(btn.dataset.tabInf)));
 }
 
-function avisarPinPorDefecto(resp) {
-  if (!resp || !resp.pinPorDefecto || sessionStorage.getItem('aviso_pin_defecto')) return;
-  sessionStorage.setItem('aviso_pin_defecto', '1');
-  alert('⚠️ Está usando el PIN por defecto. Cámbielo ahora en Administración → Cambiar PIN.');
+let bloqueando = false;
+let ultimoUso = Date.now();
+const INACTIVIDAD_MS = 15 * 60 * 1000;
+
+async function bloquearSesion(motivo = '') {
+  if (bloqueando || !almacenamientoSeguroAbierto()) return;
+  bloqueando = true;
+  document.getElementById('appDocente').classList.add('hidden');
+  try {
+    if (!await esperarEnvios()) {
+      alert('No se pudo guardar la bóveda. No cierre la aplicación.');
+      document.getElementById('appDocente').classList.remove('hidden'); bloqueando=false; return;
+    }
+    const token = obtenerToken();
+    if (token && token !== 'local' && navigator.onLine) llamarServidor('cerrarSesion', {}, {sinCerrarSesion:true}).catch(()=>{});
+    if (!await bloquearAlmacenamientoSeguro()) {
+      alert('No se pudo guardar la bóveda. No cierre la aplicación; descargue un respaldo o vuelva a sincronizar.');
+      document.getElementById('appDocente').classList.remove('hidden');
+      bloqueando = false;
+      return;
+    }
+    // Al recargar se descartan también las referencias a datos de los módulos y el DOM docente.
+    if (motivo) sessionStorage.setItem('reg_motivo_bloqueo', motivo);
+    window.location.reload();
+  } catch {
+    bloqueando = false;
+    document.getElementById('appDocente').classList.remove('hidden');
+    alert('No se pudo confirmar el guardado. No cierre la aplicación.');
+  }
 }
 
 function mostrarPantallaDocente() {
@@ -270,6 +250,8 @@ function configurarLogin() {
   const cardLogin = document.getElementById('cardContenedorLogin');
 
   tabDoc.addEventListener('click', () => {
+    document.getElementById('formLoginFamilias').reset();
+    document.getElementById('resultadoConsultaFamilia').replaceChildren();
     tabDoc.className = 'flex-1 py-2 text-xs font-extrabold rounded-xl bg-indigo-600 text-white';
     tabFam.className = 'flex-1 py-2 text-xs font-bold rounded-xl text-slate-600 hover:bg-slate-100';
     panelDoc.classList.remove('hidden');
@@ -293,80 +275,78 @@ function configurarLogin() {
   document.getElementById('formLoginDocente').addEventListener('submit', async (e) => {
     e.preventDefault();
     const pin = inputPin.value.trim();
+    const anterior = document.getElementById('claveLocalAnterior');
+    const panelAnterior = document.getElementById('panelClaveLocalAnterior');
     const msg = document.getElementById('msgLoginDocente');
     const btn = document.getElementById('btnEntrarDocente');
-
-    if (!pin) return;
+    if (!pin || btn.disabled) return;
+    const mostrarError = texto => { msg.textContent = texto; msg.classList.remove('hidden'); };
     msg.classList.add('hidden');
-
-    const mostrarError = (texto) => {
-      msg.textContent = texto;
-      msg.classList.remove('hidden');
-    };
-
-    const dbLocal = obtenerDBLocal();
-    if (!navigator.onLine) {
-      // Sin internet: se verifica el PIN contra el verificador local (nunca se guarda el PIN).
-      if (dbLocal.colegios.length === 0) {
-        return mostrarError('Sin conexión y sin datos locales previos. Conéctese a internet la primera vez.');
-      }
-      if (!hayVerificadorPin()) {
-        return mostrarError('Conéctese a internet una vez para activar el ingreso sin conexión.');
-      }
-      if (!(await verificarPinLocal(pin))) {
-        return mostrarError('PIN incorrecto.');
-      }
-      guardarToken('local'); // sesión local; los cambios se encolan hasta iniciar sesión en línea
-      mostrarPantallaDocente();
-      refrescarTodasLasVistas();
-      return;
-    }
-
     btn.disabled = true;
     btn.textContent = 'Verificando...';
-    let respSesion;
     try {
-      respSesion = await iniciarSesionServidor(pin);
-    } catch {
-      respSesion = { ok: false, error: 'Error de conexión. Intente nuevamente.' };
-    }
-    if (!respSesion.ok) {
+      let sesion;
+      if (navigator.onLine) {
+        sesion = await iniciarSesionServidor(pin);
+        if (!sesion.ok) return mostrarError(sesion.error || 'Acceso denegado.');
+        if (sesion.seguridadVersion !== 2) return mostrarError('Actualice primero el backend de Apps Script a Fase 1.');
+      } else {
+        const contador = JSON.parse(localStorage.getItem('reg_fallos_local_v2') || '{}');
+        if (contador.hasta > Date.now() && contador.n >= 5) return mostrarError('Demasiados intentos. Espere 15 minutos.');
+      }
+      try {
+        await abrirAlmacenamientoSeguro(pin, { permitirMigracion: Boolean(sesion) });
+      } catch (err) {
+        if (!sesion) {
+          const prev = JSON.parse(localStorage.getItem('reg_fallos_local_v2') || '{}');
+          localStorage.setItem('reg_fallos_local_v2', JSON.stringify({ n:(prev.hasta > Date.now() ? prev.n || 0 : 0)+1, hasta:Date.now()+900000 }));
+          return mostrarError('No se pudo abrir la bóveda. Compruebe su contraseña y, si aún no la configuró, conéctese a internet.');
+        }
+        if (!anterior.value) {
+          panelAnterior.classList.remove('hidden');
+          return mostrarError('No se pudo abrir la copia local. Si cambió la contraseña en otro dispositivo, ingrese también la anterior. No borre los datos.');
+        }
+        // La clave anterior solo abre la bóveda y nunca viaja al servidor.
+        await abrirAlmacenamientoSeguro(anterior.value);
+        try { await rotarClaveLocal(pin); } catch (err) { await bloquearAlmacenamientoSeguro(); throw err; }
+      }
+      localStorage.removeItem('reg_fallos_local_v2');
+      inputPin.value = ''; anterior.value = ''; panelAnterior.classList.add('hidden');
+      guardarToken(sesion ? sesion.token : 'local');
+      if (sesion) {
+        let resp;
+        try { resp = await sincronizarTodoDesdeNube(); } catch { resp = { ok:false }; }
+        if (!resp.ok && !bloqueando) {
+          if (!obtenerToken()) return;
+          guardarToken('local');
+          alert('No se pudo sincronizar. Se abrirá la copia local protegida; vuelva a ingresar cuando tenga conexión.');
+        }
+      }
+      if (bloqueando) return;
+      inicializarInterfazDocente();
+      mostrarPantallaDocente();
+      if (Object.keys(obtenerRescatesLocales()).length) alert('Se encontraron copias locales anteriores diferentes. Se conservaron cifradas. En Administración → Respaldos puede descargar las copias de rescate para revisarlas.');
+      refrescarTodasLasVistas();
+      ultimoUso = Date.now();
+      revisarConflictosPendientes();
+    } catch (err) {
+      if (almacenamientoSeguroAbierto() && !bloqueando) await bloquearAlmacenamientoSeguro();
+      mostrarError(err.message || 'Error de conexión o almacenamiento; no se eliminó la copia local.');
+    } finally {
       btn.disabled = false;
       btn.textContent = 'Ingresar al Sistema';
-      return mostrarError(respSesion.error || 'PIN incorrecto o error de conexión.');
     }
-
-    guardarToken(respSesion.token);
-    await guardarVerificadorPin(pin);
-    const resp = await sincronizarTodoDesdeNube();
-    btn.disabled = false;
-    btn.textContent = 'Ingresar al Sistema';
-
-    if (!resp.ok) {
-      cerrarSesionDocente();
-      return mostrarError(resp.error || 'No se pudo sincronizar. Intente nuevamente.');
-    }
-
-    mostrarPantallaDocente();
-    refrescarTodasLasVistas();
-    avisarPinPorDefecto({ ...resp, pinPorDefecto: resp.pinPorDefecto || respSesion.pinPorDefecto });
-    revisarConflictosPendientes();
   });
 
-  // El servidor dejó de reconocer la sesión (venció o se cambió el PIN): pedir el PIN de nuevo.
   window.addEventListener('sesion-expirada', () => {
-    mostrarPantallaLogin();
-    const msg = document.getElementById('msgLoginDocente');
-    if (msg) {
-      msg.textContent = 'Ingrese su PIN para volver a sincronizar con la nube (sus datos locales están a salvo).';
-      msg.classList.remove('hidden');
-    }
+    bloquearSesion('Sesión vencida. Ingrese nuevamente su contraseña para sincronizar.');
   });
 
   document.getElementById('formLoginFamilias').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ci = document.getElementById('famCi').value.trim();
     const fechaNac = document.getElementById('famFechaNac').value;
+    const codigoFamilia = document.getElementById('famCodigo').value.trim();
     const resBox = document.getElementById('resultadoConsultaFamilia');
     const btn = document.getElementById('btnConsultarFamilia');
 
@@ -376,7 +356,8 @@ function configurarLogin() {
     resBox.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">Cargando boletín individual...</p>';
 
     try {
-      const resp = await llamarServidor('consultarPortalEstudiante', { ci, fechaNac });
+      const resp = await llamarServidor('consultarPortalEstudiante', { ci, fechaNac, codigoFamilia });
+      if (panelFam.classList.contains('hidden')) return;
       if (!resp.ok) {
         cardLogin.classList.remove('max-w-4xl');
         cardLogin.classList.add('max-w-md');
@@ -394,25 +375,19 @@ function configurarLogin() {
           ${generarHtmlBoletinIndividual(resp.ficha)}
         `;
         document.getElementById('btnDescargarPdfFamilia')?.addEventListener('click', () => {
-          exportarFichaEstudiantePDF(resp.ficha, { ci, fechaNac });
+          exportarFichaEstudiantePDF(resp.ficha, { ci, fechaNac, codigoFamilia });
         });
       }
     } catch {
       resBox.innerHTML = '<p class="text-xs text-rose-600 font-bold text-center">Se requiere conexión a internet para consultar.</p>';
     } finally {
+      document.getElementById('famCodigo').value = '';
       btn.disabled = false;
       btn.textContent = 'Consultar Boletín';
     }
   });
 
-  document.getElementById('btnCerrarSesion').addEventListener('click', () => {
-    if (navigator.onLine && obtenerToken() && obtenerToken() !== 'local') {
-      llamarServidor('cerrarSesion').catch(() => {}); // invalida el token en el servidor
-    }
-    cerrarSesionDocente();
-    document.getElementById('loginPinDocente').value = '';
-    mostrarPantallaLogin();
-  });
+  document.getElementById('btnCerrarSesion').addEventListener('click', () => bloquearSesion());
 }
 
 async function arrancar() {
@@ -437,18 +412,30 @@ async function arrancar() {
   window.addEventListener('hashchange', verificarParametroQR);
   if (verificarParametroQR()) return;
 
-  // Los datos locales viven en IndexedDB: se cargan antes de dibujar cualquier pantalla.
-  await iniciarAlmacenamiento();
+  prepararAlmacenamientoSeguro();
+  window.addEventListener('beforeunload', e => { if (cambiosLocalesPendientesDeGuardar()) { e.preventDefault(); e.returnValue=''; } });
   window.addEventListener('almacenamiento-error', (ev) => {
-    alert('⚠️ No se pudo guardar en este dispositivo (' + ((ev.detail && ev.detail.mensaje) || 'sin espacio') + '). ' +
-      'Sincronice y descargue un respaldo ahora para no perder cambios.');
+    alert('No se pudo guardar localmente: ' + ((ev.detail && ev.detail.mensaje) || 'sin espacio') + '. No cierre la app; sincronice o descargue un respaldo.');
   });
-  // Otra pestaña guardó cambios: esta se actualiza.
-  window.addEventListener('almacenamiento-actualizado', () => {
-    if (obtenerToken()) refrescarTodasLasVistas();
-  });
-
   configurarLogin();
+  const motivo = sessionStorage.getItem('reg_motivo_bloqueo');
+  if (motivo) {
+    const msg = document.getElementById('msgLoginDocente');
+    msg.textContent = motivo; msg.classList.remove('hidden');
+    sessionStorage.removeItem('reg_motivo_bloqueo');
+  }
+  const comprobarInactividad = () => {
+    if (almacenamientoSeguroAbierto() && !bloqueando && Date.now()-ultimoUso >= INACTIVIDAD_MS)
+      bloquearSesion('Bloqueo automático por inactividad. Ingrese su contraseña.');
+  };
+  for (const evento of ['pointerdown','keydown','touchstart']) {
+    window.addEventListener(evento, () => { comprobarInactividad(); ultimoUso = Date.now(); }, { passive:true });
+  }
+  document.addEventListener('visibilitychange', comprobarInactividad);
+  setInterval(comprobarInactividad, 15000);
+}
+
+function inicializarInterfazDocente() {
   configurarMenuLateral();
   configurarInicio({ abrirConflictos: () => abrirModalConflictos(refrescarTodasLasVistas) });
 
@@ -462,7 +449,8 @@ async function arrancar() {
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
     btn.textContent = '⏳...';
-    const resp = await sincronizarTodoDesdeNube();
+    if (obtenerToken() === 'local') { bloquearSesion('Ingrese nuevamente la contraseña para sincronizar.'); return; }
+    const resp = await sincronizarTodoDesdeNube().catch(()=>({ok:false,error:'Error de conexión.'}));
     btn.textContent = '🔄 Sincronizar';
     if (!resp.ok && resp.error) {
       alert(resp.error);
@@ -479,7 +467,7 @@ async function arrancar() {
 
   window.addEventListener('online', async () => {
     if (obtenerToken() === 'local') {
-      window.dispatchEvent(new CustomEvent('sesion-expirada'));
+      bloquearSesion('Volvió la conexión. Ingrese la contraseña para sincronizar sus cambios.');
       return;
     }
     await procesarColaPendiente();
@@ -487,22 +475,7 @@ async function arrancar() {
   });
   window.addEventListener('offline', actualizarEstadoRed);
 
-  if (obtenerToken()) {
-    mostrarPantallaDocente();
-    refrescarTodasLasVistas();
-    if (navigator.onLine) {
-      const respInicial = await sincronizarTodoDesdeNube();
-      if (respInicial.sinSesion) {
-        window.dispatchEvent(new CustomEvent('sesion-expirada'));
-        return;
-      }
-      refrescarTodasLasVistas();
-      avisarPinPorDefecto(respInicial);
-      revisarConflictosPendientes();
-    }
-  } else {
-    mostrarPantallaLogin();
-  }
+
 }
 
 arrancar();

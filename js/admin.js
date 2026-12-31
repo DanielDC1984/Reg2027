@@ -1,7 +1,6 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerEstadoAlmacenamiento } from './storage.js';
-import { guardarVerificadorPin } from './seguridad.js';
-import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube } from './api.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
+import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube, esperarEnvios, haySesionNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
 import { esc, anioSugerido } from './utils.js';
@@ -31,6 +30,8 @@ export function inicializarModuloAdmin(callbackActualizar) {
   prepararInterfazAdmin();
   configurarLogo();
   configurarPortalFamilias();
+  configurarAccesosFamilia();
+  configurarRescates();
 }
 
 // Administración: tarjetas plegables (solo el título hasta tocarlas) y año de gestión sugerido.
@@ -91,6 +92,7 @@ export function renderizarTodoAdmin() {
   renderizarPeriodos(db, idColegioActivo);
   renderizarDimensiones(db, idColegioActivo);
   renderizarCursosYEstudiantes(db, idColegioActivo);
+  renderizarSelectorAccesos(db);
 }
 
 function renderizarListaColegios(db) {
@@ -269,6 +271,7 @@ function asignarEventosAdmin() {
   const btnJson = document.getElementById('btnRespaldoJson');
   if (btnJson) {
     btnJson.addEventListener('click', () => {
+      if (!confirm('El respaldo JSON contiene datos personales y no está cifrado. Guárdelo en una ubicación privada y segura. ¿Descargar?')) return;
       const db = obtenerDBLocal();
       const blob = new Blob([JSON.stringify({ version: 1, generado: new Date().toISOString(), db }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
@@ -317,14 +320,16 @@ function asignarEventosAdmin() {
         return alert('Necesitas conexión a internet para actualizar el PIN en la nube.');
       }
 
+      const pinActual = document.getElementById('txtPinActualAdmin').value.trim();
       const nuevoPin = document.getElementById('txtNuevoPinAdmin').value.trim();
       const confPin = document.getElementById('txtConfirmarPinAdmin').value.trim();
       const btn = document.getElementById('btnGuardarNuevoPin');
       const lbl = document.getElementById('lblPinActualizado');
 
-      if (nuevoPin.length < 4) {
-        return alert('El PIN debe tener al menos 4 caracteres.');
+      if (nuevoPin.length < 7 || nuevoPin.length > 128 || !/[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(nuevoPin) || !/[^A-Za-zÁÉÍÓÚáéíóúÑñ\s]/.test(nuevoPin)) {
+        return alert('Use entre 7 y 128 caracteres, con letras y números o símbolos.');
       }
+      if (!pinActual) return alert('Ingrese su contraseña actual.');
       if (nuevoPin !== confPin) {
         return alert('Los PIN ingresados no coinciden.');
       }
@@ -334,12 +339,17 @@ function asignarEventosAdmin() {
       if (lbl) lbl.classList.add('hidden');
 
       try {
-        const resp = await llamarServidor('cambiarPinDocente', { nuevoPin });
+        if (!await esperarEnvios()) return alert('No se confirmó el guardado local. Sincronice primero.');
+        const resp = await llamarServidor('cambiarPinDocente', { nuevoPin, pinActual });
         if (!resp.ok) {
           alert(resp.error || 'No se pudo cambiar el PIN.');
         } else {
           if (resp.token) guardarToken(resp.token);
-          await guardarVerificadorPin(nuevoPin);
+          try { await rotarClaveLocal(nuevoPin); }
+          catch {
+            formPin.reset();
+            return alert('La contraseña de la nube cambió, pero no se pudo cambiar la clave de la bóveda local. Conserve la contraseña anterior para abrir este dispositivo y actualizarla en el siguiente inicio.');
+          }
           formPin.reset();
           if (lbl) {
             lbl.classList.remove('hidden');
@@ -350,7 +360,7 @@ function asignarEventosAdmin() {
         alert('Error de conexión al intentar actualizar el PIN.');
       } finally {
         btn.disabled = false;
-        btn.textContent = '🔐 Actualizar PIN';
+        btn.textContent = '🔐 Actualizar contraseña';
       }
     });
   }
@@ -937,7 +947,7 @@ async function mostrarEstadoAlmacenamiento() {
   const lbl = document.getElementById('lblEstadoAlmacenamiento');
   if (!lbl) return;
   const e = await obtenerEstadoAlmacenamiento();
-  const donde = e.modo === 'idb' ? 'IndexedDB' : 'almacenamiento básico (límite ~5 MB)';
+  const donde = e.modo === 'seguro' ? 'IndexedDB cifrada (AES-GCM)' : e.modo === 'idb' ? 'IndexedDB heredada' : 'almacenamiento no habilitado';
   const uso = e.usadoMB !== null ? ` • usado ${e.usadoMB} MB de ${e.cuotaMB} MB` : '';
   const protegido = e.persistente === true ? ' • protegido contra borrado automático' : '';
   lbl.textContent = `Almacenamiento en este dispositivo: ${donde}${uso}${protegido} • Versión de la app: ${VERSION_APP}`;
@@ -1003,7 +1013,7 @@ async function configurarPortalFamilias() {
   chkActivo.addEventListener('change', sincronizarDependencia);
 
   const cargar = async () => {
-    if (!navigator.onLine) return mostrar('Sin conexión: no se pudo leer la configuración actual.', false);
+    if (!navigator.onLine || !haySesionNube()) return mostrar('Sin sesión de nube: no se pudo leer la configuración actual.', false);
     try {
       const resp = await llamarServidor('obtenerConfigPortal');
       if (resp.ok) {
@@ -1032,4 +1042,85 @@ async function configurarPortalFamilias() {
   });
 
   cargar();
+}
+
+function renderizarSelectorAccesos(db) {
+  const sel = document.getElementById('selectAccesoFamilia');
+  if (!sel) return;
+  const actual = sel.value;
+  sel.replaceChildren(new Option('-- Seleccione estudiante --', ''));
+  for (const e of db.estudiantes.filter(e=>String(e.ESTADO).toUpperCase()!=='RETIRADO').sort((a,b)=>String(a.APELLIDOS_NOMBRES).localeCompare(String(b.APELLIDOS_NOMBRES)))) {
+    const curso = db.cursos.find(c=>c.ID_CURSO===e.ID_CURSO);
+    sel.add(new Option(e.APELLIDOS_NOMBRES + (curso ? ' — '+curso.CURSO+' / '+curso.AREA : ''), e.ID_EST));
+  }
+  if ([...sel.options].some(o=>o.value===actual)) sel.value=actual;
+  else document.getElementById('estadoAccesoFamilia').textContent='';
+}
+function configurarAccesosFamilia() {
+  const sel = document.getElementById('selectAccesoFamilia');
+  const estado = document.getElementById('estadoAccesoFamilia');
+  const generar = document.getElementById('btnGenerarAccesoFamilia');
+  const revocar = document.getElementById('btnRevocarAccesoFamilia');
+  if (!sel || !estado || !generar || !revocar) return;
+  sel.addEventListener('change', ()=>{ estado.textContent=''; });
+  async function gestionar(rev) {
+    estado.textContent = '';
+    if (!sel.value) return estado.textContent='Seleccione un estudiante.';
+    if (!navigator.onLine) return estado.textContent='Necesita conexión a internet.';
+    if (!confirm(rev ? '¿Revocar el acceso de esta familia?' : '¿Generar un código nuevo? Cualquier código anterior quedará invalidado.')) return;
+    const idEst=sel.value; generar.disabled=revocar.disabled=sel.disabled=true;
+    try {
+      const r=await llamarServidor(rev?'revocarCodigoFamilia':'generarCodigoFamilia',{idEst});
+      if (!r.ok) estado.textContent=r.error||'No se pudo guardar.';
+      else if (rev) estado.textContent='Acceso revocado.';
+      else {
+        estado.textContent='Código individual: '+r.codigo+' ';
+        const copiar=document.createElement('button');
+        copiar.type='button'; copiar.className='text-indigo-700 font-bold underline';
+        copiar.textContent='Copiar';
+        copiar.addEventListener('click', async()=>{try { await navigator.clipboard.writeText(r.codigo); copiar.textContent='Copiado'; } catch { copiar.textContent='Seleccione el código para copiarlo.'; }});
+        estado.append(copiar);
+      }
+    } catch { estado.textContent='No se confirmó la operación. Si generó un código y perdió la respuesta, genérelo nuevamente.'; }
+    finally { generar.disabled=revocar.disabled=sel.disabled=false; }
+  }
+  generar.addEventListener('click',()=>gestionar(false));
+  revocar.addEventListener('click',()=>gestionar(true));
+  const consulta=document.getElementById('btnConsultarInformePrivado');
+  consulta?.addEventListener('click',async()=>{
+    const input=document.getElementById('txtRevocarInforme'); const lbl=document.getElementById('estadoRevocarInforme');
+    lbl.textContent='';
+    if (!input.value.trim() || !haySesionNube() || !navigator.onLine) return lbl.textContent='Ingrese el código y confirme su sesión en línea.';
+    consulta.disabled=true;
+    try {
+      const r=await llamarServidor('consultarInformeDocente',{cod:input.value});
+      if (!r.ok) return lbl.textContent=r.error||'No se pudo consultar.';
+      const d=r.datos;
+      lbl.style.whiteSpace='pre-line';
+      lbl.textContent=[r.revocado?'REVOCADO':'VIGENTE', 'Emitido: '+r.emitido, 'Estudiante: '+String(d.e||''), 'Curso: '+String(d.r||''), 'Promedio: '+String(d.p??''), ...(Array.isArray(d.s)?d.s.map(p=>String(p[0])+': '+String(p[1])+' pts. • Asistencia '+String(p[3]||'')):[]), r.historico?'Informe histórico: no se comprobó contra la nube con las reglas nuevas.':'Resumen registrado por el servidor.'].filter(Boolean).join('\n');
+    } catch { lbl.textContent='No se pudo consultar.'; }
+    finally{consulta.disabled=false;}
+  });
+  const boton=document.getElementById('btnRevocarInforme');
+  boton?.addEventListener('click',async()=>{
+    const input=document.getElementById('txtRevocarInforme'); const lbl=document.getElementById('estadoRevocarInforme');
+    if (!input.value.trim()) return lbl.textContent='Ingrese el código del informe.';
+    if (!navigator.onLine) return lbl.textContent='Necesita conexión a internet.';
+    if (!confirm('¿Revocar este informe? El QR dejará de indicar un registro vigente.')) return;
+    boton.disabled=true;
+    try { const r=await llamarServidor('revocarInforme',{cod:input.value}); lbl.textContent=r.ok?'Informe revocado.':r.error||'No se pudo revocar.'; if(r.ok) input.value=''; }
+    catch { lbl.textContent='No se confirmó la operación.'; }
+    finally { boton.disabled=false; }
+  });
+}
+function configurarRescates() {
+  const boton=document.getElementById('btnRescatesLocales');
+  const rescates=obtenerRescatesLocales();
+  if (!boton || !Object.keys(rescates).length) return;
+  boton.classList.remove('hidden');
+  boton.addEventListener('click',()=>{
+    if (!confirm('Estas copias contienen datos personales y se descargarán sin cifrar. Guárdelas en un lugar seguro. ¿Continuar?')) return;
+    const a=document.createElement('a'); const url=URL.createObjectURL(new Blob([JSON.stringify(rescates,null,2)],{type:'application/json'}));
+    a.href=url; a.download='rescates-locales-cuaderno.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
 }
