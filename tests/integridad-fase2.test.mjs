@@ -11,7 +11,7 @@ function preparar(){
   T.AuxGrupos=[{ID_GRUPO:'g1',ID_CURSO:'k1',ID_PERIODO:'p1',TITULO:'G',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'s1',titulo:'S1'},{id:'s2',titulo:'S2'}])},
     {ID_GRUPO:'g2',ID_CURSO:'k2',ID_PERIODO:'p1',TITULO:'G2',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'s3',titulo:'S3'}])}];
   T.AsesorAreas=[{ID_AREA_ASESOR:'ar1',ID_CURSO:'k1',NOMBRE:'MAT',SIGLA:'MAT',ORDEN:1}];
-  const s=crearServidor({tablas:T,propiedades:{PIN_DOCENTE:clave}});
+  const s=crearServidor({tablas:T,propiedades:{PIN_DOCENTE:clave},ahora:'2027-06-15'});
   const token=s.llamar({action:'iniciarSesion',pin:clave}).token;
   const enviar=(action,data={})=>s.llamar({action,token,...data});
   return {s,T,enviar,token};

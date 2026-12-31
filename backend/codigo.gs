@@ -1548,7 +1548,10 @@ function guardarEntidadValidada(ss,tabla,fila) {
   }
   return upsertFila(ss,tabla,id,fila);
 }
-function validarNotaFila(tabla,it,ctx) {
+function hoyAsistenciaBolivia() {
+  return Utilities.formatDate(new Date(), 'America/La_Paz', 'yyyy-MM-dd');
+}
+function validarNotaFila(tabla,it,ctx,hoyAsis) {
   const forma=validarForma(tabla,it); if(!forma.ok) return forma;
   const est=ctx.buscar('Estudiantes',it.ID_EST);
   if(!est) return errorDatos(tabla,'estudiante inexistente o eliminado.');
@@ -1582,6 +1585,7 @@ function validarNotaFila(tabla,it,ctx) {
   if(tabla==='Asistencia') {
     if(!fechaEstricta(it.FECHA)||!['','P','F','R','L'].includes(it.ESTADO)) return errorDatos(tabla,'fecha o estado de asistencia inválido.');
     limpio.FECHA=fechaEstricta(it.FECHA);
+    if(it.ESTADO!=='' && limpio.FECHA>(hoyAsis||hoyAsistenciaBolivia())) return errorDatos(tabla,'no se permite registrar asistencia de una fecha futura ('+limpio.FECHA+'). Sólo se permite eliminar registros existentes.');
   } else {
     const campos=tabla==='AsesorNotas'?['T1','T2','T3','T4']:['NOTA'];
     if(!campos.some(c=>Object.prototype.hasOwnProperty.call(it,c))) return errorDatos(tabla,'falta el valor de la nota.');
@@ -1596,8 +1600,9 @@ function validarNotaFila(tabla,it,ctx) {
 function validarLoteIntegridad(ss,tabla,items) {
   if(items.length>MAX_FILAS_RESPALDO) return errorDatos(tabla,'lote demasiado grande.');
   const ctx=contextoIntegridad(ss), resultado=[], vistos=new Set();
+  const hoyAsis=tabla==='Asistencia'?hoyAsistenciaBolivia():null;
   for(let i=0;i<items.length;i++) {
-    const v=validarNotaFila(tabla,items[i],ctx);
+    const v=validarNotaFila(tabla,items[i],ctx,hoyAsis);
     if(!v.ok) return {ok:false,error:'Fila '+(i+1)+': '+v.error};
     const k=CONFIG_LOTES[tabla].claves.map(c=>valorClave(c,v.item[c])).join('__');
     if(vistos.has(k)) return errorDatos(tabla,'registro repetido en el mismo lote.');
@@ -1749,6 +1754,7 @@ function validarRespaldo(db) {
     if(subs.has(k)) return errorDatos('AuxGrupos','subcriterio repetido entre rúbricas.');
     subs.add(k);
   }
+  const hoyAsis=hoyAsistenciaBolivia();
   const mismoCurso=(est,ref)=>est&&ref&&String(est.ID_CURSO).trim()===String(ref.ID_CURSO).trim();
   for(const clave of ['Calificaciones','Asistencia','AuxNotas','AsesorNotas']) {
     const limpias=[];
@@ -1758,7 +1764,7 @@ function validarRespaldo(db) {
       // Compatibilidad: descartar huérfanos históricos; nunca ocultar notas de otro curso.
       if(!est||!ref) {descartados[clave]=(descartados[clave]||0)+1;continue;}
       if(!mismoCurso(est,ref)) return errorDatos(clave,'registro asociado a otro curso.');
-      const v=validarNotaFila(clave,f,ctx);
+      const v=validarNotaFila(clave,f,ctx,hoyAsis);
       if(!v.ok) return v;
       limpias.push(v.item);
     }

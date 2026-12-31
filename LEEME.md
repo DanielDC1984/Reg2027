@@ -7,8 +7,9 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
-## Fase 2 — integridad de datos (v3)
+## Fase 2 — integridad de datos (v4)
 
+- Registro de asistencia limitado a hoy y días pasados (hora de Bolivia); fechas futuras visibles y bloqueadas, con opción de borrar registros futuros existentes. También se valida en el servidor y en la restauración.
 - Indicador de sincronización no modal con pendientes y rechazos; motivo visible en Respaldos; navegación de grilla ajustada a encabezados y columnas fijas.
 - Validación centralizada de notas, asistencia, referencias e importación; lotes inválidos se rechazan antes de escribir. Puntaje directo según dimensión; ponderado, extracurricular y auxiliares/Asesoría, 0–100.
 - Para evitar que cambios antiguos resuciten registros, la hoja privada `17_CONTROL_BORRADOS` conserva identificadores y versiones de borrados. No editarla ni eliminarla. El cliente descarga las versiones, pero no agrega notas ficticias.

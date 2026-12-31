@@ -11,7 +11,7 @@ const nuevo = () => {
     {ID_GRUPO:'gX',ID_CURSO:'k1',ID_PERIODO:'p1',TITULO:'A',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'SUB_A',titulo:'A'}])},
     {ID_GRUPO:'gY',ID_CURSO:'k1',ID_PERIODO:'p1',TITULO:'B',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'SUB_B',titulo:'B'}])}
   ];
-  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
+  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' }, ahora:'2027-06-15' });
   s.token = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
   s.enviar = (action, extra) => s.llamar({ action, token: s.token, ...extra });
   return s;

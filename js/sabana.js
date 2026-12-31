@@ -1,11 +1,12 @@
 import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { validarEntradaNota } from './validacion-notas.js';
-import { generarId, DIAS_SEMANA, esModoPonderado } from './config.js';
+import { generarId, esModoPonderado } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 import { exportarSabanaExcel, exportarSabanaPDF, exportarBoletinAnualPDF } from './exportadores.js';
-import { hoyLocal, fechaIsoLocal, esc } from './utils.js';
+import { hoyLocal, esc } from './utils.js';
+import { hoyAsistenciaBolivia, permiteAsistencia, siguienteAsistencia, obtenerFechasSemanaCurso } from './asistencia-fechas.js';
 
 let estadoSabana = {
   mostrarAsistencia: true,
@@ -17,7 +18,6 @@ let estadoSabana = {
   busqueda: ''
 };
 
-const CICLO_ASISTENCIA = ['', 'P', 'F', 'R', 'L'];
 const COLORES_ASISTENCIA = {
   '': 'bg-white text-slate-400 border-slate-200',
   'P': 'bg-emerald-100 text-emerald-800 border-emerald-300',
@@ -406,31 +406,6 @@ function actualizarSelectoresDependientesSabana() {
   renderizarGrillaSabana();
 }
 
-function obtenerFechasSemanaCurso(diasCursoStr, offsetSemanas = 0) {
-  const mapaIndice = { LUN: 1, MAR: 2, MIE: 3, JUE: 4, VIE: 5, SAB: 6 };
-  const diasPermitidos = String(diasCursoStr || 'LUN,MIE,VIE')
-    .split(',')
-    .map(d => d.trim())
-    .filter(d => mapaIndice[d]);
-
-  const hoy = new Date();
-  const diaActual = hoy.getDay() === 0 ? 7 : hoy.getDay();
-  const lunesBase = new Date(hoy);
-  lunesBase.setDate(hoy.getDate() - (diaActual - 1) + (offsetSemanas * 7));
-
-  return diasPermitidos.map(cod => {
-    const fecha = new Date(lunesBase);
-    fecha.setDate(lunesBase.getDate() + (mapaIndice[cod] - 1));
-    const iso = fechaIsoLocal(fecha);
-    const infoDia = DIAS_SEMANA.find(x => x.id === cod);
-    return {
-      codigo: cod,
-      label: mayus(`${infoDia ? infoDia.label : cod} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`),
-      fecha: iso
-    };
-  });
-}
-
 function construirCeldaSubcolumnaActividad(act, esExtra = false, activaBadge = '') {
   const tituloMayus = mayus(act.TITULO);
   const bgClass = esExtra
@@ -562,7 +537,9 @@ export function renderizarGrillaSabana(focoDestino = null) {
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
   const calculo = calcularRendimientoPeriodo(db, idCol, idCur, idPer);
   const resumenAnual = estadoSabana.mostrarResumen ? calcularResumenAnualCurso(db, idCol, idCur) : null;
-  const fechasSemana = obtenerFechasSemanaCurso(curso?.DIAS_CLASE, estadoSabana.offsetSemanas);
+  const instanteAsis = new Date();
+  const hoyAsis = hoyAsistenciaBolivia(instanteAsis);
+  const fechasSemana = obtenerFechasSemanaCurso(curso?.DIAS_CLASE, estadoSabana.offsetSemanas, instanteAsis);
 
   const lblSem = document.getElementById('lblSemanaSabana');
   if (fechasSemana.length) {
@@ -615,14 +592,16 @@ export function renderizarGrillaSabana(focoDestino = null) {
   if (estadoSabana.mostrarAsistencia && fechasSemana.length) {
     thGrupos += `<th colspan="${fechasSemana.length}" class="bg-sky-900 text-sky-100 py-1 px-2 text-center border-r border-sky-700 uppercase">ASISTENCIA SEMANAL</th>`;
     fechasSemana.forEach(f => {
+      const futura = f.fecha > hoyAsis;
+      const actual = f.fecha === hoyAsis;
       thSubcolumnas += `
-        <th class="bg-sky-800 text-white py-1 px-1 text-center text-[10px] border-r border-sky-700 min-w-[52px] align-bottom pb-1.5 uppercase">
+        <th class="${actual ? 'bg-emerald-700' : futura ? 'bg-slate-700' : 'bg-sky-800'} text-white py-1 px-1 text-center text-[10px] border-r border-sky-700 min-w-[52px] align-bottom pb-1.5 uppercase">
           <div class="flex flex-col items-center justify-between h-[82px]">
-            <button data-asis-todos-fecha="${f.fecha}" title="Marcar todos Presentes en ${f.label}"
-              class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[9px] leading-none shadow-xs">
+            <button type="button" data-asis-todos-fecha="${f.fecha}" ${futura ? 'disabled' : ''} title="${futura ? 'Fecha futura: no se puede registrar asistencia' : 'Marcar todos Presentes en '+f.label}"
+              class="${futura ? 'bg-slate-300 opacity-60' : 'bg-emerald-500 hover:bg-emerald-400'} text-slate-950 font-black px-1.5 py-0.5 rounded text-[9px] leading-none shadow-xs">
               ✓P
             </button>
-            <span class="leading-tight">${f.label}</span>
+            <span class="leading-tight">${f.label}${actual ? ' · HOY' : futura ? ' · FUTURO' : ''}</span>
           </div>
         </th>
       `;
@@ -771,11 +750,15 @@ export function renderizarGrillaSabana(focoDestino = null) {
       fechasSemana.forEach(f => {
         const estAsis = mapaAsis.get(`${est.ID_EST}__${f.fecha}`) || '';
         const clsColor = COLORES_ASISTENCIA[estAsis] || COLORES_ASISTENCIA[''];
+        const futura = f.fecha > hoyAsis;
+        const borrarFutura = futura && !!estAsis;
         celdas += `
-          <td class="py-0.5 px-1 text-center border-r border-slate-200 bg-sky-50/30">
-            <button data-asis-est="${esc(est.ID_EST)}" data-asis-fecha="${f.fecha}"
-              class="w-8 h-6 rounded border text-[11px] font-black transition ${clsColor}">
-              ${estAsis || '·'}
+          <td class="py-0.5 px-1 text-center border-r border-slate-200 ${futura ? 'bg-slate-100' : f.fecha===hoyAsis ? 'bg-emerald-50' : 'bg-sky-50/30'}">
+            <button type="button" data-asis-est="${esc(est.ID_EST)}" data-asis-fecha="${f.fecha}" ${borrarFutura ? 'data-asis-borrar-futura="1"' : ''}
+              ${futura && !borrarFutura ? 'disabled' : ''}
+              title="${borrarFutura ? 'Eliminar asistencia futura registrada por error' : futura ? 'Fecha futura: registro bloqueado' : 'Cambiar asistencia'}"
+              class="w-8 h-6 rounded border text-[11px] font-black transition ${clsColor} ${futura && !borrarFutura ? 'opacity-60' : ''}">
+              ${borrarFutura ? esc(estAsis)+'×' : esc(estAsis || '·')}
             </button>
           </td>
         `;
@@ -1110,6 +1093,7 @@ function asignarEventosSabana() {
     const btnTodosP = e.target.closest('[data-asis-todos-fecha]');
     if (btnTodosP) {
       const fecha = btnTodosP.dataset.asisTodosFecha;
+      if (!permiteAsistencia(fecha, 'P')) { renderizarGrillaSabana(); mostrarToastSabana('No se puede registrar asistencia en una fecha futura o inválida.','error'); return; }
       const estsCurso = db.estudiantes.filter(st => st.ID_CURSO === idCur && st.ESTADO !== 'RETIRADO');
       if (!estsCurso.length) return;
 
@@ -1385,9 +1369,14 @@ function asignarEventosSabana() {
         a => a.ID_EST === idEst && a.ID_CURSO === idCur && a.FECHA === fecha
       );
       const actual = idxExist >= 0 ? db.asistencia[idxExist].ESTADO : '';
-      const siguiente = CICLO_ASISTENCIA[(CICLO_ASISTENCIA.indexOf(actual) + 1) % CICLO_ASISTENCIA.length];
-
-      if (idxExist >= 0) {
+      const borrarFutura = btnAsis.dataset.asisBorrarFutura === '1';
+      if (fecha > hoyAsistenciaBolivia() && !borrarFutura) { renderizarGrillaSabana(); return; }
+      const siguiente = borrarFutura ? (actual ? '' : null) : siguienteAsistencia(fecha, actual);
+      if (siguiente === null || !permiteAsistencia(fecha, siguiente)) return;
+      // En una fecha futura el botón marcado con × sólo permite eliminar.
+      if (borrarFutura && siguiente === '') {
+        if (idxExist >= 0) db.asistencia.splice(idxExist, 1);
+      } else if (idxExist >= 0) {
         db.asistencia[idxExist].ESTADO = siguiente;
       } else {
         db.asistencia.push({ ID_EST: idEst, ID_CURSO: idCur, FECHA: fecha, ESTADO: siguiente });
@@ -1395,6 +1384,8 @@ function asignarEventosSabana() {
       guardarDBLocal(db);
       btnAsis.textContent = siguiente || '·';
       btnAsis.className = `w-8 h-6 rounded border text-[11px] font-black transition ${COLORES_ASISTENCIA[siguiente] || COLORES_ASISTENCIA['']}`;
+      if (borrarFutura) delete btnAsis.dataset.asisBorrarFutura;
+      if (fecha > hoyAsistenciaBolivia()) { btnAsis.disabled = true; btnAsis.title = 'Fecha futura: registro bloqueado'; btnAsis.classList.add('opacity-60'); }
       await enviarConRespaldoOffline('guardarAsistenciaLote', {
         registros: [{ ID_EST: idEst, ID_CURSO: idCur, FECHA: fecha, ESTADO: siguiente }]
       });

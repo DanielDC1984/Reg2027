@@ -30,7 +30,7 @@ ventana.addEventListener('conflictos-notas', () => { avisos++; });
 const usar = (d) => { actual = discos[d]; };
 async function reiniciar() {
   discos.A.clear(); discos.B.clear(); avisos = 0; red.enLinea = true;
-  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
+  servidor = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' }, ahora:'2027-06-15' });
   for (const d of ['A', 'B']) {
     usar(d);
     storage.guardarToken((await api.iniciarSesionServidor('Prueba-Docente-27')).token);

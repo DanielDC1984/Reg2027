@@ -44,11 +44,9 @@ function hojaFalsa(nombre, cols, filas, estado) {
   };
 }
 
-function formatearFecha(d, patron) {
-  const p = n => String(n).padStart(2, '0');
-  return patron
-    .replace('yyyy', d.getFullYear()).replace('MM', p(d.getMonth() + 1)).replace('dd', p(d.getDate()))
-    .replace('HH', p(d.getHours())).replace('mm', p(d.getMinutes()));
+function formatearFecha(d, patron, tz) {
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));
+  return patron.replace('yyyy',p.year).replace('MM',p.month).replace('dd',p.day).replace('HH',p.hour).replace('mm',p.minute);
 }
 
 export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = {}) {
@@ -64,8 +62,9 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
 
   // Si se indica 'ahora' (p. ej. '2027-06-15'), el servidor cree que hoy es ese día.
   const RealDate = Date;
+  const instante = ahora && (/^\d{4}-\d{2}-\d{2}$/.test(ahora) ? ahora+'T12:00:00-04:00' : ahora);
   const FechaServidor = ahora
-    ? class extends RealDate { constructor(...a) { if (a.length === 0) super(`${ahora}T12:00:00`); else super(...a); } static now() { return new RealDate(`${ahora}T12:00:00`).getTime(); } }
+    ? class extends RealDate { constructor(...a) { if (a.length === 0) super(instante); else super(...a); } static now() { return new RealDate(instante).getTime(); } }
     : RealDate;
 
   const ctx = {
@@ -77,7 +76,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
       computeDigest: (_alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt)).digest()),
       computeHmacSha256Signature: (txt, clave) => Array.from(crypto.createHmac('sha256', String(clave)).update(String(txt)).digest()),
       base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString('base64url'),
-      formatDate: (d, _tz, patron) => formatearFecha(d, patron)
+      formatDate: (d, tz, patron) => formatearFecha(d, patron, tz)
     },
     CacheService: { getScriptCache: () => ({
       get: k => (cache.has(k) ? cache.get(k) : null),

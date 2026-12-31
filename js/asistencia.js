@@ -2,7 +2,8 @@ import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { calcularAsistenciaPeriodo } from './calculos.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { exportarAsistenciaExcel, exportarAsistenciaPDF } from './exportadores.js';
-import { hoyLocal, esc } from './utils.js';
+import { esc } from './utils.js';
+import { hoyAsistenciaBolivia, permiteAsistencia, fechaAsistenciaValida } from './asistencia-fechas.js';
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -14,7 +15,7 @@ function formatearFechaCorta(iso) {
 }
 
 export function inicializarModuloAsistencia() {
-  const hoy = hoyLocal();
+  const hoy = hoyAsistenciaBolivia();
   document.getElementById('asisFechaPase').value = hoy;
 
   asignarEventosAsistencia();
@@ -61,7 +62,7 @@ function actualizarCursosYPeriodosAsistencia() {
   if (perActual && periodos.some(p => p.ID_PERIODO === perActual)) {
     selPer.value = perActual;
   } else if (periodos.length) {
-    const hoy = hoyLocal();
+    const hoy = hoyAsistenciaBolivia();
     const vigente = periodos.find(p => hoy >= p.FECHA_INICIO && hoy <= p.FECHA_FIN);
     selPer.value = vigente ? vigente.ID_PERIODO : periodos[0].ID_PERIODO;
   }
@@ -74,6 +75,15 @@ export function renderizarVistaAsistencia() {
   const idCur = document.getElementById('asisSelectCurso').value;
   const idPer = document.getElementById('asisSelectPeriodo').value;
   const fechaPase = document.getElementById('asisFechaPase').value;
+  const hoy = hoyAsistenciaBolivia();
+  const futura = fechaAsistenciaValida(fechaPase) && fechaPase > hoy;
+  const habilitada = !!idCur && permiteAsistencia(fechaPase, 'P');
+  const aviso = document.getElementById('avisoFechaAsistencia');
+  aviso.textContent = futura ? 'Fecha futura: sólo se pueden eliminar registros existentes.' : fechaPase===hoy ? 'Hoy · Hora de Bolivia' : !fechaAsistenciaValida(fechaPase) ? 'Seleccione una fecha válida.' : '';
+  aviso.hidden = !aviso.textContent;
+  const masivo = document.getElementById('btnTodosPresentes');
+  masivo.disabled = !habilitada;
+  masivo.classList.toggle('opacity-60', !habilitada);
 
   const tbodyPase = document.getElementById('tbodyPaseAsistencia');
   const theadHist = document.getElementById('theadHistorialAsistencia');
@@ -105,7 +115,7 @@ export function renderizarVistaAsistencia() {
       const cls = activo
         ? `${colorActivo} text-white font-black shadow-xs`
         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold';
-      return `<button type="button" data-pase-est="${esc(est.ID_EST)}" data-pase-val="${cod}" class="px-2.5 py-1 rounded-lg text-xs transition ${cls}">${label}</button>`;
+      return `<button type="button" data-pase-est="${esc(est.ID_EST)}" data-pase-val="${cod}" ${habilitada ? '' : 'disabled'} class="px-2.5 py-1 rounded-lg text-xs transition ${cls} ${habilitada ? '' : 'opacity-60'}">${label}</button>`;
     };
 
     return `
@@ -117,6 +127,7 @@ export function renderizarVistaAsistencia() {
           ${btnEstado('F', 'F', 'bg-rose-600')}
           ${btnEstado('R', 'R', 'bg-amber-500')}
           ${btnEstado('L', 'L', 'bg-sky-600')}
+          ${futura && estado ? `<button type="button" data-pase-est="${esc(est.ID_EST)}" data-pase-val="" title="Eliminar asistencia futura" aria-label="Eliminar asistencia futura" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">×</button>` : ''}
         </td>
       </tr>
     `;
@@ -186,7 +197,7 @@ function asignarEventosAsistencia() {
     const db = obtenerDBLocal();
     const idCur = document.getElementById('asisSelectCurso').value;
     const fecha = document.getElementById('asisFechaPase').value;
-    if (!idCur || !fecha) return;
+    if (!idCur || !permiteAsistencia(fecha, 'P')) { renderizarVistaAsistencia(); return; }
 
     const estudiantes = db.estudiantes.filter(e => e.ID_CURSO === idCur && e.ESTADO !== 'RETIRADO');
     const lote = [];
@@ -212,12 +223,16 @@ function asignarEventosAsistencia() {
     const val = e.target.dataset.paseVal;
     const idCur = document.getElementById('asisSelectCurso').value;
     const fecha = document.getElementById('asisFechaPase').value;
+    if (!idCur || !permiteAsistencia(fecha, val)) { renderizarVistaAsistencia(); return; }
 
     const db = obtenerDBLocal();
     const idx = db.asistencia.findIndex(
       a => a.ID_EST === idEst && a.ID_CURSO === idCur && a.FECHA === fecha
     );
-    if (idx >= 0) db.asistencia[idx].ESTADO = val;
+    if (val === '') {
+      if (idx < 0) return;
+      db.asistencia.splice(idx, 1);
+    } else if (idx >= 0) db.asistencia[idx].ESTADO = val;
     else db.asistencia.push({ ID_EST: idEst, ID_CURSO: idCur, FECHA: fecha, ESTADO: val });
 
     guardarDBLocal(db);

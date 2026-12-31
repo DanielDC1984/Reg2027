@@ -1,5 +1,16 @@
 # Cuaderno Pedagógico Digital 2027 — Fase 2: integridad de datos
 
+## Corrección v4 — asistencia de fechas futuras
+
+- Sábana semanal y Pase de Lista Diario usan el día civil de Bolivia (America/La_Paz), incluso en dispositivos con otra zona horaria; las semanas pueden cruzar el cambio de año sin adelantar el día.
+- Las columnas futuras permanecen visibles, en gris; el día actual de clase se marca HOY en verde. Los botones individuales y masivos de fechas futuras quedan deshabilitados. Si había una asistencia futura, el botón de la sábana muestra su estado con × y, en el pase diario, aparece un botón ×: permiten eliminar únicamente ese registro. La fecha del pase diario puede seleccionarse para revisar y borrar esos registros, pero no para marcarlos. No se modifica nada automáticamente.
+- Las fechas anteriores y el día actual aceptan el registro normal. Si la aplicación permanece abierta durante la medianoche, vuelva a abrir el módulo o recargue para actualizar los controles visuales.
+- El servidor valida con su propio reloj en Bolivia: ningún estado P/F/R/L futuro se acepta, aun cuando el cliente esté desactualizado. Los lotes inválidos no escriben ninguna fila; el borrado explícito mantiene el control de conflictos.
+- Un respaldo que contiene estados de asistencia futuros se rechaza sin escribir ni descartar filas. Conserve el original y revise una copia antes de restaurarlo; no se eliminan registros existentes durante la actualización.
+- **Instalación:** descargue primero respaldo e historial de rechazos; actualice Apps Script y cree una nueva versión de la misma implementación. Publique la web del ZIP, recargue todos los dispositivos y sincronice.
+- **Prueba:** en una copia de ensayo, seleccione el día siguiente; verifique bloqueo individual y de «Todos presentes» tanto en Sábana como en Pase diario. Registre y modifique asistencia de hoy y de ayer; compruebe en Google Sheets. Si tiene un registro futuro previo, elimínelo manualmente desde × mientras siga siendo futuro, sincronice y compruebe su desaparición. Si el día ya llegó y la marca era errónea, cicle el estado en la Sábana hasta dejarlo vacío.
+- Versión de esta entrega: `2027-fase2-integridad-v4` (GitHub Actions puede reemplazar la etiqueta por fecha y commit).
+
 ## Corrección v3 — rechazo al guardar o borrar notas
 
 **Causa identificada:** el formulario guarda `DIRECTO_PESO` para «Directo sobre peso», pero el servidor anterior validaba `DIRECTO`, no el valor real del formulario. El mensaje «Calificaciones: modo de evaluación inválido» es consecuencia de esa incompatibilidad, no de una nota necesariamente incorrecta.
@@ -7,7 +18,7 @@
 - Se aceptan `DIRECTO_PESO`, el alias histórico `DIRECTO` y el modo histórico vacío como directo. Se mantiene `PONDERADO_100` y su escala de 0 a 100. Se rechazan modos desconocidos y notas fuera de rango. Cliente y servidor interpretan ambos modos de la misma manera.
 - No es necesario modificar las dimensiones de Google Sheets ni migrar sus valores. La actualización no reescribe notas históricas.
 - **Si tienes operaciones rechazadas:** descarga el respaldo y el historial antes de instalar. Actualiza primero el código de Apps Script y crea una nueva versión de la misma implementación; después publica la web actualizada. Sincroniza y verifica cada celda afectada con las notas originales. Si hubo varios cambios en una celda, verifica el último valor deseado y reingresa solo lo que realmente falte, sin sobrescribir cambios posteriores. No reenvíes todo el JSON en bloque.
-- Versión de esta entrega: `2027-fase2-integridad-v3` (GitHub Actions puede reemplazar la etiqueta por fecha y commit).
+- Versión de esta corrección anterior: `2027-fase2-integridad-v3` (GitHub Actions puede reemplazar la etiqueta por fecha y commit).
 
 ## Corrección v2 — avisos y navegación de la sábana
 
@@ -15,7 +26,7 @@
 - No se reenvían automáticamente los rechazos históricos. Antes de actualizar, descarga un respaldo JSON y el historial de operaciones rechazadas; si tienes cambios sin guardar en la nube, revisa su motivo y repítelos únicamente cuando hayas confirmado los datos. No borres el historial ni el almacenamiento.
 - Los fallos internos de servidor en los que no se puede confirmar el guardado quedan en la cola para reintentar; no se clasifican como rechazos permanentes. Se mantienen las validaciones de relaciones y rangos; se reconoce el modo directo histórico vacío y se permite borrar una nota con referencias válidas aunque la dimensión tenga un límite inválido.
 - La navegación por flechas, Enter y Tab ajusta el desplazamiento a los encabezados y columnas fijas. La celda activa no debe quedar tapada al subir, bajar o moverse lateralmente, tanto en Sábana como en Asesoría.
-- Actualiza el código GS y la web del ZIP, con la misma implementación y sin cambiar la contraseña. La versión de la aplicación es `2027-fase2-integridad-v3` (GitHub Actions puede reemplazar la etiqueta por fecha y commit). Comprueba que la actualización se cargue antes de probar.
+- Actualiza el código GS y la web del ZIP, con la misma implementación y sin cambiar la contraseña. La versión de la aplicación es `2027-fase2-integridad-v4` (GitHub Actions puede reemplazar la etiqueta por fecha y commit). Comprueba que la actualización se cargue antes de probar.
 - Si aparecen nuevos rechazos después de esta corrección, consulta «Último motivo» en Respaldos o el campo `error` del JSON. Facilita solamente ese texto, sin datos personales de estudiantes.
 
 ## 1. Qué cambia
