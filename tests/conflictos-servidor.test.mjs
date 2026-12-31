@@ -4,7 +4,14 @@ import { crearServidor } from './helpers/servidor-falso.mjs';
 import { tablasBase } from './helpers/datos.mjs';
 
 const nuevo = () => {
-  const s = crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
+  const T=tablasBase();
+  T.AsesorAreas=[{ID_AREA_ASESOR:'ar1',ID_CURSO:'k1',NOMBRE:'MAT',SIGLA:'MAT',ORDEN:1}];
+  T.AuxGrupos=[
+    {ID_GRUPO:'g1',ID_CURSO:'k1',ID_PERIODO:'p1',TITULO:'Rúbrica',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'SUB_1',titulo:'S'}])},
+    {ID_GRUPO:'gX',ID_CURSO:'k1',ID_PERIODO:'p1',TITULO:'A',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'SUB_A',titulo:'A'}])},
+    {ID_GRUPO:'gY',ID_CURSO:'k1',ID_PERIODO:'p1',TITULO:'B',TIPO_CALCULO:'SUMA',SUBCRITERIOS_JSON:JSON.stringify([{id:'SUB_B',titulo:'B'}])}
+  ];
+  const s = crearServidor({ tablas: T, propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
   s.token = s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
   s.enviar = (action, extra) => s.llamar({ action, token: s.token, ...extra });
   return s;

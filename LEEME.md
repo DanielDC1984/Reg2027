@@ -7,6 +7,14 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
+## Fase 2 — integridad de datos (v1)
+
+- Validación centralizada de notas, asistencia, referencias e importación; lotes inválidos se rechazan antes de escribir. Puntaje directo según dimensión; ponderado, extracurricular y auxiliares/Asesoría, 0–100.
+- Para evitar que cambios antiguos resuciten registros, la hoja privada `17_CONTROL_BORRADOS` conserva identificadores y versiones de borrados. No editarla ni eliminarla. El cliente descarga las versiones, pero no agrega notas ficticias.
+- Las operaciones rechazadas se conservan localmente, en el registro disponible en Administración → Respaldos. El archivo de exportación contiene datos privados; no se reenvía automáticamente.
+- Restauración: valida primero, crea copia en Drive, revierte escrituras ante errores recuperables, y bloquea la aplicación si la recuperación queda incompleta. La revisión nueva evita reaplicar colas de dispositivos desactualizados. Las notas y reglas familiares de la Fase 1 no cambian.
+- Véase `ACTUALIZACION_FASE2.md` para instalación, recuperación y limitaciones. No se modifican directamente las hojas de producción ni la contraseña.
+
 ## Seguridad — Fase 1 (familias y Asesoría v3)
 - No hay PIN predeterminado ni recuperación con una clave pública. Se exige una contraseña de 7 a 128 caracteres que incluya letras y un número o símbolo. Conviene utilizar una frase única de 12 o más caracteres; 7 es el mínimo admitido, no la longitud recomendada.
 - El servidor guarda una huella SHA-256 con sal de la credencial (no la contraseña en texto claro). No es un servicio de identidad ni un KDF de contraseñas de servidor especializado. El propietario configura/restablece la credencial desde el editor; consulta la guía de actualización.

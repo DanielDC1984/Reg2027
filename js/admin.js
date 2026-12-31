@@ -1,5 +1,5 @@
 import { DIAS_SEMANA, generarId } from './config.js';
-import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
+import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerConflictos, obtenerErroresCola, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube, esperarEnvios, haySesionNube } from './api.js';
 import { analizarRespaldo } from './respaldo.js';
 import { describirCascada, aplicarCascadaLocal } from './cascada.js';
@@ -32,6 +32,7 @@ export function inicializarModuloAdmin(callbackActualizar) {
   configurarPortalFamilias();
   configurarAccesosFamilia();
   configurarRescates();
+  configurarRechazos();
 }
 
 // Administración: tarjetas plegables (solo el título hasta tocarlas) y año de gestión sugerido.
@@ -310,6 +311,7 @@ function asignarEventosAdmin() {
   configurarRestauracion();
 
   mostrarEstadoAlmacenamiento();
+  mostrarRechazos();
 
   // Cambiar PIN de Acceso Docente
   const formPin = document.getElementById('formCambiarPinDocente');
@@ -883,7 +885,7 @@ function configurarRestauracion() {
     const pendientes = obtenerColaOffline().length;
     lblArchivo.textContent = `Archivo: ${archivo.name}` +
       (resultado.generado ? ` • generado el ${new Date(resultado.generado).toLocaleString()}` : '') +
-      (pendientes ? ` • ${pendientes} cambio(s) pendiente(s) se descartarán` : '');
+      (pendientes ? ` • ${pendientes} cambio(s) pendiente(s): sincronice antes de restaurar` : '');
     tbody.innerHTML = resultado.resumen.map(r => `
       <tr class="border-t border-amber-200 ${r.actual !== r.enRespaldo ? 'font-bold text-amber-900' : 'text-slate-600'}">
         <td class="py-0.5">${esc(r.etiqueta)}</td>
@@ -905,6 +907,8 @@ function configurarRestauracion() {
   btnConfirmar.addEventListener('click', async () => {
     if (!analisis) return;
     if (!navigator.onLine) return alert('Necesita conexión a internet para restaurar.');
+    await esperarEnvios();
+    if (obtenerColaOffline().length || obtenerConflictos().length) return alert('Sincronice todos los cambios y resuelva los conflictos antes de restaurar.');
 
     const mostrar = (texto, ok) => {
       lblResultado.textContent = texto;
@@ -915,12 +919,10 @@ function configurarRestauracion() {
     try {
       const resp = await llamarServidor('restaurarRespaldo', { db: analisis.db });
       if (!resp.ok) {
-        mostrar(resp.error || 'No se pudo restaurar. No se modificó nada.', false);
+        mostrar(resp.error || 'No se pudo confirmar la restauración. Revise el estado antes de reintentar.', false);
         return;
       }
-      // Los cambios pendientes anteriores ya no aplican: se descartan y se baja lo restaurado.
-      guardarColaOffline([]);
-      guardarConflictos([]);   // los conflictos anteriores ya no aplican a los datos restaurados
+      // No descartar operaciones que hayan llegado durante la restauración: se archivan si pertenecen a otra revisión.
       const sync = await sincronizarTodoDesdeNube();
       renderizarTodoAdmin();
       if (onCambioGlobal) onCambioGlobal();
@@ -1122,5 +1124,22 @@ function configurarRescates() {
     if (!confirm('Estas copias contienen datos personales y se descargarán sin cifrar. Guárdelas en un lugar seguro. ¿Continuar?')) return;
     const a=document.createElement('a'); const url=URL.createObjectURL(new Blob([JSON.stringify(rescates,null,2)],{type:'application/json'}));
     a.href=url; a.download='rescates-locales-cuaderno.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+}
+
+function mostrarRechazos() {
+  const n=obtenerErroresCola().length, cont=document.getElementById('panelOperacionesRechazadas');
+  if(!cont) return;
+  cont.classList.toggle('hidden',!n);
+  document.getElementById('lblOperacionesRechazadas').textContent=n+' operación(es) rechazadas por el servidor. Se conservaron en este dispositivo para revisión.';
+}
+function configurarRechazos() {
+  mostrarRechazos();
+  window.addEventListener('operaciones-rechazadas',mostrarRechazos);
+  document.getElementById('btnExportarRechazos')?.addEventListener('click',()=>{
+    const blob=new Blob([JSON.stringify({fecha:new Date().toISOString(),operaciones:obtenerErroresCola()},null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download='Operaciones_rechazadas_para_revision.json'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
 }

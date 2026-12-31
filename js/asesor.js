@@ -7,7 +7,7 @@ import { esc } from './utils.js';
 import {
   esMenor51, tieneNumero, redondearDosDecimales, formatearDosDecimales, obtenerAreasOrdenadas,
   obtenerDivisorTrimestresCurso, calcularPA, calcularDatosCentralizador,
-  limpiarEntradaNota, normalizarNotaCien, proponerImportacionSabana,
+  normalizarNotaCien, proponerImportacionSabana,
   configurarPeriodosAsesor, esNoAplica
 } from './asesoria-calculo.js';
 import { mostrarMensajeBreve } from './interfaz.js';
@@ -236,7 +236,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
           const val = reg[c];
           celdas += `
             <td class="p-0 text-center border-r border-slate-200 min-w-[50px]">
-              <input type="text" inputmode="numeric" maxlength="6" autocomplete="off"
+              <input type="text" inputmode="decimal" autocomplete="off"
                 data-asesor-est="${esc(est.ID_EST)}"
                 data-asesor-area="${esc(area.ID_AREA_ASESOR)}"
                 data-asesor-trim="${c}"
@@ -842,10 +842,7 @@ function asignarEventosAsesor() {
 
   contTabla?.addEventListener('input', (e) => {
     if (!e.target.classList.contains('celda-nota-asesor')) return;
-    const textoLimpio = limpiarEntradaNota(e.target.value);
-    if (textoLimpio !== e.target.value) {
-      e.target.value = textoLimpio;
-    }
+    const textoLimpio = e.target.value; // no quitar letras o signos: una entrada inválida no debe convertirse en otra nota
     e.target.classList.remove('text-rose-600', 'text-slate-800');
     e.target.classList.add(esMenor51(textoLimpio) ? 'text-rose-600' : 'text-slate-800');
   });
@@ -880,7 +877,7 @@ function asignarEventosAsesor() {
     const cIni = Number(e.target.dataset.col);
     const filas = texto.replace(/\r/g, '').split('\n').filter((l, i, arr) => !(i === arr.length - 1 && l.trim() === ''));
 
-    const db = obtenerDBLocal();
+    const db = JSON.parse(JSON.stringify(obtenerDBLocal()));
     const idCol = document.getElementById('asesorSelectColegio').value;
     const idCur = document.getElementById('asesorSelectCurso').value;
     db.asesorNotas = db.asesorNotas || [];
@@ -908,6 +905,9 @@ function asignarEventosAsesor() {
       });
     });
 
+    if (rechazadas) {
+      mostrarMensajeBreve('Pegado cancelado: '+rechazadas+' celda(s) inválidas. No se modificó ninguna nota.',9000); return;
+    }
     if (modificados.size) {
       guardarDBLocal(db);
       renderizarGrillaAsesor(db, idCol, idCur);
@@ -916,9 +916,7 @@ function asignarEventosAsesor() {
       if (primerInp) primerInp.focus();
       await enviarConRespaldoOffline('guardarAsesorNotasLote', { notas: Array.from(modificados.values()) });
     }
-    if (rechazadas) {
-      mostrarMensajeBreve(`${rechazadas} ${rechazadas === 1 ? 'celda no se pegó' : 'celdas no se pegaron'}: solo se aceptan notas de 0 a 100 (por ejemplo 75 o 75,5).`, 9000);
-    }
+
   });
 
   contTabla?.addEventListener('change', async (e) => {

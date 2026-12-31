@@ -24,7 +24,7 @@ test('escribir: se conservan dígitos, coma, punto y signo; no se borra la coma 
 const casos = [
   ['75', true, 75], ['0', true, 0], ['100', true, 100], ['  88 ', true, 88], ['', true, ''], ['   ', true, ''],
   ['75,5', true, 76], ['75.4', true, 75], ['7,5', true, 8], ['99,6', true, 100],
-  ['101', false], ['150', false], ['-5', false], ['abc', false], ['N/A', false], ['7 5', true, 75], ['1e2', false], ['100,5', false]
+  ['101', false], ['150', false], ['-5', false], ['abc', false], ['N/A', false], ['7 5', false], ['1e2', false], ['100,5', false]
 ];
 for (const [entrada, valido, valor] of casos) {
   test(`normalizarNotaCien(${JSON.stringify(entrada)})`, () => {

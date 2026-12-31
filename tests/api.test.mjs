@@ -109,7 +109,9 @@ test('la sincronización NO pisa cambios locales que aún no se pudieron subir',
   red.enLinea = true; red.caida = false;
   servidor.ctx.eliminarConCascada(servidor.ss, 'colegio', ['c1']); // el servidor cambió mientras tanto
   // Se simula que la subida falla (el servidor responde "ocupado"): la cola no se vacía
-  servidor.ctx.conCandado = () => ({ ok: false, error: 'Servidor ocupado, reintente en unos segundos.' });
+  const candadoOriginal=servidor.ctx.conCandado;
+  let primera=true;
+  servidor.ctx.conCandado = fn => { if(primera){primera=false;return {ok:false,error:'Servidor ocupado, reintente en unos segundos.'};} return candadoOriginal(fn); };
   const sync = await api.sincronizarTodoDesdeNube();
   assert.ok(sync.ok);
   assert.ok(storage.obtenerDBLocal().colegios.some(c => c.ID_COLEGIO === 'cLocal'), 'el cambio local sigue ahí');
@@ -143,4 +145,41 @@ test('al volver a iniciar sesión, la cola pendiente se envía sola', async () =
   assert.ok(sync.ok);
   assert.ok(servidor.tabla('Colegios').some(c => c.ID_COLEGIO === 'cZ'));
   assert.equal(storage.obtenerColaOffline().length, 0);
+});
+
+test('una cola anterior a una restauración se archiva, no se reaplica ni se pierde', async () => {
+  reiniciar();
+  const login=await iniciarSesion();
+  await api.sincronizarTodoDesdeNube();
+  red.enLinea=false;
+  await api.enviarConRespaldoOffline('guardarCalificacionesLote',{notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:6}]});
+  const db=servidor.llamar({action:'obtenerTodo',token:login.token}).db;
+  db.calificaciones.find(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1').NOTA=2;
+  const r=servidor.llamar({action:'restaurarRespaldo',token:login.token,db});
+  assert.ok(r.ok,r.error);
+  red.enLinea=true;
+  const sync=await api.sincronizarTodoDesdeNube();
+  assert.ok(sync.ok);
+  assert.equal(storage.obtenerColaOffline().length,0);
+  assert.equal(storage.obtenerErroresCola().length,1);
+  assert.equal(storage.obtenerErroresCola()[0].extraData.notas[0].NOTA,6);
+  assert.equal(storage.obtenerVersiones().__revisionDatos,r.revisionDatos);
+  assert.equal(servidor.tabla('Calificaciones').find(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1').NOTA,2);
+  assert.ok((await api.enviarConRespaldoOffline('guardarCalificacionesLote',{notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:5}]})).ok);
+});
+test('rechazo en línea no desaparece: conserva operación para revisión',async()=>{
+  reiniciar();await iniciarSesion();await api.sincronizarTodoDesdeNube();
+  const r=await api.enviarConRespaldoOffline('guardarCalificacionesLote',{notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:150}]});
+  assert.equal(r.ok,false);
+  assert.equal(storage.obtenerErroresCola()[0].extraData.notas[0].NOTA,150);
+});
+test('sincronización conserva versión de una nota vacía sin agregar una fila de nota',async()=>{
+  reiniciar();const login=await iniciarSesion();
+  const r=servidor.llamar({action:'guardarCalificacionesLote',token:login.token,notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:'',BASE:''}]});
+  assert.ok(r.ok);
+  await api.sincronizarTodoDesdeNube();
+  assert.equal(storage.obtenerVersiones()['Calificaciones|e1__a1'],r.versiones['e1__a1']);
+  assert.ok(!storage.obtenerDBLocal().calificaciones.some(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1'));
+  assert.ok((await api.enviarConRespaldoOffline('guardarCalificacionesLote',{notas:[{ID_EST:'e1',ID_ACT:'a1',NOTA:4}]})).ok);
+  assert.equal(servidor.tabla('Calificaciones').find(n=>n.ID_EST==='e1'&&n.ID_ACT==='a1').NOTA,4);
 });

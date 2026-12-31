@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 const RUTA_GS = new URL('../../backend/codigo.gs', import.meta.url);
 
-function hojaFalsa(nombre, cols, filas) {
+function hojaFalsa(nombre, cols, filas, estado) {
   const m = [cols.slice(), ...filas.map(f => cols.map(c => (f[c] === undefined ? '' : f[c])))];
   return {
     nombre, m,
@@ -30,6 +30,7 @@ function hojaFalsa(nombre, cols, filas) {
         },
         getValue() { return this.getValues()[0][0]; },
         setValues(v) {
+          if (estado?.fallarEscritura && estado.fallarEscritura(nombre, r, c)) throw new Error('Fallo de escritura simulado');
           for (let i = 0; i < nr; i++) {
             self.m[r - 1 + i] = self.m[r - 1 + i] || [];
             for (let j = 0; j < nc; j++) self.m[r - 1 + i][c - 1 + j] = v[i][j];
@@ -58,7 +59,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
   const ss = {
     getSheets: () => hojas,
     getId: () => 'ss-falso',
-    insertSheet(nombre) { const h = hojaFalsa(nombre, [], []); h.m = []; hojas.push(h); return h; }
+    insertSheet(nombre) { const h = hojaFalsa(nombre, [], [], estado); h.m = []; hojas.push(h); return h; }
   };
 
   // Si se indica 'ahora' (p. ej. '2027-06-15'), el servidor cree que hoy es ese día.
@@ -108,7 +109,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
 
   const estructura = vm.runInContext('ESTRUCTURA_HOJAS', ctx);
   for (const [clave, def] of Object.entries(estructura)) {
-    hojas.push(hojaFalsa(def.prefijo, def.cols, tablas[clave] || []));
+    hojas.push(hojaFalsa(def.prefijo, def.cols, tablas[clave] || [], estado));
   }
 
   const tabla = (clave) => {

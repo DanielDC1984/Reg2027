@@ -460,6 +460,9 @@ function inicializarInterfazDocente() {
   });
 
   // Otro dispositivo cambió algo que este también cambió: se pide decidir cuál valor conservar.
+  window.addEventListener('operaciones-rechazadas', () => {
+    alert('El servidor rechazó una o más operaciones. Se conservaron para revisión en Administración → Respaldos. Sincronice y revise los datos antes de repetirlas.');
+  });
   window.addEventListener('conflictos-notas', () => {
     setTimeout(() => abrirModalConflictos(refrescarTodasLasVistas), 0);
   });

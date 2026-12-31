@@ -1,3 +1,4 @@
+import { validarEntradaNota } from './validacion-notas.js';
 import { generarId, DIAS_SEMANA } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { enviarConRespaldoOffline } from './api.js';
@@ -1047,9 +1048,10 @@ function asignarEventosSabana() {
       .split('\n')
       .filter((linea, idx, arr) => !(idx === arr.length - 1 && linea.trim() === ''));
 
-    const db = obtenerDBLocal();
+    const db = JSON.parse(JSON.stringify(obtenerDBLocal()));
     const loteOficial = [];
     const loteAux = [];
+    let invalidas = 0;
 
     filasPegadas.forEach((linea, offsetFila) => {
       const columnasPegadas = linea.split('\t');
@@ -1060,11 +1062,9 @@ function asignarEventosSabana() {
         if (!inputCelda) return;
 
         const maxPermitido = Number(inputCelda.dataset.max || 100);
-        const limpio = valorRaw.trim().replace(',', '.');
-        let notaVal = '';
-        if (limpio !== '' && !isNaN(Number(limpio))) {
-          notaVal = Math.max(0, Math.min(maxPermitido, Number(limpio)));
-        }
+        const validacion = validarEntradaNota(valorRaw,maxPermitido,Boolean(inputCelda.dataset.notaEst));
+        if(!validacion.valido) { invalidas++; return; }
+        const notaVal = validacion.valor;
 
         if (inputCelda.dataset.notaEst) {
           const idEst = inputCelda.dataset.notaEst;
@@ -1094,6 +1094,7 @@ function asignarEventosSabana() {
       });
     });
 
+    if(invalidas) { alert('Pegado cancelado: '+invalidas+' nota(s) inválidas o fuera de rango. No se modificó ninguna celda.'); return; }
     if (loteOficial.length > 0 || loteAux.length > 0) {
       guardarDBLocal(db);
       renderizarGrillaSabana({ row: filaInicio, col: colInicio });
@@ -1412,7 +1413,9 @@ function asignarEventosSabana() {
       const idAct = e.target.dataset.notaAct;
       const maxPermitido = Number(e.target.dataset.max || 100);
       const rawVal = e.target.value.trim();
-      const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(maxPermitido, Math.round(Number(rawVal))));
+      const v=validarEntradaNota(rawVal,maxPermitido,true);
+      if(e.target.validity?.badInput || !v.valido) { alert('Ingrese una nota entre 0 y '+maxPermitido+'.'); renderizarGrillaSabana(); return; }
+      const notaVal=v.valor;
       e.target.value = notaVal;
 
       const clsNota = claseNotaMenor51Porciento(notaVal, maxPermitido);
@@ -1436,7 +1439,9 @@ function asignarEventosSabana() {
       const idEst = e.target.dataset.auxEst;
       const idSub = e.target.dataset.auxSub;
       const rawVal = e.target.value.trim();
-      const notaVal = rawVal === '' ? '' : Math.max(0, Math.min(100, Number(rawVal)));
+      const v=validarEntradaNota(rawVal,100,false);
+      if(e.target.validity?.badInput || !v.valido) { alert('Ingrese una nota auxiliar entre 0 y 100.'); renderizarGrillaSabana(); return; }
+      const notaVal=v.valor;
       e.target.value = notaVal;
 
       const db = obtenerDBLocal();

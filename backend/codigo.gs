@@ -73,7 +73,8 @@ const ESTRUCTURA_HOJAS = {
   AsesorNotas: {
     prefijo: '14_ASESOR_NOTAS',
     cols: ['ID_EST', 'ID_AREA_ASESOR', 'T1', 'T2', 'T3', 'T4', 'ACTUALIZADO']
-  }
+  },
+  Borrados: { prefijo: '17_CONTROL_BORRADOS', cols: ['TABLA', 'CLAVE', 'ACTUALIZADO'] }
 };
 
 function doGet(e) {
@@ -96,13 +97,13 @@ function doPost(e) {
     const params = body.params || body.payload || body.data || body;
 
     if (accion === 'consultarPortalEstudiante') {
-      return responderJSON(conCandado(() => consultarPortalEstudiante(params)));
+      return responderJSON(conCandado(() => bloqueoRestauracion() || consultarPortalEstudiante(params)));
     }
     if (accion === 'verificarInforme') {
       return responderJSON(conCandado(() => verificarInforme(params)));
     }
     if (accion === 'emitirInforme' && params.ci) {
-      return responderJSON(conCandado(() => emitirInforme(params, false)));
+      return responderJSON(conCandado(() => bloqueoRestauracion() || emitirInforme(params, false)));
     }
 
     // ---- Inicio de sesión: el PIN solo se envía aquí; después se usa un token temporal.
@@ -129,18 +130,27 @@ function doPost(e) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
     if (accion === 'sincronizarTodo' || accion === 'obtenerTodo' || accion === 'cargarTodo') {
-      asegurarHojasYCabeceras(ss);
-      return responderJSON(obtenerTodoElSistema(ss));
+      return responderJSON(conCandado(() => {
+        if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
+        const bloqueo = bloqueoRestauracion(); if (bloqueo) return bloqueo;
+        asegurarHojasYCabeceras(ss);
+        return obtenerTodoElSistema(ss);
+      }));
     }
     if (accion === 'emitirInforme') {
       return responderJSON(conCandado(() => {
         if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
-        return emitirInforme(params, true);
+        return bloqueoRestauracion() || emitirInforme(params, true);
       }));
     }
 
     return responderJSON(conCandado(() => {
       if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
+      const bloqueo = bloqueoRestauracion(); if (bloqueo) return bloqueo;
+      const rev = revisionDatos();
+      if (/^(guardar|eliminar|importar|vaciar|restaurar)/.test(accion) && accion !== 'guardarConfigPortal' && String(body.revisionDatos || params.revisionDatos || '') !== rev) {
+        return {ok:false, error:'La base fue restaurada en otro dispositivo. Sincronice antes de editar; conserve el cambio rechazado para revisión.', revisionObsoleta:true};
+      }
       asegurarHojasYCabeceras(ss);
       return ejecutarAccionDocente(ss, accion, params);
     }));
@@ -237,27 +247,27 @@ function ejecutarAccionDocente(ss, accion, params) {
       return cambiarPinDocenteServidor(params);
 
     case 'guardarColegio':
-      return upsertFila(ss, 'Colegios', 'ID_COLEGIO', params.payload || params);
+      return guardarEntidadValidada(ss, 'Colegios', params.payload || params);
     case 'eliminarColegio':
       return eliminarConCascada(ss, 'colegio', [params.id || params.ID_COLEGIO]);
 
     case 'guardarPeriodo':
-      return upsertFila(ss, 'Periodos', 'ID_PERIODO', params.payload || params);
+      return guardarEntidadValidada(ss, 'Periodos', params.payload || params);
     case 'eliminarPeriodo':
       return eliminarConCascada(ss, 'periodo', [params.id || params.ID_PERIODO]);
 
     case 'guardarDimension':
-      return upsertFila(ss, 'Dimensiones', 'ID_DIM', params.payload || params);
+      return guardarEntidadValidada(ss, 'Dimensiones', params.payload || params);
     case 'eliminarDimension':
       return eliminarConCascada(ss, 'dimension', [params.id || params.ID_DIM]);
 
     case 'guardarCurso':
-      return upsertFila(ss, 'Cursos', 'ID_CURSO', params.payload || params);
+      return guardarEntidadValidada(ss, 'Cursos', params.payload || params);
     case 'eliminarCurso':
       return eliminarConCascada(ss, 'curso', [params.id || params.ID_CURSO]);
 
     case 'guardarEstudiante':
-      return upsertFila(ss, 'Estudiantes', 'ID_EST', params.payload || params);
+      return guardarEntidadValidada(ss, 'Estudiantes', params.payload || params);
     case 'eliminarEstudiante':
       return eliminarConCascada(ss, 'estudiante', [params.id || params.ID_EST]);
     case 'eliminarEstudiantesLote':
@@ -286,14 +296,14 @@ function ejecutarAccionDocente(ss, accion, params) {
       return vaciarCursoEstudiantes(ss, params.idCurso || params.ID_CURSO);
 
     case 'guardarActividad':
-      return upsertFila(ss, 'Actividades', 'ID_ACT', params.payload || params);
+      return guardarEntidadValidada(ss, 'Actividades', params.payload || params);
     case 'eliminarActividad':
       return eliminarActividadYCascada(ss, params.id || params.ID_ACT);
     case 'guardarCalificacionesLote':
       return guardarCalificacionesLote(ss, params.notas || []);
 
     case 'guardarAuxGrupo':
-      return upsertFila(ss, 'AuxGrupos', 'ID_GRUPO', params.payload || params);
+      return guardarEntidadValidada(ss, 'AuxGrupos', params.payload || params);
     case 'eliminarAuxGrupo':
       return eliminarAuxGrupoYCascada(ss, params.id || params.ID_GRUPO, params.subIds || []);
     case 'guardarAuxNotasLote':
@@ -303,15 +313,15 @@ function ejecutarAccionDocente(ss, accion, params) {
       return guardarAsistenciaLote(ss, params.registros || []);
 
     case 'guardarComportamiento':
-      return upsertFila(ss, 'Comportamiento', 'ID_COMP', params.payload || params);
+      return guardarEntidadValidada(ss, 'Comportamiento', params.payload || params);
     case 'eliminarComportamiento':
       return eliminarFila(ss, 'Comportamiento', 'ID_COMP', params.id || params.ID_COMP);
 
     case 'guardarAsesorArea':
-      return upsertFila(ss, 'AsesorAreas', 'ID_AREA_ASESOR', params.payload || params);
+      return guardarEntidadValidada(ss, 'AsesorAreas', params.payload || params);
     case 'eliminarAsesorArea':
-      eliminarFila(ss, 'AsesorAreas', 'ID_AREA_ASESOR', params.id || params.ID_AREA_ASESOR);
       eliminarFila(ss, 'AsesorNotas', 'ID_AREA_ASESOR', params.id || params.ID_AREA_ASESOR);
+      eliminarFila(ss, 'AsesorAreas', 'ID_AREA_ASESOR', params.id || params.ID_AREA_ASESOR);
       return { ok: true };
     case 'guardarAsesorNotasLote':
       return guardarAsesorNotasLote(ss, params.notas || []);
@@ -493,6 +503,8 @@ function obtenerTodoElSistema(ss) {
   return {
     ok: true,
     seguridadVersion: 2,
+    revisionDatos: revisionDatos(),
+    versionesBorradas: Object.fromEntries(leerTablaCompleta(ss, 'Borrados').filter(r => CONFIG_LOTES[r.TABLA]).map(r => [r.TABLA + '|' + r.CLAVE, String(r.ACTUALIZADO)])),
     db: {
       colegios: leerTablaCompleta(ss, 'Colegios'),
       periodos: leerTablaCompleta(ss, 'Periodos'),
@@ -517,6 +529,7 @@ function cabecerasReales(hoja, clave) {
   let headers = hoja.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toUpperCase());
   const faltan = esperadas.filter(c => headers.indexOf(c) === -1);
   if (faltan.length) {
+    asegurarCapacidadHoja(hoja,1,headers.length+faltan.length);
     hoja.getRange(1, headers.length + 1, 1, faltan.length).setValues([faltan]);
     headers = headers.concat(faltan);
   }
@@ -531,8 +544,13 @@ function armarFila(headers, esperadas, payload, actual) {
   });
 }
 
+function asegurarCapacidadHoja(hoja,filas,cols) {
+  if(typeof hoja.getMaxRows==='function'&&hoja.getMaxRows()<filas) hoja.insertRowsAfter(hoja.getMaxRows(),filas-hoja.getMaxRows());
+  if(typeof hoja.getMaxColumns==='function'&&hoja.getMaxColumns()<cols) hoja.insertColumnsAfter(hoja.getMaxColumns(),cols-hoja.getMaxColumns());
+}
 function reescribirTabla(hoja, filasFinales, numCols, lastRowAnterior) {
   if (filasFinales.length > 0) {
+    asegurarCapacidadHoja(hoja,filasFinales.length+1,numCols);
     hoja.getRange(2, 1, filasFinales.length, numCols).setValues(filasFinales);
   }
   const sobrantes = (lastRowAnterior - 1) - filasFinales.length;
@@ -574,6 +592,7 @@ function eliminarFila(ss, clave, campoId, idBuscado) {
 
   const colIdx = cabeceras.indexOf(campoId) + 1;
   const ids = hoja.getRange(2, colIdx, lastRow - 1, 1).getValues().map(r => String(r[0]).trim());
+  if (esEntidadProtegida(clave) && ids.includes(String(idBuscado).trim())) guardarMarcasBorrado(ss, [{TABLA:clave,CLAVE:String(idBuscado).trim(),ACTUALIZADO:Date.now()}]);
   for (let i = ids.length - 1; i >= 0; i--) {
     if (ids[i] === String(idBuscado).trim()) {
       hoja.deleteRow(i + 2);
@@ -583,22 +602,34 @@ function eliminarFila(ss, clave, campoId, idBuscado) {
 }
 
 function eliminarActividadYCascada(ss, idAct) {
-  eliminarFila(ss, 'Actividades', 'ID_ACT', idAct);
   eliminarFila(ss, 'Calificaciones', 'ID_ACT', idAct);
+  eliminarFila(ss, 'Actividades', 'ID_ACT', idAct);
   return { ok: true };
 }
 
 function eliminarAuxGrupoYCascada(ss, idGrupo, subIds) {
-  eliminarFila(ss, 'AuxGrupos', 'ID_GRUPO', idGrupo);
-  if (Array.isArray(subIds) && subIds.length > 0) {
-    const setSubs = new Set(subIds.map(String));
-    borrarFilasSi(ss, 'AuxNotas', r => setSubs.has(String(r.ID_SUB).trim()));
-  }
-  return { ok: true };
+  const grupo = leerTablaCompleta(ss,'AuxGrupos').find(g => String(g.ID_GRUPO).trim() === String(idGrupo).trim());
+  if (!grupo) return {ok:true}; // no confiar en identificadores de subcriterios enviados por el cliente
+  const subs = leerSubcriterios(grupo);
+  if (!subs) return {ok:false,error:'La rúbrica tiene subcriterios dañados; revise sus datos antes de eliminarla.'};
+  const ids = new Set(subs.map(sc=>String(sc.id).trim()));
+  guardarMarcasBorrado(ss, Array.from(ids).map(id=>({TABLA:'Subcriterios',CLAVE:id,ACTUALIZADO:Date.now()})));
+  borrarFilasSi(ss,'AuxNotas',r=>ids.has(String(r.ID_SUB).trim()));
+  return eliminarFila(ss,'AuxGrupos','ID_GRUPO',idGrupo);
 }
 
 function importarEstudiantesLote(ss, params) {
   const lista = params.estudiantes || [];
+  if (!Array.isArray(lista)) return {ok:false,error:'La importación debe ser una lista.'};
+  const ctx = contextoIntegridad(ss);
+  const vistos = new Set();
+  for (const est of lista) {
+    const v = validarEntidad('Estudiantes',est,ctx);
+    if (!v.ok) return v;
+    const id = String(est.ID_EST).trim();
+    if (vistos.has(id)) return {ok:false,error:'Importación: identificador de estudiante repetido.'};
+    vistos.add(id);
+  }
   if (!lista.length) return { ok: true, insertados: 0 };
 
   const hoja = obtenerHojaReal(ss, 'Estudiantes');
@@ -626,22 +657,17 @@ function importarEstudiantesLote(ss, params) {
 
   if (nuevasFilas.length > 0) {
     const startRow = hoja.getLastRow() + 1;
+    asegurarCapacidadHoja(hoja,startRow+nuevasFilas.length-1,headers.length);
     hoja.getRange(startRow, 1, nuevasFilas.length, headers.length).setValues(nuevasFilas);
   }
   return { ok: true, insertados: lista.length };
 }
 
 function vaciarCursoEstudiantes(ss, idCurso) {
-  const hoja = obtenerHojaReal(ss, 'Estudiantes');
-  if (!hoja) return { ok: true };
-  const lastRow = hoja.getLastRow();
-  if (lastRow < 2) return { ok: true };
-
-  const numCols = ESTRUCTURA_HOJAS.Estudiantes.cols.length;
-  const datos = hoja.getRange(2, 1, lastRow - 1, numCols).getValues();
-  const conservadas = datos.filter(r => String(r[1]).trim() !== String(idCurso).trim());
-  reescribirTabla(hoja, conservadas, numCols, lastRow);
-  return { ok: true };
+  const id = String(idCurso || '').trim();
+  if (!id) return {ok:false,error:'Falta el curso.'};
+  const ids = leerTablaCompleta(ss, 'Estudiantes').filter(e=>String(e.ID_CURSO).trim()===id).map(e=>e.ID_EST);
+  return eliminarConCascada(ss,'estudiante',ids);
 }
 
 // ============================================================================
@@ -691,7 +717,13 @@ function textoVersion(v) {
 
 function guardarLoteVersionado(ss, clave, items) {
   const cfg = CONFIG_LOTES[clave];
-  if (!items || !items.length) return { ok: true, versiones: {}, conflictos: [] };
+  if (!Array.isArray(items)) return {ok:false,error:'El lote debe ser una lista.'};
+  if (!items.length) return { ok: true, versiones: {}, conflictos: [] };
+  const validacion = validarLoteIntegridad(ss, clave, items);
+  if (!validacion.ok) return validacion;
+  items = validacion.items;
+  const marcas = mapaBorrados(ss, clave);
+  const bajas = [];
 
   const hoja = obtenerHojaReal(ss, clave);
   const headers = cabecerasReales(hoja, clave);          // agrega ACTUALIZADO si falta
@@ -714,6 +746,7 @@ function guardarLoteVersionado(ss, clave, items) {
   }
 
   // La versión nueva SIEMPRE es mayor que cualquiera ya guardada (aunque dos guardados caigan en el mismo milisegundo).
+  marcas.forEach(v => { maxVersion = Math.max(maxVersion, Number(v) || 0); });
   const marca = Math.max(Date.now(), maxVersion + 1);
   const versiones = {};
   const conflictos = [];
@@ -724,13 +757,14 @@ function guardarLoteVersionado(ss, clave, items) {
     const vacio = cfg.vacio(it);
     const nuevos = vacio ? null : cfg.normalizar(it);
 
-    if (existente && it.BASE !== undefined) {
-      const verServidor = textoVersion(existente[iAct]);
-      if (textoVersion(it.BASE) !== verServidor) {
-        const igual = cfg.valores.every((c, j) => mismoValor(existente[iValores[j]], nuevos ? nuevos[c] : ''));
+    // Una fila borrada conserva la versión en una hoja separada, sin generar notas ficticias.
+    if (existente || marcas.has(k) || (it.BASE !== undefined && textoVersion(it.BASE) !== '')) {
+      const verServidor = existente ? textoVersion(existente[iAct]) : textoVersion(marcas.get(k));
+      if ((it.BASE !== undefined && textoVersion(it.BASE) !== verServidor) || (!existente && marcas.has(k) && it.BASE === undefined)) {
+        const igual = cfg.valores.every((c, j) => mismoValor(existente ? existente[iValores[j]] : '', nuevos ? nuevos[c] : ''));
         if (!igual) {
           const servidor = {}, cliente = {}, clavesObj = {};
-          cfg.valores.forEach((c, j) => { servidor[c] = existente[iValores[j]]; cliente[c] = nuevos ? nuevos[c] : ''; });
+          cfg.valores.forEach((c, j) => { servidor[c] = existente ? existente[iValores[j]] : ''; cliente[c] = nuevos ? nuevos[c] : ''; });
           cfg.claves.forEach(c => { clavesObj[c] = valorClave(c, it[c]); });
           conflictos.push({ tabla: clave, clave: clavesObj, servidor: servidor, cliente: cliente, actualizadoServidor: verServidor });
           versiones[k] = verServidor;
@@ -741,7 +775,8 @@ function guardarLoteVersionado(ss, clave, items) {
 
     if (vacio) {
       mapa.delete(k);
-      versiones[k] = '';
+      if (existente) { bajas.push({TABLA:clave,CLAVE:k,ACTUALIZADO:marca}); versiones[k] = String(marca); }
+      else versiones[k] = textoVersion(marcas.get(k));
       return;
     }
 
@@ -759,7 +794,8 @@ function guardarLoteVersionado(ss, clave, items) {
     versiones[k] = String(marca);
   });
 
-  reescribirTabla(hoja, Array.from(mapa.values()), headers.length, lastRow);
+  guardarMarcasBorrado(ss, bajas);
+  if (Object.keys(versiones).length > conflictos.length) reescribirTabla(hoja, Array.from(mapa.values()), headers.length, lastRow);
   return { ok: true, versiones: versiones, conflictos: conflictos };
 }
 
@@ -1264,11 +1300,15 @@ function borrarFilasSi(ss, clave, pred) {
   const lastRow = hoja.getLastRow();
   if (lastRow < 2) return 0;
   const datos = hoja.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  const marcas = [];
   const conservar = datos.filter(r => {
     const o = {};
     headers.forEach((h, i) => { o[h] = r[i]; });
-    return !pred(o);
+    const borrar = pred(o);
+    if (borrar && esEntidadProtegida(clave)) marcas.push({TABLA:clave, CLAVE:String(o[REGLAS_RESPALDO[clave].clave[0]]).trim(), ACTUALIZADO:Date.now()});
+    return !borrar;
   });
+  guardarMarcasBorrado(ss, marcas);
   const borradas = datos.length - conservar.length;
   if (borradas > 0) reescribirTabla(hoja, conservar, headers.length, lastRow);
   return borradas;
@@ -1318,6 +1358,7 @@ function eliminarConCascada(ss, tipo, ids) {
     .filter(a => en(cursos, a.ID_CURSO))
     .forEach(a => areasAsesor.add(String(a.ID_AREA_ASESOR).trim()));
 
+  guardarMarcasBorrado(ss,Array.from(subs).map(id=>({TABLA:'Subcriterios',CLAVE:id,ACTUALIZADO:Date.now()})));
   let borrados = 0;
   borrados += borrarFilasSi(ss, 'Calificaciones', r => en(estudiantes, r.ID_EST) || en(acts, r.ID_ACT));
   borrados += borrarFilasSi(ss, 'AuxNotas', r => en(estudiantes, r.ID_EST) || en(subs, r.ID_SUB));
@@ -1347,6 +1388,208 @@ function eliminarConCascada(ss, tipo, ids) {
 const CARPETA_RESPALDOS = 'Respaldos Cuaderno Pedagógico';
 const RESPALDOS_A_CONSERVAR = 8;
 
+// ============================================================================
+// FASE 2: validación de escritura y marcas persistentes de eliminación.
+// ============================================================================
+function revisionDatos() { return PropertiesService.getScriptProperties().getProperty('REVISION_DATOS_F2') || ''; }
+function bloqueoRestauracion() {
+  return PropertiesService.getScriptProperties().getProperty('RESTAURACION_EN_CURSO_F2')
+    ? {ok:false,error:'Restauración incompleta o en recuperación. Consulte al propietario antes de continuar.', recuperacionPendiente:true} : null;
+}
+function esEntidadProtegida(tabla) {
+  return REGLAS_RESPALDO[tabla] && !REGLAS_RESPALDO[tabla].unificar;
+}
+function mapaBorrados(ss, tabla) {
+  return new Map(leerTablaCompleta(ss,'Borrados').filter(r=>r.TABLA===tabla).map(r=>[String(r.CLAVE),String(r.ACTUALIZADO)]));
+}
+function guardarMarcasBorrado(ss, nuevas) {
+  if (!nuevas.length) return;
+  const hoja=obtenerHojaReal(ss,'Borrados');
+  const headers=cabecerasReales(hoja,'Borrados'), n=hoja.getLastRow();
+  const iT=headers.indexOf('TABLA'), iC=headers.indexOf('CLAVE'), iV=headers.indexOf('ACTUALIZADO');
+  const filas=n>1 ? hoja.getRange(2,1,n-1,headers.length).getValues() : [];
+  const mapa=new Map(filas.filter(r=>r[iT]&&r[iC]).map(r=>[String(r[iT])+'|'+String(r[iC]),r]));
+  nuevas.forEach(o=>{
+    const k=o.TABLA+'|'+o.CLAVE, anterior=mapa.get(k);
+    const fila=anterior ? anterior.slice() : headers.map(()=>'');
+    fila[iT]=o.TABLA; fila[iC]=o.CLAVE; fila[iV]=Math.max(Number(o.ACTUALIZADO)||Date.now(), Number(fila[iV])||0);
+    mapa.set(k,fila);
+  });
+  reescribirTabla(hoja,Array.from(mapa.values()),headers.length,n);
+}
+function idValido(v) {
+  return (typeof v==='string'||typeof v==='number') && String(v).trim().length>0 && String(v).trim().length<=200 && !/[|\r\n]|__|^\s*=/.test(String(v));
+}
+function fechaEstricta(v) {
+  const raw=String(v??'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(raw)&&!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(raw)) return '';
+  const s=normalizarFechaIso(raw);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const d=new Date(s+'T12:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().slice(0,10)===s ? s : '';
+}
+function esVacio(v) { return v===null || v===undefined || v===''; }
+function numeroNota(v,max) {
+  if(esVacio(v)) return {ok:true,valor:''};
+  if((typeof v!=='number'&&typeof v!=='string') || !/^\d+(\.\d+)?$/.test(String(v).trim().replace(',','.'))) return {ok:false};
+  const n=Number(String(v).trim().replace(',','.'));
+  return Number.isFinite(n)&&n>=0&&n<=max ? {ok:true,valor:n} : {ok:false};
+}
+function leerSubcriterios(grupo) {
+  try {
+    const subs=JSON.parse(grupo.SUBCRITERIOS_JSON || '[]');
+    if(!Array.isArray(subs) || subs.some(s=>!s||typeof s!=='object'||!idValido(s.id))) return null;
+    if(new Set(subs.map(s=>String(s.id).trim())).size!==subs.length) return null;
+    return subs;
+  } catch (_) {return null;}
+}
+function contextoIntegridad(ss, filas) {
+  const tablas=new Map(), mapas=new Map(), bajas=new Map();
+  const tabla=k=>{if(!tablas.has(k)) tablas.set(k,filas ? filas[k]||[] : leerTablaCompleta(ss,k)); return tablas.get(k);};
+  const buscar=(k,id)=>{
+    if(!mapas.has(k)) mapas.set(k,new Map(tabla(k).map(r=>[String(r[REGLAS_RESPALDO[k].clave[0]]).trim(),r])));
+    return mapas.get(k).get(String(id).trim());
+  };
+  let subs;
+  return {tabla,buscar,sub:id=>{
+    if(!subs) {
+      subs=new Map();
+      tabla('AuxGrupos').forEach(g=>(leerSubcriterios(g)||[]).forEach(sc=>{
+        const k=String(sc.id).trim(); subs.set(k,subs.has(k)?null:g);
+      }));
+    }
+    return subs.get(String(id).trim());
+  },borrados:k=>{if(!bajas.has(k)) bajas.set(k,ss&&!filas?mapaBorrados(ss,k):new Map());return bajas.get(k);}};
+}
+function errorDatos(tabla,msg) {return {ok:false,error:tabla+': '+msg};}
+function validarForma(tabla,fila) {
+  if(!fila || typeof fila!=='object'||Array.isArray(fila)) return errorDatos(tabla,'fila inválida.');
+  const regla=REGLAS_RESPALDO[tabla];
+  for(const k of regla.req) if(!idValido(fila[k])) return errorDatos(tabla,'falta '+k+' o es inválido.');
+  for(const k of ESTRUCTURA_HOJAS[tabla].cols) {
+    const v=fila[k];
+    if(v===undefined||v===null) continue;
+    if(!['number','string','boolean'].includes(typeof v)||typeof v==='number'&&!Number.isFinite(v) || typeof v==='string'&&/^\s*=/.test(v)&&k!=='SUBCRITERIOS_JSON') return errorDatos(tabla,'valor inválido en '+k+'.');
+  }
+  for(const k of ['FECHA','FECHA_INICIO','FECHA_FIN','FECHA_NAC']) if(!esVacio(fila[k])&&!fechaEstricta(fila[k])) return errorDatos(tabla,'fecha inválida en '+k+'.');
+  return {ok:true};
+}
+function validarEntidad(tabla,fila,ctx,restaurando) {
+  const forma=validarForma(tabla,fila); if(!forma.ok) return forma;
+  const idCampo=REGLAS_RESPALDO[tabla].clave[0], id=String(fila[idCampo]).trim();
+  const previa=restaurando?null:ctx.buscar(tabla,id);
+  if(!previa&&!restaurando&&ctx.borrados(tabla).has(id)) return errorDatos(tabla,'el registro fue eliminado en otro dispositivo. Sincronice.');
+  const b=ctx.buscar, igualdad=(a,b)=>String(a).trim()===String(b).trim();
+  let padres=[];
+  if(['Periodos','Dimensiones','Cursos'].includes(tabla)) padres=['ID_COLEGIO'];
+  if(['Estudiantes','Actividades','Comportamiento','AuxGrupos','AsesorAreas'].includes(tabla)) padres=['ID_CURSO'];
+  if(tabla==='Actividades') padres.push('ID_PERIODO','ID_DIM');
+  if(tabla==='AuxGrupos') padres.push('ID_PERIODO');
+  if(tabla==='Comportamiento') padres.push('ID_EST');
+  if(previa && padres.some(k=>!igualdad(previa[k],fila[k]))) return errorDatos(tabla,'no se puede cambiar la vinculación de un registro existente; cree uno nuevo si corresponde.');
+  if(padres.includes('ID_COLEGIO')&&!b('Colegios',fila.ID_COLEGIO)) return errorDatos(tabla,'unidad educativa inexistente.');
+  const curso=padres.includes('ID_CURSO')?b('Cursos',fila.ID_CURSO):null;
+  if(padres.includes('ID_CURSO')&&!curso) return errorDatos(tabla,'curso inexistente.');
+  if(padres.includes('ID_PERIODO')) {
+    const per=b('Periodos',fila.ID_PERIODO);
+    if(!per||!igualdad(per.ID_COLEGIO,curso.ID_COLEGIO)) return errorDatos(tabla,'periodo inexistente o de otra unidad educativa.');
+  }
+  if(tabla==='Actividades'&&fila.ID_DIM!=='EXTRA_CURSO') {
+    const dim=b('Dimensiones',fila.ID_DIM);
+    if(!dim||!igualdad(dim.ID_COLEGIO,curso.ID_COLEGIO)) return errorDatos(tabla,'dimensión inexistente o de otra unidad educativa.');
+  }
+  if(tabla==='Comportamiento') {
+    const est=b('Estudiantes',fila.ID_EST);
+    if(!est||!igualdad(est.ID_CURSO,fila.ID_CURSO)||!fechaEstricta(fila.FECHA)) return errorDatos(tabla,'estudiante, curso o fecha inválidos.');
+  }
+  if(tabla==='Periodos'&&(!fechaEstricta(fila.FECHA_INICIO)||!fechaEstricta(fila.FECHA_FIN)||fechaEstricta(fila.FECHA_INICIO)>fechaEstricta(fila.FECHA_FIN))) return errorDatos(tabla,'fechas del periodo inválidas.');
+  if(tabla==='Dimensiones') {
+    const n=numeroNota(fila.PUNTAJE_MAX,100);
+    if(!n.ok||!n.valor||!['DIRECTO','PONDERADO_100'].includes(fila.MODO_EVALUACION)) return errorDatos(tabla,'puntaje máximo o modo de evaluación inválido.');
+    if(previa&&(String(previa.PUNTAJE_MAX)!==String(fila.PUNTAJE_MAX)||previa.MODO_EVALUACION!==fila.MODO_EVALUACION)) {
+      const limite=fila.MODO_EVALUACION==='PONDERADO_100'?100:n.valor;
+      const acts=new Set(ctx.tabla('Actividades').filter(a=>igualdad(a.ID_DIM,id)).map(a=>String(a.ID_ACT)));
+      if(ctx.tabla('Calificaciones').some(r=>acts.has(String(r.ID_ACT))&&!numeroNota(r.NOTA,limite).ok)) return errorDatos(tabla,'hay notas existentes que superan el nuevo máximo; no se modificó la dimensión.');
+    }
+  }
+  if(tabla==='AuxGrupos') {
+    const subs=leerSubcriterios(fila);
+    if(!subs||!['SUMA','PROMEDIO'].includes(fila.TIPO_CALCULO)) return errorDatos(tabla,'subcriterios o modo de cálculo inválidos.');
+    const viejos=new Set((previa?leerSubcriterios(previa)||[]:[]).map(sc=>String(sc.id).trim()));
+    const borrados=ctx.borrados('Subcriterios');
+    for(const sc of subs) {
+      const k=String(sc.id).trim();
+      const duplicado=ctx.tabla('AuxGrupos').some(g=>!igualdad(g.ID_GRUPO,id)&&(leerSubcriterios(g)||[]).some(sub=>igualdad(sub.id,k)));
+      if(!restaurando&&(duplicado||(!viejos.has(k)&&borrados.has(k)))) return errorDatos(tabla,'subcriterio duplicado o eliminado.');
+    }
+  }
+  return {ok:true};
+}
+function guardarEntidadValidada(ss,tabla,fila) {
+  const ctx=contextoIntegridad(ss), v=validarEntidad(tabla,fila,ctx);
+  if(!v.ok) return v;
+  const id=REGLAS_RESPALDO[tabla].clave[0], previa=ctx.buscar(tabla,fila[id]);
+  if(tabla==='AuxGrupos'&&previa) {
+    const anterior=leerSubcriterios(previa);
+    if(!anterior) return errorDatos(tabla,'subcriterios anteriores dañados; revise la rúbrica.');
+    const nuevos=new Set(leerSubcriterios(fila).map(sc=>String(sc.id).trim()));
+    const bajas=new Set(anterior.map(sc=>String(sc.id).trim()).filter(k=>!nuevos.has(k)));
+    guardarMarcasBorrado(ss,Array.from(bajas).map(k=>({TABLA:'Subcriterios',CLAVE:k,ACTUALIZADO:Date.now()})));
+    borrarFilasSi(ss,'AuxNotas',r=>bajas.has(String(r.ID_SUB).trim()));
+  }
+  return upsertFila(ss,tabla,id,fila);
+}
+function validarNotaFila(tabla,it,ctx) {
+  const forma=validarForma(tabla,it); if(!forma.ok) return forma;
+  const est=ctx.buscar('Estudiantes',it.ID_EST);
+  if(!est) return errorDatos(tabla,'estudiante inexistente o eliminado.');
+  let limite=100, ref;
+  if(tabla==='Calificaciones') {
+    ref=ctx.buscar('Actividades',it.ID_ACT);
+    if(ref) {
+      const curso=ctx.buscar('Cursos',ref.ID_CURSO), per=ctx.buscar('Periodos',ref.ID_PERIODO);
+      if(!curso||!per||String(per.ID_COLEGIO)!==String(curso.ID_COLEGIO)) return errorDatos(tabla,'actividad con referencias inválidas.');
+    }
+    if(ref&&ref.ID_DIM!=='EXTRA_CURSO') {
+      const dim=ctx.buscar('Dimensiones',ref.ID_DIM);
+      const curso=ctx.buscar('Cursos',ref.ID_CURSO);
+      if(!dim||String(dim.ID_COLEGIO)!==String(curso.ID_COLEGIO)) return errorDatos(tabla,'actividad con referencias inválidas.');
+      if(dim.MODO_EVALUACION==='DIRECTO') limite=Number(dim.PUNTAJE_MAX);
+      else if(dim.MODO_EVALUACION!=='PONDERADO_100') return errorDatos(tabla,'modo de evaluación inválido.');
+      if(!Number.isFinite(limite)||limite<=0||limite>100) return errorDatos(tabla,'límite de dimensión inválido.');
+    }
+  } else if(tabla==='AuxNotas') ref=ctx.sub(it.ID_SUB);
+  else if(tabla==='AsesorNotas') ref=ctx.buscar('AsesorAreas',it.ID_AREA_ASESOR);
+  else if(tabla==='Asistencia') ref=ctx.buscar('Cursos',it.ID_CURSO);
+  if(!ref||String(ref.ID_CURSO).trim()!==String(est.ID_CURSO).trim()) return errorDatos(tabla,'referencia inexistente, eliminada o de otro curso.');
+  const limpio={...it};
+  if(tabla==='Asistencia') {
+    if(!fechaEstricta(it.FECHA)||!['','P','F','R','L'].includes(it.ESTADO)) return errorDatos(tabla,'fecha o estado de asistencia inválido.');
+    limpio.FECHA=fechaEstricta(it.FECHA);
+  } else {
+    const campos=tabla==='AsesorNotas'?['T1','T2','T3','T4']:['NOTA'];
+    if(!campos.some(c=>Object.prototype.hasOwnProperty.call(it,c))) return errorDatos(tabla,'falta el valor de la nota.');
+    for(const c of campos) {
+      const val=numeroNota(it[c],limite);
+      if(!val.ok) return errorDatos(tabla,c+' debe estar entre 0 y '+limite+' (o vacío).');
+      limpio[c]=val.valor;
+    }
+  }
+  return {ok:true,item:limpio};
+}
+function validarLoteIntegridad(ss,tabla,items) {
+  if(items.length>MAX_FILAS_RESPALDO) return errorDatos(tabla,'lote demasiado grande.');
+  const ctx=contextoIntegridad(ss), resultado=[], vistos=new Set();
+  for(let i=0;i<items.length;i++) {
+    const v=validarNotaFila(tabla,items[i],ctx);
+    if(!v.ok) return {ok:false,error:'Fila '+(i+1)+': '+v.error};
+    const k=CONFIG_LOTES[tabla].claves.map(c=>valorClave(c,v.item[c])).join('__');
+    if(vistos.has(k)) return errorDatos(tabla,'registro repetido en el mismo lote.');
+    vistos.add(k); resultado.push(v.item);
+  }
+  return {ok:true,items:resultado};
+}
+
 function obtenerCarpetaRespaldos() {
   const it = DriveApp.getFoldersByName(CARPETA_RESPALDOS);
   return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_RESPALDOS);
@@ -1374,7 +1617,7 @@ function crearRespaldoDrive(automatico, previoARestaurar) {
 }
 
 function respaldoAutomatico() {
-  crearRespaldoDrive(true);
+  return conCandado(()=>bloqueoRestauracion() || crearRespaldoDrive(true));
 }
 
 function instalarRespaldoAutomatico() {
@@ -1451,6 +1694,8 @@ function validarRespaldo(db) {
           return { ok: false, error: `Fila ${i + 1} de "${k}": falta ${campo}.` };
         }
       }
+      const forma=validarForma(clave,fila); if(!forma.ok) return forma;
+      if(clave==='Asistencia') fila.FECHA=fechaEstricta(fila.FECHA);
       const id = regla.clave.map(c => String(fila[c]).trim()).join('||');
       if (regla.unificar) {
         porClave.set(id, fila); // gana el último registro
@@ -1469,61 +1714,115 @@ function validarRespaldo(db) {
     }
   }
 
-  // Descarta registros "huérfanos" (hijos cuyo padre ya no existe: restos de borrados antiguos).
-  const ids = (clave, campo) => new Set(filas[clave].map(f => String(f[campo]).trim()));
-  const est = ids('Estudiantes', 'ID_EST');
-  const cursos = ids('Cursos', 'ID_CURSO');
-  const acts = ids('Actividades', 'ID_ACT');
-  const areas = ids('AsesorAreas', 'ID_AREA_ASESOR');
-  const subs = new Set();
-  filas.AuxGrupos.forEach(g => {
-    try { JSON.parse(g.SUBCRITERIOS_JSON || '[]').forEach(sc => { if (sc && sc.id) subs.add(String(sc.id).trim()); }); } catch (err) { /* ignorar */ }
+  const ctx = contextoIntegridad(null,filas);
+  const descartados={};
+  filas.Comportamiento=filas.Comportamiento.filter(f=>{
+    if(ctx.buscar('Estudiantes',f.ID_EST)&&ctx.buscar('Cursos',f.ID_CURSO)) return true;
+    descartados.Comportamiento=(descartados.Comportamiento||0)+1; return false;
   });
-  const t = v => String(v).trim();
-  const descartados = {};
-  const filtrar = (clave, pred) => {
-    const antes = filas[clave].length;
-    filas[clave] = filas[clave].filter(pred);
-    if (antes !== filas[clave].length) descartados[clave] = antes - filas[clave].length;
-  };
-  filtrar('Calificaciones', f => est.has(t(f.ID_EST)) && acts.has(t(f.ID_ACT)));
-  filtrar('Asistencia', f => est.has(t(f.ID_EST)) && cursos.has(t(f.ID_CURSO)));
-  filtrar('Comportamiento', f => est.has(t(f.ID_EST)) && cursos.has(t(f.ID_CURSO)));
-  filtrar('AuxNotas', f => est.has(t(f.ID_EST)) && subs.has(t(f.ID_SUB)));
-  filtrar('AsesorNotas', f => est.has(t(f.ID_EST)) && areas.has(t(f.ID_AREA_ASESOR)));
+  for (const clave of Object.keys(filas).filter(k=>esEntidadProtegida(k))) {
+    for(const fila of filas[clave]) {
+      const v=validarEntidad(clave,fila,ctx,true);
+      if(!v.ok) return v;
+    }
+  }
+  // Subcriterios globalmente únicos (una nota debe identificar una sola rúbrica).
+  const subs=new Set();
+  for(const g of filas.AuxGrupos) for(const sc of leerSubcriterios(g)) {
+    const k=String(sc.id).trim();
+    if(subs.has(k)) return errorDatos('AuxGrupos','subcriterio repetido entre rúbricas.');
+    subs.add(k);
+  }
+  const mismoCurso=(est,ref)=>est&&ref&&String(est.ID_CURSO).trim()===String(ref.ID_CURSO).trim();
+  for(const clave of ['Calificaciones','Asistencia','AuxNotas','AsesorNotas']) {
+    const limpias=[];
+    for(const f of filas[clave]) {
+      const est=ctx.buscar('Estudiantes',f.ID_EST);
+      const ref=clave==='Calificaciones'?ctx.buscar('Actividades',f.ID_ACT):clave==='Asistencia'?ctx.buscar('Cursos',f.ID_CURSO):clave==='AuxNotas'?ctx.sub(f.ID_SUB):ctx.buscar('AsesorAreas',f.ID_AREA_ASESOR);
+      // Compatibilidad: descartar huérfanos históricos; nunca ocultar notas de otro curso.
+      if(!est||!ref) {descartados[clave]=(descartados[clave]||0)+1;continue;}
+      if(!mismoCurso(est,ref)) return errorDatos(clave,'registro asociado a otro curso.');
+      const v=validarNotaFila(clave,f,ctx);
+      if(!v.ok) return v;
+      limpias.push(v.item);
+    }
+    filas[clave]=limpias;
+  }
 
   return { ok: true, filas: filas, descartados: descartados, unificados: unificados };
 }
 
-function restaurarRespaldo(ss, params) {
-  const v = validarRespaldo(params.db);
-  if (!v.ok) return { ok: false, error: v.error + ' No se restauró nada.' };
-
-  let copia;
-  try {
-    copia = crearRespaldoDrive(false, true);
-  } catch (err) {
-    return {
-      ok: false,
-      error: 'No se pudo crear la copia de seguridad previa en Drive (' + (err.message || err) + '). No se restauró nada.'
-    };
+function capturarHoja(hoja) {
+  const nr=hoja.getLastRow(), nc=hoja.getLastColumn();
+  if(!nr||!nc) return {hoja,nr,nc,valores:[]};
+  const rango=hoja.getRange(1,1,nr,nc), valores=rango.getValues();
+  if(typeof rango.getFormulas==='function') {
+    const formulas=rango.getFormulas();
+    for(let i=0;i<nr;i++) for(let j=0;j<nc;j++) {
+      if(formulas[i][j]) valores[i][j]=formulas[i][j];
+      else if(typeof valores[i][j]==='string'&&valores[i][j].startsWith('=')) valores[i][j]="'"+valores[i][j];
+    }
   }
-
-  const restaurado = {};
-  Object.keys(v.filas).forEach(clave => {
-    const hoja = obtenerHojaReal(ss, clave);
-    const esperadas = ESTRUCTURA_HOJAS[clave].cols;
-    const headers = cabecerasReales(hoja, clave);
-    const matriz = v.filas[clave].map(o => headers.map(h => {
-      if (esperadas.indexOf(h) === -1) return '';
-      const val = o[h];
-      return (val !== undefined && val !== null) ? val : '';
-    }));
-    reescribirTabla(hoja, matriz, headers.length, hoja.getLastRow());
-    restaurado[clave] = matriz.length;
+  return {hoja,nr,nc,valores};
+}
+function revertirHoja(foto) {
+  const h=foto.hoja, nr=h.getLastRow(), nc=h.getLastColumn();
+  if(foto.nr&&foto.nc) asegurarCapacidadHoja(h,foto.nr,foto.nc);
+  if(foto.nr&&foto.nc) h.getRange(1,1,foto.nr,foto.nc).setValues(foto.valores);
+  if(nr>foto.nr&&nc) h.getRange(foto.nr+1,1,nr-foto.nr,nc).clearContent();
+  if(nc>foto.nc&&foto.nr) h.getRange(1,foto.nc+1,foto.nr,nc-foto.nc).clearContent();
+}
+function restaurarRespaldo(ss, params) {
+  const v=validarRespaldo(params.db);
+  if(!v.ok) return {ok:false,error:v.error+' No se restauró nada.'};
+  let copia;
+  try { copia=crearRespaldoDrive(false,true); }
+  catch(err) {return {ok:false,error:'No se pudo crear la copia de seguridad previa en Drive. No se restauró nada.'};}
+  // Prepara las fotos antes de cualquier escritura. La copia de Drive es el respaldo
+  // duradero si Apps Script termina abruptamente (no hay transacciones ACID en Sheets).
+  const fotos=Object.keys(v.filas).concat('AccesosFamilia').map(k=>capturarHoja(obtenerHojaReal(ss,k)));
+  const props=PropertiesService.getScriptProperties(), revAnterior=revisionDatos();
+  const revNueva=Utilities.getUuid();
+  const ci=e=>String(e.CI||'').replace(/\s+/g,'').toUpperCase();
+  const anteriores=new Map(leerTablaCompleta(ss,'Estudiantes').map(e=>[String(e.ID_EST),ci(e)]));
+  const nuevos=new Map(v.filas.Estudiantes.map(e=>[String(e.ID_EST),ci(e)]));
+  props.setProperty('RESTAURACION_EN_CURSO_F2',JSON.stringify({copia:copia.nombre,url:copia.url,fecha:new Date().toISOString()}));
+  const restaurado={};
+  try {
+    Object.keys(v.filas).forEach(clave=>{
+      const hoja=obtenerHojaReal(ss,clave), esperadas=ESTRUCTURA_HOJAS[clave].cols, headers=cabecerasReales(hoja,clave);
+      const matriz=v.filas[clave].map(o=>headers.map(h=>esperadas.includes(h)?(o[h]??''):''));
+      reescribirTabla(hoja,matriz,headers.length,hoja.getLastRow());
+      restaurado[clave]=matriz.length;
+    });
+    // Los accesos de IDs ausentes o asociados a un CI diferente se revocan.
+    const revocados=borrarFilasSi(ss,'AccesosFamilia',r=>!nuevos.has(String(r.ID_EST))||!anteriores.has(String(r.ID_EST))||nuevos.get(String(r.ID_EST))!==anteriores.get(String(r.ID_EST)));
+    if(typeof SpreadsheetApp.flush==='function') SpreadsheetApp.flush();
+    props.setProperty('REVISION_DATOS_F2',revNueva);
+    props.deleteProperty('RESTAURACION_EN_CURSO_F2');
+    return {ok:true,restaurado,descartados:v.descartados,unificados:v.unificados,revocados,revisionDatos:revNueva,copiaPrevia:{nombre:copia.nombre,url:copia.url}};
+  } catch(err) {
+    try {
+      fotos.forEach(revertirHoja);
+      if(typeof SpreadsheetApp.flush==='function') SpreadsheetApp.flush();
+      if(revAnterior) props.setProperty('REVISION_DATOS_F2',revAnterior); else props.deleteProperty('REVISION_DATOS_F2');
+      props.deleteProperty('RESTAURACION_EN_CURSO_F2');
+      return {ok:false,error:'La restauración falló. Se revirtieron las escrituras y se conservó la copia previa en Drive.',revertido:true,copiaPrevia:{nombre:copia.nombre,url:copia.url}};
+    } catch(errRollback) {
+      return {ok:false,error:'Restauración interrumpida y recuperación automática incompleta. Acceso bloqueado; el propietario debe recuperar la copia previa en Drive.',recuperacionPendiente:true,copiaPrevia:{nombre:copia.nombre,url:copia.url}};
+    }
+  }
+}
+// Solo desde el editor, después de recuperar y revisar manualmente las hojas
+// del respaldo previo si hubo una interrupción que impidió el rollback.
+function confirmarRecuperacionRestauracion() {
+  return conCandado(()=>{
+    const props=PropertiesService.getScriptProperties();
+    if(!props.getProperty('RESTAURACION_EN_CURSO_F2')) return {ok:false,error:'No hay una recuperación pendiente.'};
+    props.setProperty('REVISION_DATOS_F2',Utilities.getUuid());
+    props.deleteProperty('RESTAURACION_EN_CURSO_F2');
+    return {ok:true};
   });
-
-  return { ok: true, restaurado: restaurado, descartados: v.descartados, unificados: v.unificados, copiaPrevia: { nombre: copia.nombre, url: copia.url } };
 }
 
 // ============================================================================
@@ -1557,7 +1856,7 @@ function unificarDuplicadosEnHojas(ss) {
 }
 
 function limpiarDuplicados() {
-  const resultado = conCandado(() => unificarDuplicadosEnHojas(SpreadsheetApp.getActiveSpreadsheet()));
+  const resultado = conCandado(() => bloqueoRestauracion() || unificarDuplicadosEnHojas(SpreadsheetApp.getActiveSpreadsheet()));
   Logger.log(JSON.stringify(resultado));
   return resultado;
 }

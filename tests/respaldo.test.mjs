@@ -7,7 +7,7 @@ import { analizarRespaldo } from '../js/respaldo.js';
 const clon = (o) => JSON.parse(JSON.stringify(o));
 const nuevo = () => crearServidor({ tablas: tablasBase(), propiedades: { PIN_DOCENTE: 'Prueba-Docente-27' } });
 const conSesion = (s) => s.llamar({ action: 'iniciarSesion', pin: 'Prueba-Docente-27' }).token;
-const restaurar = (s, token, db) => s.llamar({ action: 'restaurarRespaldo', token, db });
+const restaurar = (s, token, db) => s.llamar({ action: 'restaurarRespaldo', token, db, revisionDatos:s.props.get('REVISION_DATOS_F2') || '' });
 const respaldoDe = () => dbDesdeTablas(clon(tablasBase()));
 const TABLAS = ['Colegios','Periodos','Dimensiones','Cursos','Estudiantes','Actividades','Calificaciones','Asistencia','Comportamiento','AuxGrupos','AuxNotas','AsesorAreas','AsesorNotas'];
 const foto = (s) => Object.fromEntries(TABLAS.map(k => [k, s.tabla(k)]));

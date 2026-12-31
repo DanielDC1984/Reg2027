@@ -45,12 +45,14 @@ function adjuntarBase(action, extraData) {
   };
 }
 
-export function reconstruirVersiones(datos) {
-  const mapa = {};
+export function reconstruirVersiones(datos, borradas = {}, revision = '') {
+  const mapa = { ...borradas };
+  if(revision) mapa.__revisionDatos=String(revision);
   Object.values(LOTES_VERSIONADOS).forEach(cfg => {
     (datos?.[cfg.local] || []).forEach(fila => {
       const v = String(fila.ACTUALIZADO ?? '').trim();
       if (v) mapa[claveVersion(cfg, fila)] = v;
+      else delete mapa[claveVersion(cfg, fila)];
     });
   });
   guardarVersiones(mapa);
@@ -106,7 +108,7 @@ export function haySesionNube() {
 // opciones.sinCerrarSesion: si el servidor dice que la sesión venció, NO se cierra la sesión local ni se muestra
 // la pantalla de PIN; quien llama decide qué hacer (p. ej. generar un PDF sin QR).
 export async function llamarServidor(action, extraData = {}, opciones = {}) {
-  const payload = { action, ...extraData, seguridadCliente: 2 };
+  const payload = { action, revisionDatos: obtenerVersiones().__revisionDatos || '', ...extraData, seguridadCliente: 2 };
   if (!ACCIONES_PUBLICAS.has(action)) payload.token = tokenNube();
 
   const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
@@ -148,7 +150,7 @@ export async function sincronizarTodoDesdeNube() {
     // Si quedan cambios sin subir, NO se pisa la base local (se perderían).
     if (!hayPendientes || localVacia) {
       guardarDBLocal(datos);
-      reconstruirVersiones(datos);
+      reconstruirVersiones(datos, resp.versionesBorradas, resp.revisionDatos);
     } else {
       resp.pendientes = obtenerColaOffline().length;
     }
@@ -157,12 +159,14 @@ export async function sincronizarTodoDesdeNube() {
 }
 
 export function enviarConRespaldoOffline(action, extraDataOriginal = {}) {
-  return serializar(() => enviarInterno(action, extraDataOriginal));
+  const revisionDatos=obtenerVersiones().__revisionDatos || '';
+  const datos=JSON.parse(JSON.stringify({ revisionDatos, ...extraDataOriginal }));
+  return serializar(() => enviarInterno(action, datos));
 }
 
 async function enviarInterno(action, extraDataOriginal) {
   // La base (versión vista) se fija AHORA, al momento de editar, aunque el envío quede en cola.
-  const extraData = adjuntarBase(action, extraDataOriginal);
+  const extraData = adjuntarBase(action, { revisionDatos: obtenerVersiones().__revisionDatos || '', ...extraDataOriginal });
 
   if (!navigator.onLine || !tokenNube()) {
     encolarOperacion({ action, extraData });
@@ -180,11 +184,13 @@ async function enviarInterno(action, extraDataOriginal) {
 
   try {
     const resp = await llamarServidor(action, extraData);
-    if (!resp.ok && (!resp.error || esErrorDePin(resp))) {
+    if (!resp.ok && (!resp.error || esErrorDePin(resp) || resp.recuperacionPendiente)) {
       encolarOperacion({ action, extraData });
       return { ok: true, encolado: true, aviso: resp.error || '' };
     }
-    procesarRespuestaVersionada(action, resp);
+    if (!resp.ok) {
+      await archivarRechazos([{ action, extraData, error: resp.error, fecha: new Date().toISOString() }]);
+    } else procesarRespuestaVersionada(action, resp);
     return resp;
   } catch {
     encolarOperacion({ action, extraData });
@@ -211,12 +217,13 @@ export async function procesarColaPendiente() {
           procesarRespuestaVersionada(item.action, resp, propias);
           resueltos.add(item.idOp);
           sincronizados++;
-        } else if (esErrorDePin(resp)) {
+        } else if (esErrorDePin(resp) || resp.recuperacionPendiente) {
           break; // PIN inválido o bloqueo: conservar todo lo pendiente y no insistir
         } else {
           // Error permanente del servidor: se aparta para no bloquear el resto de la cola.
+          conError.push({ ...item, error: resp.error || 'desconocido', fecha: new Date().toISOString() });
+          await archivarRechazos([conError[conError.length-1]], false);
           resueltos.add(item.idOp);
-          conError.push({ ...item, error: resp.error || 'desconocido' });
         }
       } catch {
         break; // Sin red: conservar el orden y reintentar luego
@@ -227,10 +234,7 @@ export async function procesarColaPendiente() {
     const actual = obtenerColaOffline().filter(op => !resueltos.has(op.idOp));
     guardarColaOffline(actual);
     if (conError.length) {
-      try {
-        const previos = obtenerErroresCola();
-        guardarErroresCola([...previos, ...conError].slice(-50));
-      } catch { /* sin espacio: se ignora */ }
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('operaciones-rechazadas', {detail:{cantidad:conError.length}}));
     }
     procesandoCola = false;
   }
@@ -241,14 +245,24 @@ export async function procesarColaPendiente() {
 // (porque lo único que cambió fue mi propio cambio anterior), así no se marca un falso conflicto.
 function rebasar(item, propias) {
   const cfg = LOTES_VERSIONADOS[item.action];
-  if (!cfg || !Array.isArray(item.extraData?.[cfg.lista])) return item.extraData;
+  const extraData = { revisionDatos: '', ...item.extraData }; // las colas heredadas pertenecen a la revisión anterior
+  if (!cfg || !Array.isArray(extraData[cfg.lista])) return extraData;
   return {
-    ...item.extraData,
-    [cfg.lista]: item.extraData[cfg.lista].map(it => {
+    ...extraData,
+    [cfg.lista]: extraData[cfg.lista].map(it => {
       const k = claveVersion(cfg, it);
       return (it.BASE !== undefined && propias[k] !== undefined) ? { ...it, BASE: propias[k] } : it;
     })
   };
+}
+
+// Los cambios rechazados se conservan antes de retirarlos de la cola.
+async function archivarRechazos(registros, avisar = true) {
+  const previos = obtenerErroresCola();
+  const nuevos = registros.filter(r => !r.idOp || !previos.some(p => p.idOp === r.idOp));
+  guardarErroresCola([...previos, ...nuevos]);
+  if (!(await esperarGuardado())) throw new Error('No se pudo guardar el registro de rechazos. Se conservará la cola.');
+  if (avisar && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('operaciones-rechazadas', {detail:{cantidad:registros.length}}));
 }
 
 export async function esperarEnvios() {

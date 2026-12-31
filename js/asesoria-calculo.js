@@ -188,11 +188,12 @@ export function limpiarEntradaNota(raw) {
  * nunca se convierte en otra nota en silencio.
  */
 export function normalizarNotaCien(raw) {
-  const texto = String(raw ?? '').trim().replace(/\s+/g, '').replace(',', '.');
+  const texto = String(raw ?? '').trim().replace(',', '.');
   if (texto === '') return { valido: true, valor: '' };
   if (!/^\d{1,3}(\.\d+)?$/.test(texto)) return { valido: false, valor: '' };
-  const n = Math.round(Number(texto));
-  if (!(n >= 0 && n <= 100)) return { valido: false, valor: '' };
+  const bruto=Number(texto);
+  const n = Math.round(bruto);
+  if (!(bruto >= 0 && bruto <= 100)) return { valido: false, valor: '' };
   return { valido: true, valor: n };
 }
 

@@ -464,6 +464,11 @@
           </div>
           <p class="text-xs text-slate-500">Haga un respaldo antes de eliminar cursos, periodos o estudiantes: el borrado incluye sus notas y asistencia.</p>
           <p id="lblEstadoAlmacenamiento" class="text-xs text-slate-500"></p>
+          <div id="panelOperacionesRechazadas" class="hidden border border-amber-300 bg-amber-50 rounded-xl p-3 space-y-2">
+            <p id="lblOperacionesRechazadas" class="text-xs font-bold text-amber-900"></p>
+            <button type="button" id="btnExportarRechazos" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3 py-2 rounded-xl">Descargar operaciones rechazadas (JSON)</button>
+            <p class="text-xs text-slate-600">Contiene datos privados; guárdelo de forma segura. Revise los cambios antes de volver a ingresarlos.</p>
+          </div>
           <div class="flex flex-wrap gap-2 pt-1">
             <button type="button" id="btnRestaurarRespaldo"
               class="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
@@ -481,7 +486,7 @@
                 <tbody id="tbodyRestaurar"></tbody>
               </table>
             </div>
-            <p class="text-xs text-slate-600">Antes de restaurar se crea automáticamente una copia del Sheet actual en Drive. Los cambios pendientes de sincronizar se descartarán. Requiere internet.</p>
+            <p class="text-xs text-slate-600">Antes de restaurar se crea automáticamente una copia del Sheet actual en Drive. Sincronice los cambios pendientes y resuelva los conflictos antes de restaurar. Requiere internet.</p>
             <input type="text" id="txtConfirmarRestaurar" autocomplete="off" placeholder="Escriba RESTAURAR para confirmar"
               class="w-full border border-amber-300 rounded-lg px-3 py-1.5 text-xs">
             <div class="flex gap-2">
