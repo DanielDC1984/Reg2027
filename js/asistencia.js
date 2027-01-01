@@ -1,3 +1,4 @@
+import { formatoPDFVisual } from './presentacion.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
 import { prepararIndiceAsistencia, calcularAsistenciaIndexada } from './calculos.js';
 import { enviarConRespaldoOffline } from './api.js';
@@ -257,7 +258,8 @@ function asignarEventosAsistencia() {
       db,
       document.getElementById('asisSelectColegio').value,
       document.getElementById('asisSelectCurso').value,
-      document.getElementById('asisSelectPeriodo').value
+      document.getElementById('asisSelectPeriodo').value,
+      { formato: formatoPDFVisual() }
     );
   });
 }

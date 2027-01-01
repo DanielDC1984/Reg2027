@@ -1,4 +1,5 @@
-import { configurarPresentacion, cerrarVistaAmpliada } from './presentacion.js';
+import { cerrarPanelDescarga } from './descargas.js';
+import { configurarPresentacion, cerrarVistaAmpliada, formatoPDFVisual } from './presentacion.js';
 import { crearGestorVistas } from './gestor-vistas.js';
 import { resumirEstadoSync } from './estado-sync.js';
 import {
@@ -226,6 +227,7 @@ const INACTIVIDAD_MS = 15 * 60 * 1000;
 async function bloquearSesion(motivo = '') {
   if (bloqueando || !almacenamientoSeguroAbierto()) return;
   bloqueando = true;
+  cerrarPanelDescarga(true);
   document.getElementById('appDocente').classList.add('hidden');
   try {
     if (!await esperarEnvios()) {
@@ -383,7 +385,10 @@ function configurarLogin() {
         cardLogin.classList.remove('max-w-md');
         cardLogin.classList.add('max-w-4xl');
         resBox.innerHTML = `
-          <div class="flex justify-end mb-3">
+          <div class="flex flex-wrap items-center justify-end gap-2 mb-3">
+            <label class="preferencia-inline">Formato PDF
+              <select id="formatoPdfFamilia" aria-label="Formato de PDF familiar"><option value="habitual">Habitual (carta)</option><option value="oficio">Oficio (8,5 × 13 pulg.)</option></select>
+            </label>
             <button type="button" id="btnDescargarPdfFamilia"
               class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5">
               <span>📕</span> <span>Descargar Ficha PDF</span>
@@ -391,8 +396,10 @@ function configurarLogin() {
           </div>
           ${generarHtmlBoletinIndividual(resp.ficha)}
         `;
+        const papelFamilia=document.getElementById('formatoPdfFamilia');
+        if(papelFamilia) papelFamilia.value=formatoPDFVisual();
         document.getElementById('btnDescargarPdfFamilia')?.addEventListener('click', () => {
-          exportarFichaEstudiantePDF(resp.ficha, { ci, codigoFamilia });
+          exportarFichaEstudiantePDF(resp.ficha, { ci, codigoFamilia, formato: papelFamilia?.value });
         });
       }
     } catch {

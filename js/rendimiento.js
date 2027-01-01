@@ -1,3 +1,6 @@
+import { papelPDF, sufijoPapelPDF, obtenerNivelPDF, expandirAnioEscolaridad, crearEncabezadoPDF } from './formato-pdf.js';
+import { formatoPDFVisual } from './presentacion.js';
+import { guardarPDF } from './descargas.js';
 import { esModoPonderado } from './config.js';
 import { obtenerDBLocal } from './storage.js';
 import { calcularRendimientoPeriodo, promedioAnualDesdePeriodos, calcularAsistenciaPeriodo } from './calculos.js';
@@ -199,6 +202,7 @@ export function construirDatosFichaLocal(db, idCol, idCur, idEst) {
   return {
     colegio: `${mayus(colegio.NOMBRE)} (${String(colegio.GESTION ?? '')})`,
     colegioNombre: mayus(colegio.NOMBRE),
+    nivel: curso?.NIVEL || colegio?.NIVEL || '',
     gestion: String(colegio.GESTION ?? ''),
     curso: `${mayus(curso.CURSO)} — ${mayus(curso.AREA)}`,
     cursoNombre: mayus(curso.CURSO),
@@ -509,94 +513,39 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
   }
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const formato=opciones.formato || formatoPDFVisual();
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: papelPDF(formato) });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 9;
   const marginBottom = 13;
   const anchoUtil = pageWidth - marginX * 2;
 
-  // --- ENCABEZADO SUPERIOR BICROMÁTICO CON CÁPSULAS ---
-  doc.setFillColor(241, 245, 249);
-  doc.setDrawColor(100, 116, 139);
-  doc.roundedRect(marginX, 6, anchoUtil, 21.5, 1.8, 1.8, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(15, 23, 42);
-  doc.text('INFORME PEDAGÓGICO INDIVIDUAL DEL ESTUDIANTE', pageWidth / 2, 10.8, { align: 'center' });
-  dibujarLogoPDF(doc, marginX + 2, 6.9, 5.4, 16);
-
-  const dibujarFilaCapsulas = (listaCaps, yCap) => {
-    const capsSeguras = listaCaps.map(c => ({
-      k: String(c.k ?? ''),
-      v: String(c.v ?? '')
-    }));
-
-    let fontC = 6.2;
-    let gapC = 1.6;
-    doc.setFontSize(fontC);
-    let anchos = capsSeguras.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 3.2);
-    let totalW = anchos.reduce((a, b) => a + b, 0) + gapC * (capsSeguras.length - 1);
-
-    if (totalW > anchoUtil - 4) {
-      fontC = 5.4;
-      gapC = 1.2;
-      doc.setFontSize(fontC);
-      anchos = capsSeguras.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 2.4);
-      totalW = anchos.reduce((a, b) => a + b, 0) + gapC * (capsSeguras.length - 1);
-    }
-
-    let curX = (pageWidth - totalW) / 2;
-    capsSeguras.forEach((cap, idx) => {
-      const w = anchos[idx];
-      const pad = fontC < 6 ? 1.2 : 1.6;
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(148, 163, 184);
-      doc.roundedRect(curX, yCap, w, 4.8, 1.2, 1.2, 'FD');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
-      const wK = doc.getTextWidth(`${cap.k} `);
-      doc.text(cap.k, curX + pad, yCap + 3.3);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(30, 41, 59);
-      doc.text(cap.v, curX + pad + wK, yCap + 3.3);
-
-      curX += w + gapC;
-    });
+  // Encabezado completo y sin desbordamiento; conserva los datos del informe.
+  const nivel=obtenerNivelPDF(ficha.nivel);
+  const encabezado=crearEncabezadoPDF(doc,'INFORME PEDAGÓGICO INDIVIDUAL DEL ESTUDIANTE',[
+    [['U.E.',ficha.colegioNombre],['Docente',docenteNombre],['Gestión',ficha.gestion]],
+    [['Estudiante',ficha.estudiante],['CI',ficha.ci || 'S/N'],['Prom. anual',`${ficha.promedioAnual || 0} pts`]],
+    [nivel?['Nivel',nivel]:null,['Año de escolaridad',expandirAnioEscolaridad(ficha.cursoNombre)],['Materia',ficha.areaNombre]]
+  ],marginX,anchoUtil);
+  // Tres tablas pueden compartir una página; dibujar el encabezado una sola vez por página.
+  const paginasConEncabezado=new Set();
+  const dibujarEncabezado=()=>{
+    const n=doc.internal.getCurrentPageInfo().pageNumber;
+    if(!paginasConEncabezado.has(n)){encabezado.dibujar();paginasConEncabezado.add(n);}
   };
-
-  dibujarFilaCapsulas([
-    { k: 'U.E.:', v: String(ficha.colegioNombre || '') },
-    { k: 'Docente:', v: docenteNombre },
-    { k: 'Gestión:', v: String(ficha.gestion || '') }
-  ], 13.4);
-
-  dibujarFilaCapsulas([
-    { k: 'Estudiante:', v: String(ficha.estudiante || '') },
-    { k: 'CI:', v: String(ficha.ci || 'S/N') },
-    { k: 'Curso:', v: `${ficha.cursoNombre || ''} (${ficha.areaNombre || ''})` },
-    { k: 'Prom. Anual:', v: `${ficha.promedioAnual || 0} pts` }
-  ], 19.6);
-
-  let cursorY = 30.2;
+  dibujarEncabezado();
+  let cursorY=encabezado.startY;
 
   if (ficha.periodoEnDesarrollo) {
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(100, 116, 139);
-    doc.roundedRect(marginX, cursorY, anchoUtil, 5.4, 1.2, 1.2, 'FD');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.6);
-    doc.setTextColor(15, 23, 42);
-    doc.text(
-      `ESTADO DEL REGISTRO: ${String(ficha.periodoEnDesarrollo)} SE ENCUENTRA ACTUALMENTE EN DESARROLLO (NOTAS PARCIALES SUJETAS A ACTUALIZACIÓN)`,
-      pageWidth / 2,
-      cursorY + 3.6,
-      { align: 'center' }
-    );
-    cursorY += 7.2;
+    doc.setFont('helvetica','bold');doc.setFontSize(6.6);
+    const lineas=doc.splitTextToSize(`ESTADO DEL REGISTRO: ${String(ficha.periodoEnDesarrollo)} SE ENCUENTRA ACTUALMENTE EN DESARROLLO (NOTAS PARCIALES SUJETAS A ACTUALIZACIÓN)`,anchoUtil-5);
+    const alto=lineas.length*3.1+2.5;
+    doc.setFillColor(248,250,252);doc.setDrawColor(100,116,139);
+    doc.roundedRect(marginX,cursorY,anchoUtil,alto,1.2,1.2,'FD');
+    doc.setTextColor(15,23,42);
+    lineas.forEach((linea,i)=>doc.text(linea,pageWidth/2,cursorY+3.6+i*3.1,{align:'center'}));
+    cursorY+=alto+1.8;
   }
 
   // --- TABLA 1: RENDIMIENTO ACADÉMICO ESTRUCTURADO POR PERIODO Y DIMENSIÓN ---
@@ -678,7 +627,8 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
 
   doc.autoTable({
     startY: cursorY,
-    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    margin: { top: encabezado.startY, left: marginX, right: marginX, bottom: marginBottom },
+    willDrawPage: dibujarEncabezado,
     tableWidth: anchoUtil,
     head: [[
       { content: '1. RENDIMIENTO ACADÉMICO (DETALLE DEL PERIODO EN DESARROLLO Y RESUMEN DE LOS DEMÁS)', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
@@ -727,7 +677,8 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
 
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 3.5,
-    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    margin: { top: encabezado.startY, left: marginX, right: marginX, bottom: marginBottom },
+    willDrawPage: dibujarEncabezado,
     tableWidth: anchoUtil,
     head: [[
       { content: '2. CONTROL DE ASISTENCIA (FECHAS DEL PERIODO EN DESARROLLO; P: Presente, F: Falta, R: Retraso, L: Licencia)', colSpan: 7, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.2 } }
@@ -792,7 +743,8 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
 
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 3.5,
-    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    margin: { top: encabezado.startY, left: marginX, right: marginX, bottom: marginBottom },
+    willDrawPage: dibujarEncabezado,
     tableWidth: anchoUtil,
     head: [[
       { content: '3. COMPORTAMIENTO Y SEGUIMIENTO (DETALLE DEL PERIODO EN DESARROLLO)', colSpan: 3, styles: { halign: 'left', fillColor: [226, 232, 240], textColor: [15, 23, 42], fontSize: 7.4 } }
@@ -823,7 +775,8 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
 
   if (finalY + altoBloqueQR + 4 > pageHeight - marginBottom) {
     doc.addPage();
-    finalY = 14;
+    dibujarEncabezado();
+    finalY = encabezado.startY;
   }
 
   const boxY = finalY + 4;
@@ -893,7 +846,7 @@ export async function exportarFichaEstudiantePDF(ficha, opciones = {}) {
     doc.text(`${i}/${totalPaginas}`, pageWidth - marginX, pieY, { align: 'right' });
   }
 
-  doc.save(`Ficha_${String(ficha.estudiante).replace(/\s+/g, '_')}.pdf`);
+  guardarPDF(doc,`Ficha_${String(ficha.estudiante).replace(/\s+/g, '_')}${sufijoPapelPDF(formato)}.pdf`);
   if (avisoSinQr) {
     mostrarMensajeBreve('PDF generado sin QR de verificación. Compruebe su sesión, conexión y que las calificaciones coincidan con la nube.');
   }

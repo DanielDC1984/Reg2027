@@ -1,10 +1,11 @@
+import { configurarNivelPDF } from './formato-pdf.js';
 import { asegurarCeldaEnGrilla } from './navegacion-grilla.js';
 // Preferencias visuales del dispositivo. Nunca guardan datos escolares ni se envían a la nube.
 const CLAVE = 'reg2027_presentacion_v1';
 const VISTAS = { vistaNotas: 'btnToggleExpandirSabana', vistaAsesor: 'btnToggleExpandirAsesor' };
 export function normalizarPresentacion(v) {
   return { densidad: ['auto','compacta','comoda'].includes(v?.densidad) ? v.densidad : 'auto',
-    formatoPDF: v?.formatoPDF === 'a3' ? 'a3' : 'habitual' };
+    formatoPDF: ['a3','oficio'].includes(v?.formatoPDF) ? 'oficio' : 'habitual' };
 }
 export function obtenerPresentacion() {
   try { return normalizarPresentacion(JSON.parse(localStorage.getItem(CLAVE) || 'null')); }
@@ -50,6 +51,7 @@ export function configurarPresentacion() {
   if (configurado) return;
   configurado = true;
   aplicarPreferencias();
+  configurarNivelPDF();
   for (const [vista,id] of Object.entries(VISTAS)) {
     const btn = document.getElementById(id);
     btn?.addEventListener('click', ()=>alternarVistaAmpliada(vista));

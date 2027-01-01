@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reg-calificaciones-20270101-214510-13d5c52';
+const CACHE_NAME = 'reg-calificaciones-2027-fase5b-oficio-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -26,6 +26,8 @@ const ASSETS = [
   './js/conflictos.js',
   './js/interfaz.js',
   './js/presentacion.js',
+  './js/formato-pdf.js',
+  './js/descargas.js',
   './js/logo.js',
   './js/inicio.js',
   './js/ficha.js',

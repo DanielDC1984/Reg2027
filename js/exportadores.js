@@ -1,3 +1,5 @@
+import { papelPDF, sufijoPapelPDF, obtenerNivelPDF, expandirAnioEscolaridad, crearEncabezadoPDF } from './formato-pdf.js';
+import { guardarPDF, guardarExcel } from './descargas.js';
 import { esModoPonderado } from './config.js';
 import { calcularRendimientoPeriodo, calcularResumenAnualCurso } from './calculos.js';
 import { dibujarLogoPDF } from './logo.js';
@@ -30,70 +32,14 @@ function obtenerFechaHoraExportacion() {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
-function expandirAnioEscolaridad(cursoStr) {
-  const limpio = textoMayus(cursoStr).replace(/\s+/g, ' ');
-  const partes = limpio.split(/[\s-]+/).filter(Boolean);
-  const mapa = {
-    '1RO': 'PRIMERO', '1°': 'PRIMERO', '1': 'PRIMERO', 'PRIMERO': 'PRIMERO',
-    '2DO': 'SEGUNDO', '2°': 'SEGUNDO', '2': 'SEGUNDO', 'SEGUNDO': 'SEGUNDO',
-    '3RO': 'TERCERO', '3°': 'TERCERO', '3': 'TERCERO', 'TERCERO': 'TERCERO',
-    '4TO': 'CUARTO',  '4°': 'CUARTO',  '4': 'CUARTO',  'CUARTO': 'CUARTO',
-    '5TO': 'QUINTO',  '5°': 'QUINTO',  '5': 'QUINTO',  'QUINTO': 'QUINTO',
-    '6TO': 'SEXTO',   '6°': 'SEXTO',   '6': 'SEXTO',   'SEXTO': 'SEXTO'
-  };
-  if (partes.length >= 2 && mapa[partes[0]]) {
-    return `${mapa[partes[0]]} - ${partes.slice(1).join(' ')}`;
-  }
-  return limpio;
-}
-
-// Encabezado que se ajusta al texto completo y se repite en cada página de la tabla.
-function crearBannerInstitucionalPDF(doc, tituloReporte, colegio, curso, periodo, docente, marginX, anchoUtilTabla) {
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const top = 6, gap = 2, padding = 2, tituloY = 11.1;
-  const anchoCelda = (anchoUtilTabla - 2 * padding - 2 * gap) / 3;
-  const fontMeta = 7.2;
-  const datos = [
-    ['U.E.', textoMayus(colegio.NOMBRE)], ['Docente', docente], ['Curso', curso.CURSO],
-    ['Materia', curso.AREA], ['Periodo', periodo.NOMBRE], ['Gestión', colegio.GESTION]
-  ];
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(fontMeta);
-  const filas = [datos.slice(0,3), datos.slice(3)].map(f => {
-    const celdas = f.map(([k,v]) => doc.splitTextToSize(`${k}: ${String(v ?? '')}`, anchoCelda - 3));
-    const alto = Math.max(...celdas.map(lines => lines.length)) * 3.2 + 2.4;
-    return { celdas, alto };
-  });
-  const altoTotal = 9 + filas.reduce((sum,f)=>sum+f.alto,0) + gap + padding;
-  const startY = top + altoTotal + 3;
-  const dibujar = () => {
-    doc.saveGraphicsState();
-    doc.setFillColor(241,245,249);
-    doc.setDrawColor(100,116,139);
-    doc.setLineWidth(0.2);
-    doc.roundedRect(marginX,top,anchoUtilTabla,altoTotal,1.8,1.8,'FD');
-    doc.setFont('helvetica','bold');
-    doc.setFontSize(11);
-    doc.setTextColor(15,23,42);
-    doc.text(tituloReporte,pageWidth/2,tituloY,{align:'center'});
-    dibujarLogoPDF(doc,marginX+2,top+1,5.4,16);
-    let y = top + 9;
-    filas.forEach(({celdas,alto})=>{
-      celdas.forEach((lineas,i)=>{
-        const x=marginX+padding+i*(anchoCelda+gap);
-        doc.setFillColor(255,255,255);
-        doc.setDrawColor(203,213,225);
-        doc.roundedRect(x,y,anchoCelda,alto,1,1,'FD');
-        doc.setFont('helvetica','normal');
-        doc.setFontSize(fontMeta);
-        doc.setTextColor(30,41,59);
-        lineas.forEach((linea,j)=>doc.text(linea,x+1.5,y+3.2+j*3.2));
-      });
-      y += alto + gap;
-    });
-    doc.restoreGraphicsState();
-  };
-  return { startY, dibujar };
+// Encabezado institucional con nivel separado de las áreas y año de escolaridad.
+function crearBannerInstitucionalPDF(doc,tituloReporte,colegio,curso,periodo,docente,marginX,anchoUtilTabla) {
+  const nivel=obtenerNivelPDF(curso.NIVEL || colegio.NIVEL);
+  return crearEncabezadoPDF(doc,tituloReporte,[
+    [['U.E.',textoMayus(colegio.NOMBRE)],['Docente',docente],['Gestión',colegio.GESTION]],
+    [nivel?['Nivel',nivel]:null,['Año de escolaridad',expandirAnioEscolaridad(curso.CURSO)],
+     curso.AREA?['Materia',curso.AREA]:null,['Periodo',periodo.NOMBRE]]
+  ],marginX,anchoUtilTabla);
 }
 
 function dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla, encabezado) {
@@ -209,8 +155,8 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer, { formato = 'habitual
   const docente = obtenerNombreDocente();
   const fechaHoraExport = obtenerFechaHoraExportacion();
   const { jsPDF } = window.jspdf;
-  const ampliado = formato === 'a3';
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: ampliado ? 'a3' : 'letter' });
+  const ampliado = Array.isArray(papelPDF(formato));
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: papelPDF(formato) });
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 7;
   const marginBottom = 13;
@@ -227,7 +173,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer, { formato = 'habitual
     anchoUtilTabla
   );
 
-  const fontSizeVertical = ampliado ? 5.3 : 4.6;
+  const fontSizeVertical = ampliado ? 4.9 : 4.6;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(fontSizeVertical);
 
@@ -447,7 +393,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer, { formato = 'habitual
     body: bodyRows,
     theme: 'grid',
     styles: {
-      fontSize: ampliado ? 7.5 : 6.6,
+      fontSize: ampliado ? 7 : 6.6,
       cellPadding: { top: 0.75, bottom: 0.75, left: 0.4, right: 0.4 },
       lineColor: [71, 85, 105],
       lineWidth: 0.2,
@@ -496,13 +442,13 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer, { formato = 'habitual
   });
 
   dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla, encabezado);
-  doc.save(`Registro_Central_${curso.CURSO}_${periodo.NOMBRE}${ampliado ? '_A3' : ''}.pdf`);
+  guardarPDF(doc,`Registro_Central_${curso.CURSO}_${periodo.NOMBRE}${sufijoPapelPDF(formato)}.pdf`);
 }
 
 // ============================================================================
 // 1B. EXPORTAR PDF — BOLETÍN ANUAL DE CALIFICACIONES (BICROMÁTICO + GRÁFICO)
 // ============================================================================
-export function exportarBoletinAnualPDF(db, idCol, idCur) {
+export function exportarBoletinAnualPDF(db, idCol, idCur, { formato = 'habitual' } = {}) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
@@ -520,7 +466,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   const anioEscolaridad = expandirAnioEscolaridad(curso.CURSO);
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: papelPDF(formato) });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 9;
@@ -536,36 +482,32 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   const anchoIzq = anchoUtil * 0.56;
   const anchoDer = anchoUtil - anchoIzq - 3;
   const xDer = marginX + anchoIzq + 3;
-  const altoBloque = 31;
-
-  doc.setDrawColor(60, 60, 60);
-  doc.setLineWidth(0.25);
-  doc.setFillColor(245, 245, 245);
-  doc.roundedRect(marginX, topBloque, anchoIzq, altoBloque, 1.5, 1.5, 'FD');
-
-  const datosMeta = [
-    { k: 'UNIDAD EDUCATIVA:', v: nombreColegio },
-    { k: 'MAESTRA(O):', v: docente },
-    { k: 'ÁREA:', v: areaCurso },
-    { k: 'NIVEL:', v: 'SECUNDARIA COMUNITARIA PRODUCTIVA' },
-    { k: 'AÑO DE ESCOLARIDAD:', v: anioEscolaridad }
+  const nivel=obtenerNivelPDF(curso.NIVEL || colegio.NIVEL);
+  const datosMeta=[
+    {k:'UNIDAD EDUCATIVA:',v:nombreColegio},
+    {k:'MAESTRA(O):',v:docente},
+    {k:'ÁREA:',v:areaCurso},
+    ...(nivel?[{k:'NIVEL:',v:nivel}]:[]),
+    {k:'AÑO DE ESCOLARIDAD:',v:anioEscolaridad}
   ];
-
-  let yMeta = topBloque + 5;
-  datosMeta.forEach(item => {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.6);
-    doc.setTextColor(60, 60, 60);
-    doc.text(item.k, marginX + 3, yMeta);
-    const wK = doc.getTextWidth(item.k + ' ');
-
-    doc.setFont('helvetica', 'bold');
+  doc.setFont('helvetica','bold');doc.setFontSize(6.6);
+  const meta=datosMeta.map(item=>{
+    const wK=doc.getTextWidth(item.k+' ');
     doc.setFontSize(6.8);
-    doc.setTextColor(0, 0, 0);
-    const maxWVal = anchoIzq - wK - 5;
-    const valRecortado = doc.splitTextToSize(item.v, maxWVal)[0] || '';
-    doc.text(valRecortado, marginX + 3 + wK, yMeta);
-    yMeta += 5.4;
+    const lineas=doc.splitTextToSize(String(item.v ?? ''),Math.max(10,anchoIzq-wK-6));
+    doc.setFontSize(6.6);
+    return {...item,wK,lineas,alto:Math.max(5.4,lineas.length*3.2+1.5)};
+  });
+  const altoBloque=Math.max(31,meta.reduce((a,m)=>a+m.alto,0)+5);
+  doc.setDrawColor(60,60,60);doc.setLineWidth(0.25);doc.setFillColor(245,245,245);
+  doc.roundedRect(marginX,topBloque,anchoIzq,altoBloque,1.5,1.5,'FD');
+  let yMeta=topBloque+5;
+  meta.forEach(item=>{
+    doc.setFont('helvetica','bold');doc.setFontSize(6.6);doc.setTextColor(60,60,60);
+    doc.text(item.k,marginX+3,yMeta);
+    doc.setFontSize(6.8);doc.setTextColor(0,0,0);
+    item.lineas.forEach((linea,i)=>doc.text(linea,marginX+3+item.wK,yMeta+i*3.2));
+    yMeta+=item.alto;
   });
 
   doc.setDrawColor(60, 60, 60);
@@ -790,7 +732,7 @@ export function exportarBoletinAnualPDF(db, idCol, idCur) {
   doc.text('SELLO Y FIRMA', xDerFirma, firmaY + 6.6, { align: 'center' });
 
   const nombreArchivoCurso = textoMayus(curso.CURSO).replace(/\s+/g, '_');
-  doc.save(`Boletin_Anual_${nombreArchivoCurso}_${gestion}.pdf`);
+  guardarPDF(doc,`Boletin_Anual_${nombreArchivoCurso}_${gestion}${sufijoPapelPDF(formato)}.pdf`);
 }
 
 // ============================================================================
@@ -1049,13 +991,13 @@ export function exportarSabanaExcel(db, idCol, idCur, idPer) {
   ws['!rows'] = rowsHeight;
 
   XLSX.utils.book_append_sheet(wb, ws, 'Registro Central');
-  XLSX.writeFile(wb, `Registro_Central_${curso.CURSO}_${periodo.NOMBRE}.xlsx`);
+  guardarExcel(XLSX, wb, `Registro_Central_${curso.CURSO}_${periodo.NOMBRE}.xlsx`);
 }
 
 // ============================================================================
 // 3. EXPORTAR PDF — REGISTRO DE ASISTENCIA POR TRIMESTRE (COMBINADO)
 // ============================================================================
-export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
+export function exportarAsistenciaPDF(db, idCol, idCur, idPer, { formato = 'habitual' } = {}) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
@@ -1065,7 +1007,7 @@ export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
   const docente = obtenerNombreDocente();
   const fechaHoraExport = obtenerFechaHoraExportacion();
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: papelPDF(formato) });
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 7;
   const marginBottom = 13;
@@ -1249,7 +1191,7 @@ export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
   });
 
   dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla, encabezado);
-  doc.save(`Asistencia_${curso.CURSO}_${periodo.NOMBRE}.pdf`);
+  guardarPDF(doc,`Asistencia_${curso.CURSO}_${periodo.NOMBRE}${sufijoPapelPDF(formato)}.pdf`);
 }
 
 // ============================================================================
@@ -1462,13 +1404,13 @@ export function exportarAsistenciaExcel(db, idCol, idCur, idPer) {
   ws['!rows'] = rowsHeight;
 
   XLSX.utils.book_append_sheet(wb, ws, 'Asistencia');
-  XLSX.writeFile(wb, `Asistencia_${curso.CURSO}_${periodo.NOMBRE}.xlsx`);
+  guardarExcel(XLSX, wb, `Asistencia_${curso.CURSO}_${periodo.NOMBRE}.xlsx`);
 }
 
 // ============================================================================
 // 5. EXPORTAR FICHA INDIVIDUAL PDF
 // ============================================================================
-export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
+export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst, { formato = 'habitual' } = {}) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
@@ -1478,17 +1420,14 @@ export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
   const docente = obtenerNombreDocente();
   const periodos = db.periodos.filter(p => p.ID_COLEGIO === idCol);
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: papelPDF(formato) });
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('FICHA DE RENDIMIENTO ACADÉMICO INDIVIDUAL', 14, 16);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(`Unidad Educativa: ${colegio.NOMBRE} (${colegio.GESTION})`, 14, 23);
-  doc.text(`Docente: ${docente}`, 14, 28);
-  doc.text(`Curso: ${curso.CURSO} — ${curso.AREA}`, 14, 33);
-  doc.text(`Estudiante: ${est.APELLIDOS_NOMBRES}   |   CI: ${est.CI || 'S/N'}`, 14, 38);
+  const nivel=obtenerNivelPDF(curso.NIVEL || colegio.NIVEL);
+  const encabezado=crearEncabezadoPDF(doc,'FICHA DE RENDIMIENTO ACADÉMICO INDIVIDUAL',[
+    [['U.E.',colegio.NOMBRE],['Docente',docente],['Gestión',colegio.GESTION]],
+    [['Estudiante',est.APELLIDOS_NOMBRES],['CI',est.CI || 'S/N']],
+    [nivel?['Nivel',nivel]:null,['Año de escolaridad',expandirAnioEscolaridad(curso.CURSO)],['Materia',curso.AREA]]
+  ],14,doc.internal.pageSize.getWidth()-28);
 
   const filasBoletin = periodos.map(per => {
     const calc = calcularRendimientoPeriodo(db, idCol, idCur, per.ID_PERIODO);
@@ -1500,7 +1439,9 @@ export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
   });
 
   doc.autoTable({
-    startY: 44,
+    startY: encabezado.startY,
+    margin: { top: encabezado.startY, left: 14, right: 14 },
+    willDrawPage: encabezado.dibujar,
     head: [['Periodo', 'Detalle por Dimensiones', 'Nota Final']],
     body: filasBoletin,
     theme: 'grid',
@@ -1508,7 +1449,7 @@ export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
     headStyles: { fillColor: [30, 41, 59] }
   });
 
-  doc.save(`Ficha_${String(est.APELLIDOS_NOMBRES ?? '').replace(/\s+/g, '_')}.pdf`);
+  guardarPDF(doc,`Ficha_${String(est.APELLIDOS_NOMBRES ?? '').replace(/\s+/g, '_')}${sufijoPapelPDF(formato)}.pdf`);
 }
 
 // ============================================================================
@@ -1528,11 +1469,10 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const gestion = textoMayus(colegio.GESTION || new Date().getFullYear());
   const { jsPDF } = window.jspdf;
 
-  const ampliado = formato === 'a3';
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: ampliado ? 'a3' : [330, 216]
+    format: papelPDF(formato, true)
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -1548,7 +1488,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     doc,
     'CENTRALIZADOR DE NOTAS',
     colegio,
-    { CURSO: curso.CURSO, AREA: 'SECUNDARIA COMUNITARIA PRODUCTIVA' },
+    { ...curso, AREA: '' },
     { NOMBRE: periodoEtiqueta },
     docente,
     marginX,
@@ -1702,7 +1642,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const startYTabla = encabezado.startY;
   const cantFilas = body.length;
   const padV = cantFilas > 35 ? 0.45 : 0.7;
-  const fontBody = (totalColsNotas > 55 ? 4.8 : (totalColsNotas > 40 ? 5.4 : 6.2)) + (ampliado ? 1 : 0);
+  const fontBody = totalColsNotas > 55 ? 4.8 : (totalColsNotas > 40 ? 5.4 : 6.2);
 
   doc.autoTable({
     startY: startYTabla,
@@ -1760,5 +1700,5 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   }
 
   dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoTotalHoja, encabezado);
-  doc.save(`Centralizador_${textoMayus(curso.CURSO).replace(/\s+/g, '_')}_${gestion}${ampliado ? '_A3' : ''}.pdf`);
+  guardarPDF(doc,`Centralizador_${textoMayus(curso.CURSO).replace(/\s+/g, '_')}_${gestion}_Oficio.pdf`);
 }

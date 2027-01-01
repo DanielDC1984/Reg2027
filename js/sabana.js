@@ -960,7 +960,7 @@ function asignarEventosSabana() {
   document.getElementById('btnExportBoletinAnualPdf')?.addEventListener('click', () => {
     const idCol = document.getElementById('sabanaSelectColegio').value;
     const idCur = document.getElementById('sabanaSelectCurso').value;
-    exportarBoletinAnualPDF(obtenerDBLocal(), idCol, idCur);
+    exportarBoletinAnualPDF(obtenerDBLocal(), idCol, idCur, { formato: formatoPDFVisual() });
   });
 
   const contenedor = document.getElementById('contenedorTablaSabana');

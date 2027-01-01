@@ -92,3 +92,14 @@ body:has(#appDocente.modo-grilla-ampliada) { overflow:hidden; }
 @media (prefers-reduced-motion: reduce) {
   #appDocente *, #appDocente *::before, #appDocente *::after { scroll-behavior:auto!important; transition-duration:0.01ms!important; }
 }
+
+/* Descarga explícita para teléfono/PWA (también después de una consulta async). */
+.panel-descarga { position:fixed; inset:0; margin:auto; width:min(450px,calc(100% - 24px)); max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:18px; background:white; border:1px solid #cbd5e1; border-radius:16px; color:#1e293b; box-shadow:0 18px 60px #0f172a40; z-index:100; }
+.panel-descarga::backdrop { background:#0f172a99; }
+.panel-descarga > p { margin-top:9px; line-height:1.5; }
+.panel-descarga .nombre-descarga { overflow-wrap:anywhere; font-weight:700; }
+.acciones-descarga { display:flex; flex-direction:column; gap:8px; margin-top:16px; }
+.acciones-descarga a, .acciones-descarga button { display:flex; align-items:center; justify-content:center; min-height:44px; padding:9px 12px; border:1px solid #cbd5e1; border-radius:9px; font-size:13px; font-weight:700; text-decoration:none; cursor:pointer; }
+.acciones-descarga .descarga-primaria { background:#4338ca; color:#fff; border-color:#4338ca; }
+.acciones-descarga .descarga-secundaria { background:#f8fafc; color:#1e293b; }
+.acciones-descarga :focus-visible { outline:2px solid #6366f1; outline-offset:2px; }

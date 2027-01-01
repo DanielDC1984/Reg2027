@@ -245,8 +245,8 @@
               📋 Boletín Anual
             </button>
 
-                <label class="preferencia-inline">Formato de PDF de notas
-                  <select data-formato-pdf aria-label="Formato de PDF de notas"><option value="habitual">Habitual (carta)</option><option value="a3">A3 ampliado</option></select>
+                <label class="preferencia-inline">Formato de PDF de informes
+                  <select data-formato-pdf aria-label="Formato de PDF de informes"><option value="habitual">Habitual (carta)</option><option value="oficio">Oficio (8,5 × 13 pulg.)</option></select>
                 </label>
               </div>
             </details>
@@ -309,7 +309,10 @@
                 <h2 class="text-xs font-extrabold uppercase text-slate-700">Consolidado del Periodo</h2>
                 <p id="lblDiasRegistradosRango" class="text-xs text-slate-500">0 llamadas registradas</p>
               </div>
-              <div class="flex gap-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <label class="preferencia-inline">Formato PDF
+                  <select data-formato-pdf aria-label="Formato de PDF de asistencia"><option value="habitual">Habitual (carta)</option><option value="oficio">Oficio (8,5 × 13 pulg.)</option></select>
+                </label>
                 <button id="btnExportAsisExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl">
                   📗 Excel Asistencia
                 </button>
@@ -403,6 +406,9 @@
           <button id="btnExportFichaPdf" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2 px-3 rounded-xl">
             📕 Imprimir Ficha PDF
           </button>
+          <label class="sm:col-span-4 preferencia-inline">Formato PDF
+            <select data-formato-pdf aria-label="Formato de PDF de ficha"><option value="habitual">Habitual (carta)</option><option value="oficio">Oficio (8,5 × 13 pulg.)</option></select>
+          </label>
           <label class="sm:col-span-4 flex items-start gap-2 text-xs text-slate-600">
             <input type="checkbox" id="chkFichaCompleta" class="mt-0.5 w-4 h-4">
             <span><strong>Mostrar y exportar el detalle de TODOS los periodos</strong> (solo para uso del docente). Por defecto la ficha, igual que lo que ven las familias, detalla únicamente el periodo en desarrollo y resume los demás.</span>
@@ -426,6 +432,14 @@
               Guardar Nombre
             </button>
           </form>
+          <label class="preferencia-inline">Nivel de los informes PDF (este dispositivo)
+            <select id="nivelInformesPDF">
+              <option value="secundaria">Secundaria Comunitaria Productiva</option>
+              <option value="primaria">Primaria Comunitaria Vocacional</option>
+              <option value="inicial">Inicial en Familia Comunitaria</option>
+              <option value="omitir">Omitir nivel</option>
+            </select>
+          </label>
           <div class="flex items-center gap-3 pt-2 border-t border-slate-100">
             <div class="w-14 h-14 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
               <img id="imgLogoColegio" alt="Logo" class="hidden max-w-full max-h-full">
@@ -788,9 +802,7 @@
           <label class="preferencia-inline">Vista
             <select data-densidad-visual aria-label="Densidad del centralizador"><option value="auto">Automática</option><option value="compacta">Compacta</option><option value="comoda">Cómoda</option></select>
           </label>
-          <label data-ocultar-ampliada class="preferencia-inline">Formato de PDF
-            <select data-formato-pdf aria-label="Formato de PDF centralizador"><option value="habitual">Habitual (oficio)</option><option value="a3">A3 ampliado</option></select>
-          </label>
+          <span data-ocultar-ampliada class="text-xs font-bold text-slate-600">PDF centralizador: oficio (8,5 × 13 pulg.)</span>
         </div>
         <div id="avisoAsesorIncompletos" class="hidden bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold rounded-xl px-3 py-2" role="status"></div>
           <div id="contenedorTablaAsesor" role="region" aria-label="Tabla centralizadora de notas" tabindex="0" class="contenedor-grilla bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"></div>

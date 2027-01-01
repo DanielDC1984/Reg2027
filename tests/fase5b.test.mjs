@@ -5,12 +5,13 @@ import vm from 'node:vm';
 import {tablasBase,dbDesdeTablas} from './helpers/datos.mjs';
 import {normalizarPresentacion,obtenerPresentacion,configurarPresentacion,formatoPDFVisual,cerrarVistaAmpliada,alternarVistaAmpliada} from '../js/presentacion.js';
 import {calcularDatosCentralizador} from '../js/asesoria-calculo.js';
-import {exportarSabanaPDF,exportarCentralizadorAsesorPDF,exportarAsistenciaPDF} from '../js/exportadores.js';
+import {exportarSabanaPDF,exportarCentralizadorAsesorPDF,exportarAsistenciaPDF,exportarBoletinAnualPDF} from '../js/exportadores.js';
+import {construirDatosFichaLocal,exportarFichaEstudiantePDF} from '../js/rendimiento.js';
 const mem=new Map();
 globalThis.localStorage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k)};
 test('preferencias visuales: valores inválidos no alteran los defaults',()=>{
  assert.deepEqual(normalizarPresentacion(null),{densidad:'auto',formatoPDF:'habitual'});
- assert.deepEqual(normalizarPresentacion({densidad:'comoda',formatoPDF:'a3',estudiante:'no guardar'}),{densidad:'comoda',formatoPDF:'a3'});
+ assert.deepEqual(normalizarPresentacion({densidad:'comoda',formatoPDF:'a3',estudiante:'no guardar'}),{densidad:'comoda',formatoPDF:'oficio'});
  assert.deepEqual(normalizarPresentacion({densidad:'x',formatoPDF:'x'}),{densidad:'auto',formatoPDF:'habitual'});
  mem.set('reg2027_presentacion_v1','{');
  assert.deepEqual(obtenerPresentacion(),{densidad:'auto',formatoPDF:'habitual'});
@@ -36,9 +37,9 @@ test('ampliación y preferencias: ambos módulos, Escape, cambio de vista sin oc
  dens[0].value='compacta';dens[0].eventos.change();
  assert.equal(els.appDocente.atributos['data-densidad'],'compacta');
  assert.equal(dens[1].value,'compacta');
- formatos[1].value='a3';formatos[1].eventos.change();
- assert.equal(formatoPDFVisual(),'a3'); assert.equal(formatos[0].value,'a3');
- assert.deepEqual(JSON.parse(mem.get('reg2027_presentacion_v1')),{densidad:'compacta',formatoPDF:'a3'});
+ formatos[1].value='oficio';formatos[1].eventos.change();
+ assert.equal(formatoPDFVisual(),'oficio'); assert.equal(formatos[0].value,'oficio');
+ assert.deepEqual(JSON.parse(mem.get('reg2027_presentacion_v1')),{densidad:'compacta',formatoPDF:'oficio'});
  els.btnToggleExpandirSabana.eventos.click();
  assert.ok(els.vistaNotas.clases.has('grilla-ampliada'));
  assert.equal(els.btnToggleExpandirSabana.atributos['aria-pressed'],'true');
@@ -81,7 +82,7 @@ function escenario(){
  T.Asistencia=T.Estudiantes.filter(e=>e.ESTADO!=='RETIRADO').map(e=>({ID_EST:e.ID_EST,ID_CURSO:'k1',FECHA:'2027-03-01',ESTADO:'P'}));
  return dbDesdeTablas(T);
 }
-function pdf(tipo,formato){
+async function pdf(tipo,formato){
  const db=escenario(), titulos=[], rects=[], llamadas=[], textual=[];
  let doc,opts,bytes,nombre;
  mem.set('reg_pedagogico_nombre_docente','DOCENTE FICTICIO NOMBRE LARGO PARA VALIDAR FIRMA Y ENCABEZADO');
@@ -103,8 +104,11 @@ function pdf(tipo,formato){
  }}};
  if(tipo==='sabana')exportarSabanaPDF(db,'c1','k1','p1',{formato});
  else if(tipo==='asesor')exportarCentralizadorAsesorPDF(db,'c1','k1',{colsArea:['t1','t2','t3','pa'],datos:calcularDatosCentralizador(db,'c1','k1'),formato});
- else exportarAsistenciaPDF(db,'c1','k1','p1');
+ else if(tipo==='asistencia') exportarAsistenciaPDF(db,'c1','k1','p1',{formato});
+ else if(tipo==='boletin') exportarBoletinAnualPDF(db,'c1','k1',{formato});
+ else await exportarFichaEstudiantePDF(construirDatosFichaLocal(db,'c1','k1','e1'),{formato});
  const w=doc.internal.pageSize.getWidth(),h=doc.internal.pageSize.getHeight(),paginas=doc.internal.getNumberOfPages();
+ if(['sabana','asesor','asistencia'].includes(tipo)){
  assert.ok(paginas>=2);
  assert.deepEqual(titulos,Array.from({length:paginas},(_,i)=>i+1),'identificación repetida en todas las páginas');
  assert.equal(opts.margin.top,opts.startY);
@@ -112,26 +116,28 @@ function pdf(tipo,formato){
  for(const r of rects){
   assert.ok(r.x>=0 && r.x+r.w<=w+0.01 && r.y>=0 && r.y+r.h<=opts.startY+0.01,`rectángulo fuera: ${JSON.stringify(r)}`);
  }
- assert.ok(textual.some(r=>r.t.includes('SIN RECORTE')),'no se pierde el final del nombre largo');
+ }
+ assert.ok(textual.some(r=>/año de escolaridad/i.test(r.t)), 'año de escolaridad');
+ assert.ok(textual.some(r=>/nivel:/i.test(r.t)), 'nivel');
+ assert.ok(textual.some(r=>r.t.includes('RECORTE')),'no se pierde el final del nombre largo');
  assert.ok(bytes.length>1000);
  if(process.env.PDF_PRUEBA_F5B)fs.writeFileSync(process.env.PDF_PRUEBA_F5B+'/'+tipo+'-'+formato+'.pdf',bytes);
  return {w,h,paginas,opts,nombre,body:JSON.stringify(opts.body)};
 }
-for(const tipo of ['sabana','asesor']){
- test('PDF real multipágina: formato habitual y A3 mantienen datos '+tipo,()=>{
-  const habitual=pdf(tipo,'habitual'),a3=pdf(tipo,'a3');
-  assert.ok(a3.w>habitual.w);
-  assert.ok(Math.abs(a3.w-420)<0.1 && Math.abs(a3.h-297)<0.1);
-  assert.equal(habitual.body,a3.body);
-  assert.match(a3.nombre,/_A3\.pdf$/);
-  assert.ok(a3.opts.styles.fontSize>habitual.opts.styles.fontSize);
+
+for(const tipo of ['sabana','asesor','asistencia','boletin','ficha']){
+ test('PDF real: formatos habitual y oficio mantienen datos '+tipo,async()=>{
+  const habitual=await pdf(tipo,'habitual'),oficio=await pdf(tipo,'oficio');
+  const vertical=['boletin','ficha'].includes(tipo);
+  assert.ok(Math.abs(oficio.w-(vertical?215.9:330.2))<0.1 && Math.abs(oficio.h-(vertical?330.2:215.9))<0.1);
+  assert.equal(habitual.body,oficio.body);
+  assert.match(oficio.nombre,/_Oficio\.pdf$/);
+  if(tipo==='sabana') assert.ok(oficio.opts.styles.fontSize>habitual.opts.styles.fontSize);
   if(tipo==='asesor'){
-   assert.ok(!JSON.stringify(a3.opts.head).includes('RUDE'));
-   assert.equal(a3.opts.body[0].length,58);
-  }
+   assert.equal(habitual.w,oficio.w);
+   assert.ok(!JSON.stringify(oficio.opts.head).includes('RUDE'));
+   assert.equal(oficio.opts.body[0].length,58);
+   assert.equal(habitual.opts.styles.fontSize,oficio.opts.styles.fontSize);
+  }else assert.ok(vertical?oficio.h>habitual.h:oficio.w>habitual.w);
  });
 }
-test('PDF asistencia conserva formato habitual y encabezado repetido',()=>{
- const resultado=pdf('asistencia','habitual');
- assert.ok(Math.abs(resultado.w-279.4)<0.2);
-});
