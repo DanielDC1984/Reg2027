@@ -38,22 +38,23 @@ function nodo(tag){
     appendChild(el){this.children.push(el);el.parent=this;},remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);},
     setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,v){this.eventos[k]=v;},focus(){},showModal(){this.open=true;}};
 }
-test('Android simulado: sucesivos PDF y Excel con enlaces nuevos, compartir y cierre seguro',async()=>{
+test('Android sin selector nativo: compartir PDF y Excel, enlaces nuevos y cierre seguro',async()=>{
   const body=nodo('body'),prev=Object.getOwnPropertyDescriptor(globalThis,'navigator');
   let compartido;
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Android Chrome',canShare:()=>true,share:async data=>{compartido=data;}}});
   globalThis.document={body,activeElement:nodo('button'),createElement:nodo};
+  globalThis.window={};
   const doc={output:t=>{assert.equal(t,'blob');return new Blob(['%PDF-1.3'],{type:'application/pdf'});},save:()=>assert.fail('no descarga automática')};
   try{
     const uno=guardarPDF(doc,'Notas.pdf');
     const dialog=body.children[0],links=dialog.children[3].children;
-    assert.equal(links[0].download,uno.archivo);
+    assert.equal(links[0].textContent,'Compartir / guardar');
+    assert.ok(!links.some(n=>n.download));
     assert.equal(links[1].href,uno.url);
     assert.equal(links[1].target,'_blank');
-    links[0].eventos.click();
-    await links[2].eventos.click();
+    await links[0].eventos.click();
     assert.equal(compartido.files[0].name,uno.archivo);
-    links[3].eventos.click();
+    links[2].eventos.click();
     assert.equal(body.children.length,0);
     const dos=guardarPDF(doc,'Notas.pdf');
     assert.notEqual(dos.archivo,uno.archivo);assert.notEqual(dos.url,uno.url);
@@ -61,6 +62,8 @@ test('Android simulado: sucesivos PDF y Excel con enlaces nuevos, compartir y ci
     assert.match(await (await fetch(dos.url)).text(),/%PDF/);
     const tres=guardarExcel({write:()=>new Uint8Array([80,75]),writeFile:()=>assert.fail('no descarga automática')},{},'Registro.xlsx');
     assert.match(tres.archivo,/\.xlsx$/);assert.equal(body.children.length,1);
+    await body.children[0].children[3].children[0].eventos.click();
+    assert.equal(compartido.files[0].type,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     assert.equal((await fetch(tres.url)).headers.get('content-type'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     cerrarPanelDescarga(true);
     assert.equal(body.children.length,0);
