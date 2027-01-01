@@ -167,8 +167,6 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
   let th1 = `
     <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center border-r border-slate-700 w-8">N°</th>
     <th rowspan="2" class="sticky left-8 z-20 bg-slate-900 text-white py-1.5 px-3 text-left border-r border-slate-700 min-w-[205px]">APELLIDOS Y NOMBRES</th>
-    <th rowspan="2" class="bg-slate-800 text-slate-200 py-1.5 px-2 text-center border-r border-slate-700 text-[10px]">RUDE</th>
-    <th rowspan="2" class="bg-slate-800 text-slate-200 py-1.5 px-1.5 text-center border-r border-slate-700 text-[10px]">G</th>
   `;
   let th2 = '';
 
@@ -223,8 +221,6 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     let celdas = `
       <td class="sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200">${rIdx + 1}</td>
       <td class="sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap">${esc(mayus(est.APELLIDOS_NOMBRES))}</td>
-      <td class="py-0.5 px-2 text-center font-mono text-[10px] text-slate-500 border-r border-slate-200">${esc(est.RUDE || '')}</td>
-      <td class="py-0.5 px-1.5 text-center font-bold text-slate-600 border-r border-slate-200">${esc(est.GENERO || '-')}</td>
     `;
 
     areas.forEach(area => {
@@ -264,7 +260,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
 
   let filaPromedios = `
     <tr class="bg-slate-200 font-black text-slate-900 border-t-2 border-slate-400">
-      <td colspan="4" class="sticky left-0 z-10 bg-slate-200 py-1.5 px-3 text-right border-r border-slate-300">PROMEDIOS POR ÁREA</td>
+      <td colspan="2" class="sticky left-0 z-10 bg-slate-200 py-1.5 px-3 text-right border-r border-slate-300">PROMEDIOS POR ÁREA</td>
   `;
   areas.forEach(area => {
     const pArea = datos.promediosPorArea[area.ID_AREA_ASESOR] || {};
@@ -284,6 +280,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
   });
   filaPromedios += '</tr>';
 
+  const totalColumnas = 2 + (areas.length + 2) * colsArea.length;
   cont.innerHTML = `
     <table class="w-full text-xs border-collapse">
       <thead class="sticky top-0 z-20 shadow-xs">
@@ -291,7 +288,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
         <tr>${th2}</tr>
       </thead>
       <tbody>
-        ${tbody || '<tr><td colspan="12" class="p-6 text-center text-slate-400">Sin estudiantes en este curso.</td></tr>'}
+        ${tbody || `<tr><td colspan="${totalColumnas}" class="p-6 text-center text-slate-400">Sin estudiantes en este curso.</td></tr>`}
         ${filasFiltradas.length ? filaPromedios : ''}
       </tbody>
     </table>

@@ -1560,9 +1560,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
 
   const head1 = [
     { content: 'N°', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
-    { content: 'APELLIDOS Y NOMBRES', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } },
-    { content: 'CÓDIGO\nRUDE', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fontSize: 5 } },
-    { content: 'G', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } }
+    { content: 'APELLIDOS Y NOMBRES', rowSpan: 2, styles: { halign: 'center', valign: 'middle' } }
   ];
   const head2 = [];
 
@@ -1600,9 +1598,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     const est = f.estudiante;
     const fila = [
       { content: String(idx + 1), styles: { halign: 'center', fontStyle: 'bold' } },
-      { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left' } },
-      { content: textoMayus(est.RUDE || ''), styles: { halign: 'center', fontSize: 4.8 } },
-      { content: textoMayus(est.GENERO || '-'), styles: { halign: 'center' } }
+      { content: textoMayus(est.APELLIDOS_NOMBRES), styles: { halign: 'left' } }
     ];
 
     areas.forEach(a => {
@@ -1655,9 +1651,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
 
   const filaProm = [
     { content: '', styles: { fillColor: [226, 232, 240] } },
-    { content: 'PROMEDIOS POR ÁREA', styles: { halign: 'right', fontStyle: 'bold', fillColor: [226, 232, 240] } },
-    { content: '', styles: { fillColor: [226, 232, 240] } },
-    { content: '', styles: { fillColor: [226, 232, 240] } }
+    { content: 'PROMEDIOS POR ÁREA', styles: { halign: 'right', fontStyle: 'bold', fillColor: [226, 232, 240] } }
   ];
   areas.forEach(a => {
     const pA = datos.promediosPorArea[a.ID_AREA_ASESOR] || {};
@@ -1696,22 +1690,18 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const totalColsNotas = areas.length * colsArea.length + colsArea.length * 2;
   const wNum = 6;
   const wNombre = totalColsNotas > 40 ? 58 : 66;
-  const wRude = 20;
-  const wGen = 5.5;
-  const espacioNotas = Math.max(80, anchoTotalHoja - (wNum + wNombre + wRude + wGen));
+  const espacioNotas = Math.max(80, anchoTotalHoja - (wNum + wNombre));
   const wCadaNota = totalColsNotas > 0 ? espacioNotas / totalColsNotas : 5;
 
   const columnStyles = {
     0: { cellWidth: wNum },
-    1: { cellWidth: wNombre },
-    2: { cellWidth: wRude },
-    3: { cellWidth: wGen }
+    1: { cellWidth: wNombre }
   };
   for (let i = 0; i < totalColsNotas; i++) {
-    columnStyles[4 + i] = { cellWidth: wCadaNota };
+    columnStyles[2 + i] = { cellWidth: wCadaNota };
   }
 
-  const inicioIndicesVerticales = 4 + areas.length * colsArea.length;
+  const inicioIndicesVerticales = 2 + areas.length * colsArea.length;
   const startYTabla = 22.8;
   const cantFilas = body.length;
   const padV = cantFilas > 35 ? 0.45 : 0.7;

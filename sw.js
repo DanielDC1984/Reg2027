@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reg-calificaciones-20270101-200901-251ac40';
+const CACHE_NAME = 'reg-calificaciones-2027-fase4-asesoria-v2';
 const ASSETS = [
   './',
   './index.html',
