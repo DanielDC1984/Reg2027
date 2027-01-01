@@ -665,12 +665,16 @@ function importarEstudiantesLote(ss, params) {
   if (!Array.isArray(lista)) return {ok:false,error:'La importación debe ser una lista.'};
   const ctx = contextoIntegridad(ss);
   const vistos = new Set();
+  const rudesAsesor = params.altaAsesoria === true ? indiceRudeAsesoria(ctx.tabla('Estudiantes')) : null;
   for (const est of lista) {
     const v = validarEntidad('Estudiantes',est,ctx);
     if (!v.ok) return v;
     const id = String(est.ID_EST).trim();
     if (vistos.has(id)) return {ok:false,error:'Importación: identificador de estudiante repetido.'};
     vistos.add(id);
+    if (rudesAsesor && !ctx.buscar('Estudiantes',id) && !registrarRudeAsesoria(rudesAsesor,est)) {
+      return errorDatos('Estudiantes','RUDE repetido en el curso. Sincronice y revise el registro existente.');
+    }
   }
   if (!lista.length) return { ok: true, insertados: 0 };
 
@@ -1589,10 +1593,40 @@ function validarEntidad(tabla,fila,ctx,restaurando) {
   }
   return {ok:true};
 }
+// Fase 5A: controles acotados a altas desde Asesoría, sin modificar registros anteriores.
+function normalizarNombreAsesoria(v) {
+  return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toUpperCase();
+}
+function claveRudeAsesoria(fila) {
+  const rude=String(fila.RUDE ?? '').trim().toUpperCase();
+  return rude ? JSON.stringify([String(fila.ID_CURSO).trim(),rude]) : '';
+}
+function indiceRudeAsesoria(filas) {
+  const claves=new Set();
+  filas.forEach(f=>{const k=claveRudeAsesoria(f); if(k) claves.add(k);});
+  return claves;
+}
+function registrarRudeAsesoria(claves,fila) {
+  const k=claveRudeAsesoria(fila);
+  if(!k) return true;
+  if(claves.has(k)) return false;
+  claves.add(k);
+  return true;
+}
 function guardarEntidadValidada(ss,tabla,fila) {
   const ctx=contextoIntegridad(ss), v=validarEntidad(tabla,fila,ctx);
   if(!v.ok) return v;
   const id=REGLAS_RESPALDO[tabla].clave[0], previa=ctx.buscar(tabla,fila[id]);
+  if(!previa && fila.altaAsesoria === true) {
+    if(tabla==='Cursos' && normalizarNombreAsesoria(fila.AREA)==='ASESORIA' &&
+       ctx.tabla('Cursos').some(c=>String(c.ID_COLEGIO).trim()===String(fila.ID_COLEGIO).trim() &&
+         normalizarNombreAsesoria(c.AREA)==='ASESORIA' && normalizarNombreAsesoria(c.CURSO)===normalizarNombreAsesoria(fila.CURSO))) {
+      return errorDatos(tabla,'Ya existe un curso independiente de asesoría con ese nombre. Sincronice y seleccione el existente.');
+    }
+    if(tabla==='Estudiantes' && !registrarRudeAsesoria(indiceRudeAsesoria(ctx.tabla('Estudiantes')),fila)) {
+      return errorDatos(tabla,'RUDE repetido en el curso. Sincronice y revise el registro existente.');
+    }
+  }
   if(tabla==='AuxGrupos'&&previa) {
     const anterior=leerSubcriterios(previa);
     if(!anterior) return errorDatos(tabla,'subcriterios anteriores dañados; revise la rúbrica.');

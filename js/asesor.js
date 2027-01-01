@@ -11,6 +11,7 @@ import {
   normalizarNotaCien, proponerImportacionSabana,
   configurarPeriodosAsesor, esNoAplica
 } from './asesoria-calculo.js';
+import { cursosCoincidentesAsesor, coincidenciasEstudianteAsesor, normalizarNombreAsesor, normalizarRudeAsesor } from './organizacion-asesoria.js';
 import { mostrarMensajeBreve } from './interfaz.js';
 export { calcularPA };
 
@@ -34,6 +35,12 @@ let estadoAsesor = {
   divisorMostrado: null,
   busqueda: ''
 };
+
+function mostrarEstadoAltaAsesor(resp, etiqueta) {
+  if (resp?.encolado) return mostrarMensajeBreve(`${etiqueta}: guardado local; pendiente de sincronizar.`);
+  if (!resp?.ok) return mostrarMensajeBreve(`${etiqueta}: rechazado por el servidor. Sincronice y revise las operaciones rechazadas en Ajustes → Respaldos.`);
+  mostrarMensajeBreve(`${etiqueta}: confirmado por el servidor.`);
+}
 
 function mayus(v) {
   return String(v ?? '').trim().toUpperCase();
@@ -600,6 +607,24 @@ function asignarEventosAsesor() {
     if (!nombre || !nombre.trim()) return;
 
     const db = obtenerDBLocal();
+    const coincidencias = cursosCoincidentesAsesor(db, idCol, nombre);
+    if (coincidencias.length) {
+      const dedicado = coincidencias.some(c => normalizarNombreAsesor(c.AREA) === 'ASESORIA');
+      const opciones = coincidencias.map((c, i) => `${i + 1}. ${c.CURSO} — ${c.AREA} (${c.ID_CURSO})`).join('\n');
+      const eleccion = prompt('Ya existen cursos con ese nombre. Seleccione uno para reutilizar su lista de estudiantes:\n' +
+        opciones + (dedicado ? '' : '\n0. Crear un curso independiente de asesoría (sin copiar datos)') +
+        '\nIngrese el número de la opción.', '1');
+      if (eleccion === null) return;
+      if (!/^\d+$/.test(eleccion.trim())) return mostrarMensajeBreve('Opción inválida. No se creó ningún curso.');
+      const n = Number(eleccion.trim());
+      if (n >= 1 && n <= coincidencias.length) {
+        document.getElementById('asesorSelectCurso').value = coincidencias[n - 1].ID_CURSO;
+        renderizarTodoAsesor();
+        return mostrarMensajeBreve('Curso existente seleccionado. No se duplicaron estudiantes ni cursos.');
+      }
+      if (n !== 0 || dedicado) return mostrarMensajeBreve('Opción inválida. No se creó ningún curso.');
+      if (!confirm('El curso independiente no copiará estudiantes, áreas ni notas. ¿Continuar?')) return;
+    }
     const nuevoCurso = {
       ID_CURSO: generarId('CUR'),
       ID_COLEGIO: idCol,
@@ -612,7 +637,8 @@ function asignarEventosAsesor() {
     actualizarCursosAsesor();
     document.getElementById('asesorSelectCurso').value = nuevoCurso.ID_CURSO;
     renderizarTodoAsesor();
-    await enviarConRespaldoOffline('guardarCurso', { payload: nuevoCurso });
+    const resp = await enviarConRespaldoOffline('guardarCurso', { payload: { ...nuevoCurso, altaAsesoria: true } });
+    mostrarEstadoAltaAsesor(resp, 'Curso');
   });
 
   document.getElementById('btnAgregarEstAsesor')?.addEventListener('click', async () => {
@@ -620,10 +646,17 @@ function asignarEventosAsesor() {
     if (!idCur) return alert('Seleccione o cree un curso primero.');
     const nombre = prompt('Apellidos y Nombres del estudiante:');
     if (!nombre || !nombre.trim()) return;
-    const genero = mayus(prompt('Género (M o F):', 'M') || 'M') === 'F' ? 'F' : 'M';
-    const rude = mayus(prompt('Código RUDE (opcional):', '') || '');
-
+    const entradaGenero = prompt('Género (M o F; vacío si no se conoce):', '');
+    if (entradaGenero === null) return;
+    const genero = mayus(entradaGenero);
+    if (!['M', 'F', ''].includes(genero)) return mostrarMensajeBreve('Género inválido. No se agregó ningún estudiante.');
+    const entradaRude = prompt('Código RUDE (opcional):', '');
+    if (entradaRude === null) return;
+    const rude = normalizarRudeAsesor(entradaRude);
     const db = obtenerDBLocal();
+    const duplicados = coincidenciasEstudianteAsesor(db, idCur, nombre, rude);
+    if (duplicados.rude.length) return mostrarMensajeBreve('El RUDE ya está registrado en este curso (incluidos retirados). Revise el estudiante existente en Ajustes.');
+    if (duplicados.nombre.length && !confirm('Ya existe un nombre igual en este curso. Verifique si es la misma persona o un homónimo. ¿Registrar a una persona distinta?')) return;
     const nuevoEst = {
       ID_EST: generarId('EST'),
       ID_CURSO: idCur,
@@ -637,7 +670,8 @@ function asignarEventosAsesor() {
     db.estudiantes.push(nuevoEst);
     guardarDBLocal(db);
     renderizarTodoAsesor();
-    await enviarConRespaldoOffline('guardarEstudiante', { payload: nuevoEst });
+    const resp = await enviarConRespaldoOffline('guardarEstudiante', { payload: { ...nuevoEst, altaAsesoria: true } });
+    mostrarEstadoAltaAsesor(resp, 'Estudiante');
   });
 
   document.getElementById('filePdfSieAsesor')?.addEventListener('change', async (e) => {
@@ -668,10 +702,11 @@ function asignarEventosAsesor() {
         .sort((a, b) => (a.pagina - b.pagina) || (b.y - a.y));
 
       const rudesExistentes = new Set(
-        db.estudiantes.filter(st => st.ID_CURSO === idCur && st.RUDE).map(st => mayus(st.RUDE))
+        db.estudiantes.filter(st => st.ID_CURSO === idCur && normalizarRudeAsesor(st.RUDE)).map(st => normalizarRudeAsesor(st.RUDE))
       );
 
       const nuevos = [];
+      let repetidos = 0;
       anclasRude.forEach((ancla, idx) => {
         const siguiente = anclasRude[idx + 1];
         const yLimiteInf = (siguiente && siguiente.pagina === ancla.pagina) ? (ancla.y + siguiente.y) / 2 : ancla.y - 28;
@@ -681,8 +716,8 @@ function asignarEventosAsesor() {
         const textoFila = celdasFila.map(it => it.str).join(' ');
         if (!/\bEFECTIVO\b/i.test(textoFila)) return;
 
-        const rude = mayus(ancla.str);
-        if (rudesExistentes.has(rude)) return;
+        const rude = normalizarRudeAsesor(ancla.str);
+        if (rudesExistentes.has(rude)) { repetidos++; return; }
 
         const itemCi = celdasFila.find(it => it.x > ancla.x + 20 && it.x < ancla.x + 135 && /^\d{5,10}(-[A-Z0-9]{1,2})?$/i.test(it.str));
         const itemGen = celdasFila.find(it => it.x > ancla.x + 120 && (it.str === 'M' || it.str === 'F'));
@@ -708,14 +743,21 @@ function asignarEventosAsesor() {
         }
       });
 
+      const nombresCoincidentes = nuevos.filter(est => coincidenciasEstudianteAsesor(db, idCur, est.APELLIDOS_NOMBRES, est.RUDE).nombre.length);
+      if (nombresCoincidentes.length && !confirm(`${nombresCoincidentes.length} estudiante(s) del PDF tienen un nombre igual a uno existente, pero diferente RUDE o sin RUDE previo. Verifique antes de registrar. ¿Importar como personas distintas?`)) {
+        e.target.value = '';
+        return;
+      }
       if (nuevos.length) {
         db.estudiantes.push(...nuevos);
         guardarDBLocal(db);
         renderizarTodoAsesor();
-        await enviarConRespaldoOffline('guardarEstudiantesLote', { estudiantes: nuevos });
+        const resp = await enviarConRespaldoOffline('guardarEstudiantesLote', { estudiantes: nuevos, altaAsesoria: true });
+        mostrarEstadoAltaAsesor(resp, `Importación: ${nuevos.length} registros nuevos, ${repetidos} RUDE repetidos omitidos`);
+      } else {
+        mostrarMensajeBreve(`Sin estudiantes nuevos. ${repetidos} RUDE repetidos omitidos.`);
       }
       e.target.value = '';
-      alert(`✅ Se importaron ${nuevos.length} estudiantes efectivos al curso.`);
     } catch (err) {
       e.target.value = '';
       alert('Error al leer PDF SIE: ' + err.message);
