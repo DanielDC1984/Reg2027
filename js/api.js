@@ -1,3 +1,4 @@
+import { iniciarMedicionSync } from './diagnostico-sync.js';
 import { CONFIG } from './config.js';
 import { particionarDB, huellasPartes, aplicarDelta, esDBCompleta } from './sync-incremental.js';
 import {
@@ -116,6 +117,9 @@ export async function llamarServidor(action, extraData = {}, opciones = {}) {
   const payload = { action, revisionDatos: obtenerVersiones().__revisionDatos || '', ...extraData, seguridadCliente: 2 };
   if (!ACCIONES_PUBLICAS.has(action)) payload.token = tokenNube();
 
+  const medir=opciones.medicion;
+  const inicio=globalThis.performance?.now?.()??Date.now();
+  if(medir) medir.solicitud();
   const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -123,7 +127,16 @@ export async function llamarServidor(action, extraData = {}, opciones = {}) {
     keepalive: action === 'cerrarSesion',
     signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined
   });
-  const data = await res.json();
+  let data,tamano=null;
+  if(medir&&typeof res.text==='function'){
+    const texto=await res.text();
+    tamano=new TextEncoder().encode(texto).byteLength;
+    data=JSON.parse(texto);
+  }else{
+    data=await res.json();
+    if(medir) tamano=new TextEncoder().encode(JSON.stringify(data)).byteLength;
+  }
+  if(medir) medir.recibir({tamano,duracion:Math.max(0,(globalThis.performance?.now?.()??Date.now())-inicio),servidor:data?.medicionSync});
   if (data && data.sesionInvalida && !opciones.sinCerrarSesion) {
     // El servidor ya no reconoce la sesión: se cierra y la app pide el PIN de nuevo.
     cerrarSesionDocente();
@@ -152,9 +165,18 @@ function esErrorDePin(resp) {
 }
 
 export function sincronizarTodoDesdeNube(opciones={}) {
-  return serializar(()=>sincronizarInterno(opciones));
+  return serializar(async()=>{
+    const medicion=iniciarMedicionSync();
+    let resp;
+    try {
+      resp=await sincronizarInterno({...opciones,medicion});
+      return resp;
+    } finally {
+      medicion.terminar(resp);
+    }
+  });
 }
-async function sincronizarInterno({forzarCompleta=false,protegerEdicion=false}={}) {
+async function sincronizarInterno({forzarCompleta=false,protegerEdicion=false,medicion}={}) {
   if (!navigator.onLine) return {ok:false,offline:true};
   if (!tokenNube()) return {ok:false,sinSesion:true,error:'Sin sesión. Ingrese su PIN.'};
   const generacion=generacionEnvio, token=tokenNube();
@@ -172,7 +194,8 @@ async function sincronizarInterno({forzarCompleta=false,protegerEdicion=false}={
     } catch { /* navegador antiguo o cálculo fallido: descarga completa segura */ }
   }
 
-  let resp=await llamarServidor('obtenerTodo',solicitud?{syncDelta:solicitud}:{});
+  const pedir=(delta)=>llamarServidor('obtenerTodo',{medicionSync:true,...(delta?{syncDelta:delta}:{})},{medicion});
+  let resp=await pedir(solicitud);
   if(!resp.ok) return resp;
   let datos, cambios=null;
   if(resp.modoSync==='incremental') {
@@ -182,7 +205,7 @@ async function sincronizarInterno({forzarCompleta=false,protegerEdicion=false}={
       datos=delta.db;cambios=delta.cambios;
     } catch {
       // Una respuesta parcial incompleta, incompatible o corrupta nunca pisa la base.
-      resp=await llamarServidor('obtenerTodo');
+      resp=await pedir(null);
       if(!resp.ok) return resp;
       if(resp.modoSync==='incremental') return {ok:false,error:'No se pudo confirmar la base completa. Intente sincronizar de nuevo.'};
     }

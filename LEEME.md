@@ -7,6 +7,12 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
+## Fase 4 — optimización del rendimiento (v1)
+- Inventario y nombres de hojas reutilizados sólo durante la ejecución de Apps Script, lectura de cada tabla en su rango de datos y formateo reutilizado de fechas Date repetidas.
+- Inicialización de módulos al abrirlos; después de una sincronización se actualiza el visible y los demás al entrar.
+- Administración → Respaldos → Última sincronización: modo, resultado, tiempo, tamaños de JSON y bloques actualizados, sin F12. La medición es sólo de la sesión.
+- Véase ACTUALIZACION_FASE4.md y VALIDACION_FASE4.md para instalación, pruebas, comparación y límites. Conserva arquitectura, reglas y controles anteriores.
+ 
 ## Fase 3 — rendimiento y sincronización (v1)
 
 - Sincronización incremental por tabla/bloques de notas y asistencia, con huellas sobre la copia real y recuperación completa automática. Descarga completa manual en Administración → Respaldos.

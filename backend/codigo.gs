@@ -82,7 +82,10 @@ function doGet(e) {
   return responderJSON({ ok: true, mensaje: 'API Cuaderno Pedagógico activa' });
 }
 
+// Cachés sólo de la ejecución actual: jamás conservar filas, nombres ni fechas entre solicitudes.
+let contextoPeticionF4 = null;
 function doPost(e) {
+  contextoPeticionF4 = { indice:null, fechas:new Map(), zona:null };
   try {
     const rawText = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     let body = {};
@@ -134,7 +137,7 @@ function doPost(e) {
         if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
         const bloqueo = bloqueoRestauracion(); if (bloqueo) return bloqueo;
         asegurarHojasYCabeceras(ss);
-        return obtenerTodoElSistema(ss, params.syncDelta);
+        return obtenerTodoElSistema(ss, params.syncDelta, params.medicionSync === true);
       }));
     }
     if (accion === 'emitirInforme') {
@@ -157,6 +160,8 @@ function doPost(e) {
   } catch (err) {
     console.error('Error interno:', err.message || String(err));
     return responderJSON({ ok: false, transitorio:true, error: 'Error interno del servidor. No se confirmó el guardado; reintente la sincronización.' });
+  } finally {
+    contextoPeticionF4 = null;
   }
 }
 
@@ -397,7 +402,7 @@ function registrarEventoSeguridad(evento, referencia) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     let hoja = obtenerHojaReal(ss, 'Auditoria');
     if (!hoja) {
-      hoja = ss.insertSheet(ESTRUCTURA_HOJAS.Auditoria.prefijo);
+      hoja = crearHojaF4(ss, ESTRUCTURA_HOJAS.Auditoria.prefijo);
       hoja.getRange(1, 1, 1, 3).setValues([ESTRUCTURA_HOJAS.Auditoria.cols]);
       hoja.setFrozenRows(1);
     }
@@ -405,37 +410,41 @@ function registrarEventoSeguridad(evento, referencia) {
   } catch (err) { console.error('No se pudo registrar evento de seguridad.'); }
 }
 
-function obtenerHojaReal(ss, clave, listaHojas) {
-  const def = ESTRUCTURA_HOJAS[clave];
-  const nombrePrefijo = def ? def.prefijo : '';
-  const todas = listaHojas || ss.getSheets();
-
-  if (nombrePrefijo) {
-    const hPref = todas.find(h => h.getName().trim().toUpperCase() === nombrePrefijo.toUpperCase());
-    if (hPref) return hPref;
-  }
-
-  const objetivo = String(clave).trim().toUpperCase();
-  const hMatch = todas.find(h => {
-    const n = h.getName().trim().toUpperCase();
-    return n === objetivo || n.endsWith('_' + objetivo);
-  });
-
-  return hMatch || null;
+// Cada ejecución consulta el inventario real una sola vez por spreadsheet.
+// Conserva la precedencia del nombre canónico y, después, el primer alias histórico.
+function indiceHojasF4(ss) {
+  if (contextoPeticionF4 && contextoPeticionF4.indice?.ss === ss) return contextoPeticionF4.indice;
+  const indice={ss, entradas:ss.getSheets().map(hoja=>({hoja,nombre:hoja.getName().trim().toUpperCase()}))};
+  if(contextoPeticionF4) contextoPeticionF4.indice=indice;
+  return indice;
 }
-
+function crearHojaF4(ss,nombre,indice) {
+  const hoja=ss.insertSheet(nombre);
+  const actual=indice || (contextoPeticionF4?.indice?.ss===ss ? contextoPeticionF4.indice : null);
+  if(actual) actual.entradas.push({hoja,nombre:hoja.getName().trim().toUpperCase()});
+  return hoja;
+}
+function obtenerHojaReal(ss, clave, indice) {
+  const entradas=(indice||indiceHojasF4(ss)).entradas;
+  const prefijo=ESTRUCTURA_HOJAS[clave]?.prefijo;
+  if(prefijo) {
+    const exacta=entradas.find(e=>e.nombre===prefijo.toUpperCase());
+    if(exacta) return exacta.hoja;
+  }
+  const objetivo=String(clave).trim().toUpperCase();
+  return entradas.find(e=>e.nombre===objetivo||e.nombre.endsWith('_'+objetivo))?.hoja || null;
+}
 function asegurarHojasYCabeceras(ss) {
-  const existentes=ss.getSheets().slice();
+  const indice=indiceHojasF4(ss);
   Object.keys(ESTRUCTURA_HOJAS).forEach(clave => {
-    const def = ESTRUCTURA_HOJAS[clave];
-    let hoja = obtenerHojaReal(ss, clave, existentes);
-    if (!hoja) {
-      hoja = ss.insertSheet(def.prefijo);
-      existentes.push(hoja);
-      hoja.getRange(1, 1, 1, def.cols.length).setValues([def.cols]);
+    const def=ESTRUCTURA_HOJAS[clave];
+    let hoja=obtenerHojaReal(ss,clave,indice);
+    if(!hoja) {
+      hoja=crearHojaF4(ss,def.prefijo,indice);
+      hoja.getRange(1,1,1,def.cols.length).setValues([def.cols]);
       hoja.setFrozenRows(1);
-    } else if (hoja.getLastRow() === 0) {
-      hoja.getRange(1, 1, 1, def.cols.length).setValues([def.cols]);
+    } else if(hoja.getLastRow()===0) {
+      hoja.getRange(1,1,1,def.cols.length).setValues([def.cols]);
       hoja.setFrozenRows(1);
     }
   });
@@ -444,7 +453,14 @@ function asegurarHojasYCabeceras(ss) {
 function normalizarFechaIso(val) {
   if (!val) return '';
   if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, Session.getScriptTimeZone() || 'America/La_Paz', 'yyyy-MM-dd');
+    const c=contextoPeticionF4;
+    if(!c) return Utilities.formatDate(val,Session.getScriptTimeZone()||'America/La_Paz','yyyy-MM-dd');
+    const ms=val.getTime();
+    if(c.fechas.has(ms)) return c.fechas.get(ms);
+    if(c.zona===null) c.zona=Session.getScriptTimeZone()||'America/La_Paz';
+    const fecha=Utilities.formatDate(val,c.zona,'yyyy-MM-dd');
+    c.fechas.set(ms,fecha);
+    return fecha;
   }
   const s = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
@@ -475,14 +491,12 @@ function parsearFechaFlexible(val) {
   return normalizarFechaIso(s);
 }
 
-function leerTablaCompleta(ss, clave, listaHojas) {
-  const hoja = obtenerHojaReal(ss, clave, listaHojas);
+function leerTablaCompleta(ss, clave, indice) {
+  const hoja = obtenerHojaReal(ss, clave, indice);
   if (!hoja) return [];
-  const lastRow = hoja.getLastRow();
-  const lastCol = hoja.getLastColumn();
-  if (lastRow < 2 || lastCol < 1) return [];
-
-  const datos = hoja.getRange(1, 1, lastRow, lastCol).getValues();
+  // getDataRange abarca el rectángulo con contenido, incluidos encabezados y columnas extra.
+  const datos = hoja.getDataRange().getValues();
+  if(datos.length<2 || !datos[0]?.length) return [];
   const headers = datos[0].map(h => String(h).trim().toUpperCase());
   const camposFecha = ['FECHA', 'FECHA_INICIO', 'FECHA_FIN', 'FECHA_NAC'];
 
@@ -524,8 +538,9 @@ function huellaSyncF3(filas) {
   const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(filas),Utilities.Charset.UTF_8);
   return bytes.map(b=>(b&255).toString(16).padStart(2,'0')).join('');
 }
-function obtenerTodoElSistema(ss, solicitud) {
-  const hojas=ss.getSheets();
+function obtenerTodoElSistema(ss, solicitud, medir=false) {
+  const inicio=Date.now();
+  const hojas=indiceHojasF4(ss);
   const revision=revisionDatos();
   const base={
     ok:true,seguridadVersion:2,revisionDatos:revision,
@@ -533,9 +548,11 @@ function obtenerTodoElSistema(ss, solicitud) {
   };
   // Sólo tablas pedagógicas: excluye auditoría, informes y accesos familiares.
   const db=Object.fromEntries(Object.entries(TABLAS_RESPALDO).map(([k,tabla])=>[k,leerTablaCompleta(ss,tabla,hojas)]));
-  if(!solicitud||solicitud.version!==1||solicitud.revision!==revision||!solicitud.huellas||typeof solicitud.huellas!=='object') return {...base,modoSync:'completa',db};
+  const lecturaMs=Math.max(0,Date.now()-inicio);
+  const finalizar=r=>medir?{...r,medicionSync:{version:1,lecturaMs,comparacionMs:Math.max(0,Date.now()-inicio-lecturaMs)}}:r;
+  if(!solicitud||solicitud.version!==1||solicitud.revision!==revision||!solicitud.huellas||typeof solicitud.huellas!=='object') return finalizar({...base,modoSync:'completa',db});
   const partes=partesSyncF3(db), claves=Object.keys(partes);
-  if(Object.keys(solicitud.huellas).length!==claves.length||!claves.every(k=>typeof solicitud.huellas[k]==='string'&&/^[a-f0-9]{64}$/.test(solicitud.huellas[k]))) return {...base,modoSync:'completa',db};
+  if(Object.keys(solicitud.huellas).length!==claves.length||!claves.every(k=>typeof solicitud.huellas[k]==='string'&&/^[a-f0-9]{64}$/.test(solicitud.huellas[k]))) return finalizar({...base,modoSync:'completa',db});
   const huellas={}, cambios={}, vacia=huellaSyncF3([]);
   claves.forEach(k=>{
     const hash=partes[k].length?huellaSyncF3(partes[k]):vacia;
@@ -545,7 +562,7 @@ function obtenerTodoElSistema(ss, solicitud) {
   const incremental={...base,modoSync:'incremental',huellas,partes:cambios};
   const completa={...base,modoSync:'completa',db};
   // Con una base pequeña o muchos cambios, una fotografía completa puede ser más eficiente.
-  return JSON.stringify(incremental).length<JSON.stringify(completa).length ? incremental : completa;
+  return finalizar(JSON.stringify(incremental).length<JSON.stringify(completa).length ? incremental : completa);
 }
 
 function cabecerasReales(hoja, clave) {
@@ -1491,7 +1508,7 @@ function leerSubcriterios(grupo) {
   } catch (_) {return null;}
 }
 function contextoIntegridad(ss, filas) {
-  const tablas=new Map(), mapas=new Map(), bajas=new Map(), hojas=ss?ss.getSheets():null;
+  const tablas=new Map(), mapas=new Map(), bajas=new Map(), hojas=ss?indiceHojasF4(ss):null;
   const tabla=k=>{if(!tablas.has(k)) tablas.set(k,filas ? filas[k]||[] : leerTablaCompleta(ss,k,hojas)); return tablas.get(k);};
   const buscar=(k,id)=>{
     if(!mapas.has(k)) mapas.set(k,new Map(tabla(k).map(r=>[String(r[REGLAS_RESPALDO[k].clave[0]]).trim(),r])));

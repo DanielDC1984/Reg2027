@@ -1,3 +1,4 @@
+import { textoDiagnosticoSync } from './diagnostico-sync.js';
 import { DIAS_SEMANA, generarId, esModoPonderado, normalizarModoEvaluacion } from './config.js';
 import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerConflictos, obtenerErroresCola, guardarErroresCola, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
 import { enviarConRespaldoOffline, llamarServidor, sincronizarTodoDesdeNube, esperarEnvios, haySesionNube } from './api.js';
@@ -267,6 +268,14 @@ function asignarEventosAdmin() {
       }
     });
   }
+
+  // Diagnóstico sin F12; se conserva sólo durante la sesión actual.
+  const mostrarMedicion=()=>{
+    const lbl=document.getElementById('lblDiagnosticoSync');
+    if(lbl) lbl.textContent=textoDiagnosticoSync();
+  };
+  mostrarMedicion();
+  window.addEventListener('diagnostico-sync',mostrarMedicion);
 
   // Descarga completa de recuperación: respeta cola, sesión y cambios concurrentes.
   const btnSyncCompleta=document.getElementById('btnSyncCompleta');

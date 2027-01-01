@@ -1,3 +1,4 @@
+import { crearGestorVistas } from './gestor-vistas.js';
 import { resumirEstadoSync } from './estado-sync.js';
 import {
   obtenerDBLocal,
@@ -142,14 +143,18 @@ function revisarConflictosPendientes() {
   if (obtenerConflictos().length > 0) abrirModalConflictos(refrescarTodasLasVistas);
 }
 
+// No reconstruir módulos ocultos. Al entrar, se calculan con la base local vigente.
+const gestorVistas=crearGestorVistas({
+  vistaInicio:{iniciar:()=>{configurarInicio({abrirConflictos:()=>abrirModalConflictos(refrescarTodasLasVistas)});renderizarInicio();},refrescar:renderizarInicio},
+  vistaAdmin:{iniciar:()=>inicializarModuloAdmin(refrescarTodasLasVistas),refrescar:renderizarTodoAdmin},
+  vistaNotas:{iniciar:inicializarModuloSabana,refrescar:refrescarFiltrosSabana},
+  vistaAsistencia:{iniciar:inicializarModuloAsistencia,refrescar:refrescarFiltrosAsistencia},
+  vistaComportamiento:{iniciar:inicializarModuloComportamiento,refrescar:refrescarFiltrosComportamiento},
+  vistaRendimiento:{iniciar:inicializarModuloRendimiento,refrescar:refrescarFiltrosRendimiento},
+  vistaAsesor:{iniciar:inicializarModuloAsesor,refrescar:refrescarFiltrosAsesor}
+});
 function refrescarTodasLasVistas() {
-  renderizarInicio();
-  renderizarTodoAdmin();
-  refrescarFiltrosSabana();
-  refrescarFiltrosAsistencia();
-  refrescarFiltrosComportamiento();
-  refrescarFiltrosRendimiento();
-  refrescarFiltrosAsesor();
+  gestorVistas.mostrar(document.querySelector('.vista-modulo:not(.hidden)')?.id);
   actualizarBannerPeriodo();
   actualizarEstadoRed();
 }
@@ -196,12 +201,7 @@ function configurarMenuLateral() {
     document.getElementById(target).classList.remove('hidden');
     window.scrollTo({ top: 0 });
 
-    if (target === 'vistaInicio') renderizarInicio();
-    if (target === 'vistaNotas') refrescarFiltrosSabana();
-    if (target === 'vistaAsistencia') refrescarFiltrosAsistencia();
-    if (target === 'vistaComportamiento') refrescarFiltrosComportamiento();
-    if (target === 'vistaRendimiento') refrescarFiltrosRendimiento();
-    if (target === 'vistaAsesor') refrescarFiltrosAsesor();
+    gestorVistas.mostrar(target);
     cerrarMenu();
   };
 
@@ -452,15 +452,6 @@ async function arrancar() {
 
 function inicializarInterfazDocente() {
   configurarMenuLateral();
-  configurarInicio({ abrirConflictos: () => abrirModalConflictos(refrescarTodasLasVistas) });
-
-  inicializarModuloAdmin(refrescarTodasLasVistas);
-  inicializarModuloSabana();
-  inicializarModuloAsistencia();
-  inicializarModuloComportamiento();
-  inicializarModuloRendimiento();
-  inicializarModuloAsesor();
-
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
     btn.textContent = '⏳...';

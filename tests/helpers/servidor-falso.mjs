@@ -10,9 +10,10 @@ function hojaFalsa(nombre, cols, filas, estado) {
   const m = [cols.slice(), ...filas.map(f => cols.map(c => (f[c] === undefined ? '' : f[c])))];
   return {
     nombre, m,
-    getName() { return this.nombre; },
-    getLastRow() { return this.m.length; },
-    getLastColumn() { return this.m[0].length; },
+    getName() { estado?.llamadas.push("getName"); return this.nombre; },
+    getLastRow() { estado?.llamadas.push("getLastRow"); return this.m.length; },
+    getLastColumn() { estado?.llamadas.push("getLastColumn"); return this.m[0]?.length||0; },
+    getDataRange() { estado?.llamadas.push("getDataRange"); return this.getRange(1,1,Math.max(1,this.m.length),this.m.reduce((max,r)=>Math.max(max,r.length),1)); },
     setFrozenRows() {},
     appendRow(fila) { this.m.push(fila.slice()); },
     deleteRow(n) { this.m.splice(n - 1, 1); },
@@ -20,6 +21,7 @@ function hojaFalsa(nombre, cols, filas, estado) {
       const self = this;
       return {
         getValues() {
+          estado?.llamadas.push("getValues");
           const out = [];
           for (let i = 0; i < nr; i++) {
             const fila = [];
@@ -50,13 +52,13 @@ function formatearFecha(d, patron, tz) {
   return patron.replace('yyyy',p.year).replace('MM',p.month).replace('dd',p.day).replace('HH',p.hour).replace('mm',p.minute);
 }
 
-export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = {}) {
+export function crearServidor({ tablas = {}, propiedades = {}, ahora = null, codigo = null } = {}) {
   const cache = new Map();
-  const estado = { driveFalla: false, copias: [], escrituras:[] };
+  const estado = { driveFalla: false, copias: [], escrituras:[], llamadas:[] };
   const props = new Map(Object.entries(propiedades));
   const hojas = [];
   const ss = {
-    getSheets: () => hojas,
+    getSheets: () => { estado.llamadas.push("getSheets"); return hojas; },
     getId: () => 'ss-falso',
     insertSheet(nombre) { const h = hojaFalsa(nombre, [], [], estado); h.m = []; hojas.push(h); return h; }
   };
@@ -78,7 +80,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
       computeDigest: (_alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt)).digest()),
       computeHmacSha256Signature: (txt, clave) => Array.from(crypto.createHmac('sha256', String(clave)).update(String(txt)).digest()),
       base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString('base64url'),
-      formatDate: (d, tz, patron) => formatearFecha(d, patron, tz)
+      formatDate: (d, tz, patron) => { estado.llamadas.push("formatDate"); return formatearFecha(d, patron, tz); }
     },
     CacheService: { getScriptCache: () => ({
       get: k => (cache.has(k) ? cache.get(k) : null),
@@ -106,7 +108,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
     }
   };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(RUTA_GS, 'utf8'), ctx);
+  vm.runInContext(codigo??fs.readFileSync(RUTA_GS, 'utf8'), ctx);
 
   const estructura = vm.runInContext('ESTRUCTURA_HOJAS', ctx);
   for (const [clave, def] of Object.entries(estructura)) {
