@@ -134,7 +134,7 @@ function doPost(e) {
         if (!validarSesion(tokenRecibido)) return {ok:false,sesionInvalida:true,error:'Sesión vencida.'};
         const bloqueo = bloqueoRestauracion(); if (bloqueo) return bloqueo;
         asegurarHojasYCabeceras(ss);
-        return obtenerTodoElSistema(ss);
+        return obtenerTodoElSistema(ss, params.syncDelta);
       }));
     }
     if (accion === 'emitirInforme') {
@@ -405,10 +405,10 @@ function registrarEventoSeguridad(evento, referencia) {
   } catch (err) { console.error('No se pudo registrar evento de seguridad.'); }
 }
 
-function obtenerHojaReal(ss, clave) {
+function obtenerHojaReal(ss, clave, listaHojas) {
   const def = ESTRUCTURA_HOJAS[clave];
   const nombrePrefijo = def ? def.prefijo : '';
-  const todas = ss.getSheets();
+  const todas = listaHojas || ss.getSheets();
 
   if (nombrePrefijo) {
     const hPref = todas.find(h => h.getName().trim().toUpperCase() === nombrePrefijo.toUpperCase());
@@ -425,11 +425,13 @@ function obtenerHojaReal(ss, clave) {
 }
 
 function asegurarHojasYCabeceras(ss) {
+  const existentes=ss.getSheets().slice();
   Object.keys(ESTRUCTURA_HOJAS).forEach(clave => {
     const def = ESTRUCTURA_HOJAS[clave];
-    let hoja = obtenerHojaReal(ss, clave);
+    let hoja = obtenerHojaReal(ss, clave, existentes);
     if (!hoja) {
       hoja = ss.insertSheet(def.prefijo);
+      existentes.push(hoja);
       hoja.getRange(1, 1, 1, def.cols.length).setValues([def.cols]);
       hoja.setFrozenRows(1);
     } else if (hoja.getLastRow() === 0) {
@@ -473,8 +475,8 @@ function parsearFechaFlexible(val) {
   return normalizarFechaIso(s);
 }
 
-function leerTablaCompleta(ss, clave) {
-  const hoja = obtenerHojaReal(ss, clave);
+function leerTablaCompleta(ss, clave, listaHojas) {
+  const hoja = obtenerHojaReal(ss, clave, listaHojas);
   if (!hoja) return [];
   const lastRow = hoja.getLastRow();
   const lastCol = hoja.getLastColumn();
@@ -499,28 +501,51 @@ function leerTablaCompleta(ss, clave) {
   return filas;
 }
 
-function obtenerTodoElSistema(ss) {
-  return {
-    ok: true,
-    seguridadVersion: 2,
-    revisionDatos: revisionDatos(),
-    versionesBorradas: Object.fromEntries(leerTablaCompleta(ss, 'Borrados').filter(r => CONFIG_LOTES[r.TABLA]).map(r => [r.TABLA + '|' + r.CLAVE, String(r.ACTUALIZADO)])),
-    db: {
-      colegios: leerTablaCompleta(ss, 'Colegios'),
-      periodos: leerTablaCompleta(ss, 'Periodos'),
-      dimensiones: leerTablaCompleta(ss, 'Dimensiones'),
-      cursos: leerTablaCompleta(ss, 'Cursos'),
-      estudiantes: leerTablaCompleta(ss, 'Estudiantes'),
-      actividades: leerTablaCompleta(ss, 'Actividades'),
-      calificaciones: leerTablaCompleta(ss, 'Calificaciones'),
-      asistencia: leerTablaCompleta(ss, 'Asistencia'),
-      comportamiento: leerTablaCompleta(ss, 'Comportamiento'),
-      auxGrupos: leerTablaCompleta(ss, 'AuxGrupos'),
-      auxNotas: leerTablaCompleta(ss, 'AuxNotas'),
-      asesorAreas: leerTablaCompleta(ss, 'AsesorAreas'),
-      asesorNotas: leerTablaCompleta(ss, 'AsesorNotas')
-    }
+// Sincronización F3. No se confía en marcas de última modificación: se compara
+// el contenido leído, incluyendo cambios directos en la hoja y registros eliminados.
+const NUM_BLOQUES_SYNC_F3=16;
+function indiceBloqueSyncF3(fila,campos) {
+  const clave=JSON.stringify(campos.map(c=>String(fila[c]??'').trim()));
+  let hash=2166136261;
+  for(let i=0;i<clave.length;i++) hash=Math.imul(hash^clave.charCodeAt(i),16777619);
+  return (hash>>>0)%NUM_BLOQUES_SYNC_F3;
+}
+function partesSyncF3(db) {
+  const partes={};
+  Object.keys(TABLAS_RESPALDO).forEach(k=>{
+    const cfg=CONFIG_LOTES[TABLAS_RESPALDO[k]];
+    if(!cfg) {partes[k]=db[k];return;}
+    for(let i=0;i<NUM_BLOQUES_SYNC_F3;i++) partes[k+':'+i]=[];
+    db[k].forEach(f=>partes[k+':'+indiceBloqueSyncF3(f,cfg.claves)].push(f));
+  });
+  return partes;
+}
+function huellaSyncF3(filas) {
+  const bytes=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(filas),Utilities.Charset.UTF_8);
+  return bytes.map(b=>(b&255).toString(16).padStart(2,'0')).join('');
+}
+function obtenerTodoElSistema(ss, solicitud) {
+  const hojas=ss.getSheets();
+  const revision=revisionDatos();
+  const base={
+    ok:true,seguridadVersion:2,revisionDatos:revision,
+    versionesBorradas:Object.fromEntries(leerTablaCompleta(ss,'Borrados',hojas).filter(r=>CONFIG_LOTES[r.TABLA]).map(r=>[r.TABLA+'|'+r.CLAVE,String(r.ACTUALIZADO)]))
   };
+  // Sólo tablas pedagógicas: excluye auditoría, informes y accesos familiares.
+  const db=Object.fromEntries(Object.entries(TABLAS_RESPALDO).map(([k,tabla])=>[k,leerTablaCompleta(ss,tabla,hojas)]));
+  if(!solicitud||solicitud.version!==1||solicitud.revision!==revision||!solicitud.huellas||typeof solicitud.huellas!=='object') return {...base,modoSync:'completa',db};
+  const partes=partesSyncF3(db), claves=Object.keys(partes);
+  if(Object.keys(solicitud.huellas).length!==claves.length||!claves.every(k=>typeof solicitud.huellas[k]==='string'&&/^[a-f0-9]{64}$/.test(solicitud.huellas[k]))) return {...base,modoSync:'completa',db};
+  const huellas={}, cambios={}, vacia=huellaSyncF3([]);
+  claves.forEach(k=>{
+    const hash=partes[k].length?huellaSyncF3(partes[k]):vacia;
+    huellas[k]=hash;
+    if(hash!==solicitud.huellas[k]) cambios[k]=partes[k];
+  });
+  const incremental={...base,modoSync:'incremental',huellas,partes:cambios};
+  const completa={...base,modoSync:'completa',db};
+  // Con una base pequeña o muchos cambios, una fotografía completa puede ser más eficiente.
+  return JSON.stringify(incremental).length<JSON.stringify(completa).length ? incremental : completa;
 }
 
 function cabecerasReales(hoja, clave) {
@@ -735,12 +760,15 @@ function guardarLoteVersionado(ss, clave, items) {
   const claveDeFila = r => cfg.claves.map((c, j) => valorClave(c, r[iClaves[j]])).join('__');
   const claveDeItem = it => cfg.claves.map(c => valorClave(c, it[c])).join('__');
 
-  const mapa = new Map();
-  let maxVersion = 0;
+  const mapa = new Map(), posiciones=new Map();
+  let maxVersion = 0, estructuraLimpia=true, primera=Infinity, ultima=-1;
   if (lastRow >= 2) {
-    hoja.getRange(2, 1, lastRow - 1, headers.length).getValues().forEach(r => {
-      if (r.every(v => v === '')) return;
-      mapa.set(claveDeFila(r), r);
+    hoja.getRange(2, 1, lastRow - 1, headers.length).getValues().forEach((r,idx) => {
+      if (r.every(v => v === '' || v === null)) {estructuraLimpia=false;return;}
+      const k=claveDeFila(r);
+      if(mapa.has(k)) estructuraLimpia=false;
+      posiciones.set(k,idx);
+      mapa.set(k, r);
       maxVersion = Math.max(maxVersion, Number(r[iAct]) || 0);
     });
   }
@@ -790,12 +818,22 @@ function guardarLoteVersionado(ss, clave, items) {
     cfg.claves.forEach((c, j) => { fila[iClaves[j]] = c === 'FECHA' ? valorClave(c, it[c]) : it[c]; });
     cfg.valores.forEach((c, j) => { fila[iValores[j]] = nuevos[c]; });
     fila[iAct] = marca;
+    const pos=existente?posiciones.get(k):mapa.size;
+    primera=Math.min(primera,pos);ultima=Math.max(ultima,pos);
     mapa.set(k, fila);
     versiones[k] = String(marca);
   });
 
   guardarMarcasBorrado(ss, bajas);
-  if (Object.keys(versiones).length > conflictos.length) reescribirTabla(hoja, Array.from(mapa.values()), headers.length, lastRow);
+  if (bajas.length || ultima>=0) {
+    const filas=Array.from(mapa.values());
+    if(bajas.length || !estructuraLimpia) reescribirTabla(hoja,filas,headers.length,lastRow);
+    else {
+      // Una única llamada setValues, aun en pegados masivos. No se reescribe la tabla completa.
+      asegurarCapacidadHoja(hoja,filas.length+1,headers.length);
+      hoja.getRange(primera+2,1,ultima-primera+1,headers.length).setValues(filas.slice(primera,ultima+1));
+    }
+  }
   return { ok: true, versiones: versiones, conflictos: conflictos };
 }
 
@@ -1453,8 +1491,8 @@ function leerSubcriterios(grupo) {
   } catch (_) {return null;}
 }
 function contextoIntegridad(ss, filas) {
-  const tablas=new Map(), mapas=new Map(), bajas=new Map();
-  const tabla=k=>{if(!tablas.has(k)) tablas.set(k,filas ? filas[k]||[] : leerTablaCompleta(ss,k)); return tablas.get(k);};
+  const tablas=new Map(), mapas=new Map(), bajas=new Map(), hojas=ss?ss.getSheets():null;
+  const tabla=k=>{if(!tablas.has(k)) tablas.set(k,filas ? filas[k]||[] : leerTablaCompleta(ss,k,hojas)); return tablas.get(k);};
   const buscar=(k,id)=>{
     if(!mapas.has(k)) mapas.set(k,new Map(tabla(k).map(r=>[String(r[REGLAS_RESPALDO[k].clave[0]]).trim(),r])));
     return mapas.get(k).get(String(id).trim());

@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { particionarDB, huellasPartes, aplicarDelta, esDBCompleta } from './sync-incremental.js';
 import {
   guardarDBLocal,
   obtenerDBLocal,
@@ -10,13 +11,14 @@ import {
   obtenerVersiones,
   guardarVersiones,
   obtenerConflictos,
-  guardarConflictos, obtenerErroresCola, guardarErroresCola, esperarGuardado
+  guardarConflictos, obtenerErroresCola, guardarErroresCola, esperarGuardado, marcaCambiosDBLocal
 } from './storage.js';
 
 // Acciones públicas: NO se les adjunta el token de sesión docente.
 const ACCIONES_PUBLICAS = new Set(['consultarPortalEstudiante', 'verificarInforme', 'iniciarSesion']);
 
 let procesandoCola = false;
+let generacionEnvio=0;
 
 // ---------------------------------------------------------------------------
 // Control de conflictos entre dispositivos
@@ -55,7 +57,10 @@ export function reconstruirVersiones(datos, borradas = {}, revision = '') {
       else delete mapa[claveVersion(cfg, fila)];
     });
   });
-  guardarVersiones(mapa);
+  const anterior=obtenerVersiones();
+  const iguales=Object.keys(anterior).length===Object.keys(mapa).length && Object.keys(mapa).every(k=>anterior[k]===mapa[k]);
+  if(!iguales) guardarVersiones(mapa);
+  return !iguales;
 }
 
 // Procesa la respuesta de un guardado por lote: actualiza versiones y registra conflictos.
@@ -146,29 +151,59 @@ function esErrorDePin(resp) {
   return Boolean(resp && resp.error && /PIN|intentos|ocupado|sesi[oó]n/i.test(String(resp.error)));
 }
 
-export async function sincronizarTodoDesdeNube() {
-  if (!navigator.onLine) return { ok: false, offline: true };
-  if (!tokenNube()) return { ok: false, sinSesion: true, error: 'Sin sesión. Ingrese su PIN.' };
-  await procesarColaPendiente();
+export function sincronizarTodoDesdeNube(opciones={}) {
+  return serializar(()=>sincronizarInterno(opciones));
+}
+async function sincronizarInterno({forzarCompleta=false,protegerEdicion=false}={}) {
+  if (!navigator.onLine) return {ok:false,offline:true};
+  if (!tokenNube()) return {ok:false,sinSesion:true,error:'Sin sesión. Ingrese su PIN.'};
+  const generacion=generacionEnvio, token=tokenNube();
+  await procesarColaInterna();
+  if (!tokenNube()||tokenNube()!==token) return {ok:false,sinSesion:true,error:'Sesión vencida.'};
+  const marca=marcaCambiosDBLocal();
+  const base=obtenerDBLocal();
+  const revision=String(obtenerVersiones().__revisionDatos||'');
+  let solicitud=null, partes=null, huellas=null;
+  if(!forzarCompleta && base.colegios.length && esDBCompleta(base)) {
+    try {
+      partes=particionarDB(base);
+      huellas=await huellasPartes(partes);
+      solicitud={version:1,revision,huellas};
+    } catch { /* navegador antiguo o cálculo fallido: descarga completa segura */ }
+  }
 
-  const resp = await llamarServidor('obtenerTodo');
-  // Compatibilidad: el servidor responde { db } (antes el cliente esperaba { datos }).
-  const datos = resp.db || resp.datos;
-  if (resp.ok && datos) {
-    const hayPendientes = obtenerColaOffline().length > 0;
-    const localVacia = obtenerDBLocal().colegios.length === 0;
-    // Si quedan cambios sin subir, NO se pisa la base local (se perderían).
-    if (!hayPendientes || localVacia) {
-      guardarDBLocal(datos);
-      reconstruirVersiones(datos, resp.versionesBorradas, resp.revisionDatos);
-    } else {
-      resp.pendientes = obtenerColaOffline().length;
+  let resp=await llamarServidor('obtenerTodo',solicitud?{syncDelta:solicitud}:{});
+  if(!resp.ok) return resp;
+  let datos, cambios=null;
+  if(resp.modoSync==='incremental') {
+    try {
+      if(!solicitud) throw new Error('No se solicitó un delta');
+      const delta=await aplicarDelta(resp,base,partes,huellas,revision);
+      datos=delta.db;cambios=delta.cambios;
+    } catch {
+      // Una respuesta parcial incompleta, incompatible o corrupta nunca pisa la base.
+      resp=await llamarServidor('obtenerTodo');
+      if(!resp.ok) return resp;
+      if(resp.modoSync==='incremental') return {ok:false,error:'No se pudo confirmar la base completa. Intente sincronizar de nuevo.'};
     }
   }
-  return resp;
+  if(!datos) datos=resp.db||resp.datos; // compatible con el backend Fase 2
+  if(!esDBCompleta(datos)) return {ok:false,error:'El servidor no devolvió una base completa válida. Se conservó la copia local.'};
+
+  const pendientes=obtenerColaOffline().length;
+  const editando=protegerEdicion && typeof document!=='undefined' && document.activeElement?.matches?.('input.celda-nota-excel,input.celda-nota-asesor,input:not([type=button]):not([type=submit]),textarea,[contenteditable=true]');
+  if(editando || pendientes || generacion!==generacionEnvio || marca!==marcaCambiosDBLocal() || tokenNube()!==token) {
+    // Puede haber ediciones hechas mientras viajaba la respuesta, todavía sin cola.
+    return {...resp,pendientes,diferida:true,sinCambios:false};
+  }
+  const cambioDB=cambios===null ? JSON.stringify(base)!==JSON.stringify(datos) : cambios>0;
+  if(cambioDB) guardarDBLocal(datos);
+  const cambioVersiones=reconstruirVersiones(datos,resp.versionesBorradas,resp.revisionDatos);
+  return {...resp,db:datos,bloquesActualizados:cambios,sinCambios:!cambioDB&&!cambioVersiones};
 }
 
 export function enviarConRespaldoOffline(action, extraDataOriginal = {}) {
+  generacionEnvio++;
   const revisionDatos=obtenerVersiones().__revisionDatos || '';
   const datos=JSON.parse(JSON.stringify({ revisionDatos, ...extraDataOriginal }));
   return serializar(() => enviarInterno(action, datos));
@@ -185,7 +220,7 @@ async function enviarInterno(action, extraDataOriginal) {
 
   // Mantener el orden: si hay operaciones viejas pendientes, se intentan primero.
   if (obtenerColaOffline().length > 0) {
-    await procesarColaPendiente();
+    await procesarColaInterna();
     if (obtenerColaOffline().length > 0) {
       encolarConAviso({ action, extraData });
       return { ok: true, encolado: true };
@@ -209,7 +244,31 @@ async function enviarInterno(action, extraDataOriginal) {
   }
 }
 
-export async function procesarColaPendiente() {
+// Agrupar sólo operaciones consecutivas de la MISMA tabla/revisión y celdas distintas.
+// Un lote inválido se reintenta por separado para identificar el rechazo real.
+function grupoCola(cola, inicio) {
+  const primero=cola[inicio], cfg=LOTES_VERSIONADOS[primero.action];
+  if(!cfg) return [primero];
+  const grupo=[], vistas=new Set();
+  const revision=String(primero.extraData?.revisionDatos||'');
+  let total=0;
+  for(let i=inicio;i<cola.length;i++){
+    const op=cola[i], extra=op.extraData||{}, filas=extra[cfg.lista];
+    if(op.action!==primero.action || String(extra.revisionDatos||'')!==revision||!Array.isArray(filas)||!filas.length||total+filas.length>100) break;
+    // No combinar opciones desconocidas ni registros con claves ambiguas.
+    if(Object.keys(extra).some(k=>k!=='revisionDatos'&&k!==cfg.lista)) break;
+    if(filas.some(f=>!f||typeof f!=='object'||Array.isArray(f)||cfg.campos.some(c=>String(f[c]??'').trim()===''))) break;
+    const claves=filas.map(f=>claveVersion(cfg,f));
+    if(new Set(claves).size!==claves.length||claves.some(k=>vistas.has(k))) break;
+    claves.forEach(k=>vistas.add(k));total+=filas.length;grupo.push(op);
+  }
+  return grupo.length?grupo:[primero];
+}
+
+export function procesarColaPendiente() {
+  return serializar(procesarColaInterna);
+}
+async function procesarColaInterna() {
   if (procesandoCola || !navigator.onLine || !tokenNube()) return 0;
   const cola = obtenerColaOffline();
   if (!cola.length) return 0;
@@ -221,25 +280,49 @@ export async function procesarColaPendiente() {
   let sincronizados = 0, motivoPendiente = '';
 
   try {
-    for (const item of cola) {
+    const enviarUno=async item=>{
+      const resp=await llamarServidor(item.action,rebasar(item,propias));
+      if(resp.ok) {
+        procesarRespuestaVersionada(item.action,resp,propias);
+        resueltos.add(item.idOp);sincronizados++;
+      } else if(!resp.error||esErrorTemporal(resp)) {
+        motivoPendiente=resp.error||'Error temporal del servidor';return false;
+      } else {
+        const rechazo={...item,error:resp.error||'desconocido',fecha:new Date().toISOString()};
+        await archivarRechazos([rechazo],false);
+        conError.push(rechazo);resueltos.add(item.idOp);
+      }
+      return true;
+    };
+
+    for(let i=0;i<cola.length;){
+      const grupo=grupoCola(cola,i);
       try {
-        const resp = await llamarServidor(item.action, rebasar(item, propias));
-        if (resp.ok) {
-          procesarRespuestaVersionada(item.action, resp, propias);
-          resueltos.add(item.idOp);
-          sincronizados++;
-        } else if (!resp.error || esErrorTemporal(resp)) {
-          motivoPendiente=resp.error||'Error temporal del servidor';
-          break; // PIN inválido o bloqueo: conservar todo lo pendiente y no insistir
+        if(grupo.length===1){
+          if(!await enviarUno(grupo[0])) break;
         } else {
-          // Error permanente del servidor: se aparta para no bloquear el resto de la cola.
-          conError.push({ ...item, error: resp.error || 'desconocido', fecha: new Date().toISOString() });
-          await archivarRechazos([conError[conError.length-1]], false);
-          resueltos.add(item.idOp);
+          const cfg=LOTES_VERSIONADOS[grupo[0].action];
+          const extras=grupo.map(op=>rebasar(op,propias));
+          const resp=await llamarServidor(grupo[0].action,{
+            revisionDatos:extras[0].revisionDatos||'',
+            [cfg.lista]:extras.flatMap(x=>x[cfg.lista])
+          });
+          if(resp.ok) {
+            procesarRespuestaVersionada(grupo[0].action,resp,propias);
+            grupo.forEach(op=>resueltos.add(op.idOp));sincronizados+=grupo.length;
+          } else if(!resp.error||esErrorTemporal(resp)) {
+            motivoPendiente=resp.error||'Error temporal del servidor';break;
+          } else {
+            // La validación de Fase 2 es previa e íntegra: separar para salvar
+            // las operaciones válidas y conservar el error exacto de cada inválida.
+            let continuar=true;
+            for(const op of grupo) if(!await enviarUno(op)){continuar=false;break;}
+            if(!continuar) break;
+          }
         }
+        i+=grupo.length;
       } catch {
-        motivoPendiente='No se pudo confirmar la conexión con el servidor.';
-        break; // Sin red: conservar el orden y reintentar luego
+        motivoPendiente='No se pudo confirmar la conexión con el servidor.';break;
       }
     }
   } finally {

@@ -268,6 +268,24 @@ function asignarEventosAdmin() {
     });
   }
 
+  // Descarga completa de recuperación: respeta cola, sesión y cambios concurrentes.
+  const btnSyncCompleta=document.getElementById('btnSyncCompleta');
+  if(btnSyncCompleta) btnSyncCompleta.addEventListener('click',async()=>{
+    const lbl=document.getElementById('lblSyncCompleta');
+    btnSyncCompleta.disabled=true;
+    lbl.textContent='Comprobando la base completa…';
+    try{
+      const resp=await sincronizarTodoDesdeNube({forzarCompleta:true,protegerEdicion:true});
+      if(!resp.ok) lbl.textContent=resp.error||'No se pudo sincronizar. Compruebe la conexión.';
+      else if(resp.diferida) lbl.textContent='Se conservó la copia local: hay cambios pendientes o nuevos. Vuelva a sincronizar.';
+      else {
+        if(!resp.sinCambios&&onCambioGlobal) onCambioGlobal();
+        lbl.textContent=resp.sinCambios?'Base completa verificada; sin cambios.':'Base completa actualizada.';
+      }
+    }catch{lbl.textContent='No se confirmó la descarga. Se conservó la copia local.';}
+    finally{btnSyncCompleta.disabled=false;}
+  });
+
   // Respaldos
   const btnJson = document.getElementById('btnRespaldoJson');
   if (btnJson) {

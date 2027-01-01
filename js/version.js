@@ -1,2 +1,2 @@
 // Lo reemplaza GitHub Actions en cada publicación (fecha y commit). Se muestra en Administración.
-export const VERSION_APP = '2027-fase2-integridad-v4';
+export const VERSION_APP = '2027-fase3-rendimiento-v1';

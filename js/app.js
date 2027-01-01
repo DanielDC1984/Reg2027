@@ -464,13 +464,17 @@ function inicializarInterfazDocente() {
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
     btn.textContent = '⏳...';
+    btn.disabled=true;
     if (obtenerToken() === 'local') { bloquearSesion('Ingrese nuevamente la contraseña para sincronizar.'); return; }
-    const resp = await sincronizarTodoDesdeNube().catch(()=>({ok:false,error:'Error de conexión.'}));
-    btn.textContent = '🔄 Sincronizar';
+    const resp = await sincronizarTodoDesdeNube({protegerEdicion:true}).catch(()=>({ok:false,error:'Error de conexión.'}));
+    btn.disabled=false;
+    btn.textContent = resp.diferida ? '↻ Reintentar' : '🔄 Sincronizar';
+    btn.title = resp.diferida ? 'Hay cambios nuevos o pendientes; se conservó la copia local. Sincronice de nuevo.' : resp.sinCambios ? 'Datos al día; no fue necesario actualizar la base.' : 'Sincronizar con Google Sheets';
     if (!resp.ok && resp.error) {
       alert(resp.error);
     } else {
-      refrescarTodasLasVistas();
+      if (!resp.diferida && !resp.sinCambios) refrescarTodasLasVistas();
+      else actualizarEstadoRed();
       revisarConflictosPendientes();
     }
   });

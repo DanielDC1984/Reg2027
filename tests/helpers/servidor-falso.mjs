@@ -31,6 +31,7 @@ function hojaFalsa(nombre, cols, filas, estado) {
         getValue() { return this.getValues()[0][0]; },
         setValues(v) {
           if (estado?.fallarEscritura && estado.fallarEscritura(nombre, r, c)) throw new Error('Fallo de escritura simulado');
+          estado?.escrituras.push({hoja:nombre,fila:r,columna:c,filas:nr,columnas:nc});
           for (let i = 0; i < nr; i++) {
             self.m[r - 1 + i] = self.m[r - 1 + i] || [];
             for (let j = 0; j < nc; j++) self.m[r - 1 + i][c - 1 + j] = v[i][j];
@@ -51,7 +52,7 @@ function formatearFecha(d, patron, tz) {
 
 export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = {}) {
   const cache = new Map();
-  const estado = { driveFalla: false, copias: [] };
+  const estado = { driveFalla: false, copias: [], escrituras:[] };
   const props = new Map(Object.entries(propiedades));
   const hojas = [];
   const ss = {
@@ -73,6 +74,7 @@ export function crearServidor({ tablas = {}, propiedades = {}, ahora = null } = 
     Utilities: {
       getUuid: () => crypto.randomUUID(),
       DigestAlgorithm: { SHA_256: 'sha256' },
+      Charset: { UTF_8:'UTF-8' },
       computeDigest: (_alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt)).digest()),
       computeHmacSha256Signature: (txt, clave) => Array.from(crypto.createHmac('sha256', String(clave)).update(String(txt)).digest()),
       base64EncodeWebSafe: (bytes) => Buffer.from(bytes).toString('base64url'),

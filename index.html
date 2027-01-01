@@ -462,8 +462,13 @@
               class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
               ☁️ Copia en Drive
             </button>
+            <button type="button" id="btnSyncCompleta"
+              class="border border-slate-300 text-slate-700 text-xs font-bold px-4 py-2 rounded-xl transition">
+              🔄 Sincronización completa
+            </button>
           </div>
           <p class="text-xs text-slate-500">Haga un respaldo antes de eliminar cursos, periodos o estudiantes: el borrado incluye sus notas y asistencia.</p>
+          <p id="lblSyncCompleta" role="status" class="text-xs text-slate-600"></p>
           <p id="lblEstadoAlmacenamiento" class="text-xs text-slate-500"></p>
           <div id="panelOperacionesRechazadas" class="hidden border border-amber-300 bg-amber-50 rounded-xl p-3 space-y-2">
             <p id="lblOperacionesRechazadas" class="text-xs font-bold text-amber-900"></p>

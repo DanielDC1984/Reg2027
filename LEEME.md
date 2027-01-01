@@ -7,6 +7,14 @@
 - `tests/` → pruebas automáticas. Se ejecutan con `npm test` y también en cada subida a GitHub
   (si fallan, el flujo se detiene y no se publica).
 
+## Fase 3 — rendimiento y sincronización (v1)
+
+- Sincronización incremental por tabla/bloques de notas y asistencia, con huellas sobre la copia real y recuperación completa automática. Descarga completa manual en Administración → Respaldos.
+- Escritura dirigida a filas en calificaciones, asistencia y rúbricas. Los lotes con borrados o estructura histórica irregular conservan el mecanismo de compactación anterior.
+- Agrupación acotada de operaciones offline distintas; preservación de conflictos, revisiones y rechazos.
+- Índices de cálculo reutilizados; los promedios no cambian. Actualización de todas las filas visibles afectadas al activar/desactivar una actividad evaluada.
+- Consulte ACTUALIZACION_FASE3.md y VALIDACION_FASE3.md. No se eliminan datos ni se requieren cambios de contraseña.
+
 ## Fase 2 — integridad de datos (v4)
 
 - Registro de asistencia limitado a hoy y días pasados (hora de Bolivia); fechas futuras visibles y bloqueadas, con opción de borrar registros futuros existentes. También se valida en el servidor y en la restauración.

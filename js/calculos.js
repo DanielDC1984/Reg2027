@@ -1,6 +1,14 @@
 import { redondearEntero, esModoPonderado } from './config.js';
 
-export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
+export function crearMapaNotas(calificaciones) {
+  const mapaNotas=new Map();
+  (calificaciones||[]).forEach(c=>{
+    if(c.NOTA!==''&&c.NOTA!==null&&c.NOTA!==undefined&&!isNaN(Number(c.NOTA))) mapaNotas.set(`${c.ID_EST}__${c.ID_ACT}`,Number(c.NOTA));
+  });
+  return mapaNotas;
+}
+
+export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo, mapaExistente) {
   const dimensionesCol = db.dimensiones
     .filter(d => d.ID_COLEGIO === idColegio)
     .sort((a, b) => Number(a.ORDEN) - Number(b.ORDEN));
@@ -13,13 +21,7 @@ export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
     a => a.ID_CURSO === idCurso && a.ID_PERIODO === idPeriodo
   );
 
-  // Mapa rápido de notas: "ID_EST__ID_ACT" -> valor numérico
-  const mapaNotas = new Map();
-  db.calificaciones.forEach(c => {
-    if (c.NOTA !== '' && c.NOTA !== null && c.NOTA !== undefined && !isNaN(Number(c.NOTA))) {
-      mapaNotas.set(`${c.ID_EST}__${c.ID_ACT}`, Number(c.NOTA));
-    }
-  });
+  const mapaNotas = mapaExistente || crearMapaNotas(db.calificaciones);
 
   // Determinar qué actividades están activas (al menos 1 estudiante con nota)
   const actividadesActivas = new Set();
@@ -28,14 +30,20 @@ export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
     if (tieneAlMenosUna) actividadesActivas.add(act.ID_ACT);
   });
 
+  // Las actividades evaluadas son iguales para todos los estudiantes. Se indexan una vez.
+  const evaluadasPorDim=new Map();
+  for(const act of actividadesPeriodo) if(actividadesActivas.has(act.ID_ACT)) {
+    if(!evaluadasPorDim.has(act.ID_DIM)) evaluadasPorDim.set(act.ID_DIM,[]);
+    evaluadasPorDim.get(act.ID_DIM).push(act);
+  }
+  const actsExtraCurso=evaluadasPorDim.get('EXTRA_CURSO')||[];
   const resultadosEstudiantes = estudiantes.map(est => {
     const detalleDimensiones = {};
     let sumaRegular = 0;
     let sumaExtracurricular = 0;
 
     dimensionesCol.forEach(dim => {
-      const actsDim = actividadesPeriodo.filter(a => a.ID_DIM === dim.ID_DIM);
-      const actsEvaluadas = actsDim.filter(a => actividadesActivas.has(a.ID_ACT));
+      const actsEvaluadas = evaluadasPorDim.get(dim.ID_DIM)||[];
 
       let notaDim = 0;
       if (actsEvaluadas.length > 0) {
@@ -62,9 +70,6 @@ export function calcularRendimientoPeriodo(db, idColegio, idCurso, idPeriodo) {
     });
 
     // Actividades extracurriculares directas del curso (ID_DIM === 'EXTRA_CURSO')
-    const actsExtraCurso = actividadesPeriodo.filter(
-      a => a.ID_DIM === 'EXTRA_CURSO' && actividadesActivas.has(a.ID_ACT)
-    );
     actsExtraCurso.forEach(act => {
       const val = mapaNotas.get(`${est.ID_EST}__${act.ID_ACT}`);
       if (val !== undefined) sumaExtracurricular += redondearEntero(val);
@@ -107,8 +112,9 @@ export function calcularResumenAnualCurso(db, idColegio, idCurso) {
 
   const porPeriodo = {};
   const conDatosPeriodo = {};
+  const mapaNotas=crearMapaNotas(db.calificaciones);
   periodos.forEach(p => {
-    const calc = calcularRendimientoPeriodo(db, idColegio, idCurso, p.ID_PERIODO);
+    const calc = calcularRendimientoPeriodo(db, idColegio, idCurso, p.ID_PERIODO, mapaNotas);
     const mapa = new Map();
     calc.resultadosEstudiantes.forEach(r => mapa.set(r.estudiante.ID_EST, r.notaFinalPeriodo));
     porPeriodo[p.ID_PERIODO] = mapa;
@@ -144,14 +150,27 @@ export function calcularResumenAnualCurso(db, idColegio, idCurso) {
 //  • % = (Presente + Retraso + Licencia) / clases. Sin clases registradas: 100 %.
 // Debe coincidir con calcularAsistenciaPeriodoServidor en backend/codigo.gs.
 // ---------------------------------------------------------------------------
-export function calcularAsistenciaPeriodo(asistencia, idCurso, idEst, periodo) {
+export function prepararIndiceAsistencia(asistencia, idCurso, periodo) {
   const desde = periodo && periodo.FECHA_INICIO ? periodo.FECHA_INICIO : '0000-01-01';
   const hasta = periodo && periodo.FECHA_FIN ? periodo.FECHA_FIN : '9999-12-31';
-  const delCurso = (asistencia || []).filter(a => a.ID_CURSO === idCurso && a.ESTADO && a.FECHA >= desde && a.FECHA <= hasta);
-  const fechasClase = [...new Set(delCurso.map(a => a.FECHA))].sort();
+  const dias=new Set(), porEstudiante=new Map();
+  for(const a of asistencia||[]) {
+    if(a.ID_CURSO!==idCurso||!a.ESTADO||!(a.FECHA>=desde&&a.FECHA<=hasta)) continue;
+    dias.add(a.FECHA);
+    if(!porEstudiante.has(a.ID_EST)) porEstudiante.set(a.ID_EST,new Map());
+    const propios=porEstudiante.get(a.ID_EST);
+    // La primera fila de un duplicado histórico sigue prevaleciendo.
+    if(!propios.has(a.FECHA)) propios.set(a.FECHA,a.ESTADO);
+  }
+  return {fechasClase:[...dias].sort(),porEstudiante};
+}
 
-  const propios = new Map();
-  delCurso.forEach(a => { if (a.ID_EST === idEst && !propios.has(a.FECHA)) propios.set(a.FECHA, a.ESTADO); });
+export function calcularAsistenciaPeriodo(asistencia,idCurso,idEst,periodo) {
+  return calcularAsistenciaIndexada(prepararIndiceAsistencia(asistencia,idCurso,periodo),idEst);
+}
+export function calcularAsistenciaIndexada(indice,idEst) {
+  const {fechasClase,porEstudiante}=indice;
+  const propios=porEstudiante.get(idEst)||new Map();
 
   let p = 0, f = 0, r = 0, l = 0;
   const fechas = [];

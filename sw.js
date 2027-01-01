@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reg-calificaciones-20261231-201730-ab1c7ce';
+const CACHE_NAME = 'reg-calificaciones-2027-fase3-rendimiento-v1';
 const ASSETS = [
   './',
   './index.html',
@@ -33,6 +33,7 @@ const ASSETS = [
   './js/boveda.js',
   './js/storage.js',
   './js/api.js',
+  './js/sync-incremental.js',
   './js/calculos.js',
   './js/sabana.js',
   './js/asistencia.js',

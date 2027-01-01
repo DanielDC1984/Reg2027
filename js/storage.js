@@ -401,11 +401,15 @@ export function obtenerDBLocal() {
   }
 }
 
+let cambiosDBLocal=0;
+export function marcaCambiosDBLocal(){return cambiosDBLocal;}
 export function guardarDBLocal(db) {
+  cambiosDBLocal++;
   escribir(KEYS_LOCAL.DB, JSON.stringify(db));
 }
 
 export function limpiarDBLocal() {
+  cambiosDBLocal++;
   borrar(KEYS_LOCAL.DB);
 }
 

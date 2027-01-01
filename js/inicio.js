@@ -1,6 +1,6 @@
 // Pantalla de Inicio: resumen del día (estudiantes en riesgo, asistencia pendiente, cambios sin sincronizar).
 // Los cálculos son funciones puras (se prueban sin pantalla); abajo está el dibujo.
-import { calcularRendimientoPeriodo, calcularAsistenciaPeriodo } from './calculos.js';
+import { calcularRendimientoPeriodo, crearMapaNotas, prepararIndiceAsistencia, calcularAsistenciaIndexada } from './calculos.js';
 import { obtenerDBLocal, obtenerColaOffline, obtenerConflictos } from './storage.js';
 import { esc, hoyLocal } from './utils.js';
 
@@ -29,13 +29,14 @@ export function periodoVigente(periodos, fechaIso) {
 }
 
 // Misma asistencia que ve el docente en el módulo de Asistencia y la familia en su boletín.
-function asistenciaDeEstudiante(db, idEst, idCurso, periodo) {
-  const a = calcularAsistenciaPeriodo(db.asistencia, idCurso, idEst, periodo);
+function asistenciaDeEstudiante(indice, idEst) {
+  const a = calcularAsistenciaIndexada(indice,idEst);
   return { total: a.totalDias, pct: a.totalDias > 0 ? a.pct : null };
 }
 
 export function calcularResumenInicio(db, fechaIso = hoyLocal()) {
   const cursos = [];
+  const mapaNotas=crearMapaNotas(db.calificaciones);
 
   db.cursos.forEach(curso => {
     const colegio = db.colegios.find(c => c.ID_COLEGIO === curso.ID_COLEGIO);
@@ -48,13 +49,14 @@ export function calcularResumenInicio(db, fechaIso = hoyLocal()) {
     const enRiesgo = [];
 
     if (periodo) {
-      const calc = calcularRendimientoPeriodo(db, curso.ID_COLEGIO, curso.ID_CURSO, periodo.ID_PERIODO);
+      const calc = calcularRendimientoPeriodo(db, curso.ID_COLEGIO, curso.ID_CURSO, periodo.ID_PERIODO,mapaNotas);
+      const indiceAsistencia=prepararIndiceAsistencia(db.asistencia,curso.ID_CURSO,periodo);
       conNotas = calc.periodoConDatos;
       if (conNotas && calc.resultadosEstudiantes.length) {
         promedio = Math.round(calc.resultadosEstudiantes.reduce((a, r) => a + r.notaFinalPeriodo, 0) / calc.resultadosEstudiantes.length);
       }
       calc.resultadosEstudiantes.forEach(r => {
-        const asis = asistenciaDeEstudiante(db, r.estudiante.ID_EST, curso.ID_CURSO, periodo);
+        const asis = asistenciaDeEstudiante(indiceAsistencia,r.estudiante.ID_EST);
         const motivos = [];
         if (conNotas && r.notaFinalPeriodo < UMBRAL_APROBACION) motivos.push('nota');
         if (asis.total >= MIN_DIAS_ASISTENCIA && asis.pct < UMBRAL_ASISTENCIA) motivos.push('asistencia');

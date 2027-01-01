@@ -1,5 +1,5 @@
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
-import { calcularAsistenciaPeriodo } from './calculos.js';
+import { prepararIndiceAsistencia, calcularAsistenciaIndexada } from './calculos.js';
 import { enviarConRespaldoOffline } from './api.js';
 import { exportarAsistenciaExcel, exportarAsistenciaPDF } from './exportadores.js';
 import { esc } from './utils.js';
@@ -134,10 +134,8 @@ export function renderizarVistaAsistencia() {
   }).join('');
 
   // 2. Consolidado combinado (Todas las llamadas del trimestre + P F R L %)
-  const registrosTrimestre = db.asistencia.filter(
-    a => a.ID_CURSO === idCur && a.FECHA >= desde && a.FECHA <= hasta && a.ESTADO
-  );
-  const fechasUnicas = [...new Set(registrosTrimestre.map(r => r.FECHA))].sort();
+  const indiceAsistencia=prepararIndiceAsistencia(db.asistencia,idCur,{FECHA_INICIO:desde,FECHA_FIN:hasta});
+  const fechasUnicas=indiceAsistencia.fechasClase;
   document.getElementById('lblDiasRegistradosRango').textContent =
     `${fechasUnicas.length} llamadas de lista en ${periodo ? periodo.NOMBRE : 'el periodo'}`;
 
@@ -156,7 +154,7 @@ export function renderizarVistaAsistencia() {
 
   tbodyHist.innerHTML = estudiantes.map((est, idx) => {
     // Mismo cálculo que usa el boletín de las familias (js/calculos.js).
-    const calc = calcularAsistenciaPeriodo(db.asistencia, idCur, est.ID_EST, { FECHA_INICIO: desde, FECHA_FIN: hasta });
+    const calc = calcularAsistenciaIndexada(indiceAsistencia,est.ID_EST);
     const { p, f, r, l } = calc;
     const estadoPorFecha = new Map(calc.fechas.map(x => [x.fecha, x.estado]));
     const celdasDias = fechasUnicas.map(fec => {
