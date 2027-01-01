@@ -103,3 +103,5 @@ body:has(#appDocente.modo-grilla-ampliada) { overflow:hidden; }
 .acciones-descarga .descarga-primaria { background:#4338ca; color:#fff; border-color:#4338ca; }
 .acciones-descarga .descarga-secundaria { background:#f8fafc; color:#1e293b; }
 .acciones-descarga :focus-visible { outline:2px solid #6366f1; outline-offset:2px; }
+
+.acciones-descarga a[aria-disabled="true"] { opacity:.65; cursor:wait; }

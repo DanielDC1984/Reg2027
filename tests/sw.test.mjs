@@ -39,14 +39,14 @@ function nuevoSW() {
   };
   mensajes = [];
   manejadores = {};
-  cliente = { postMessage: (m) => mensajes.push(m) };
+  cliente = { id:'cliente-prueba',type:'window',url:BASE,postMessage: (m) => mensajes.push(m) };
   const self = {
     location: { href: BASE + 'sw.js', origin: 'https://x.test' },
     addEventListener: (t, f) => { manejadores[t] = f; },
     skipWaiting() { self.omitido = true; },
-    clients: { claim: async () => {}, matchAll: async () => [cliente] }
+    clients: { claim: async () => {}, matchAll: async () => [cliente], get: async id => id===cliente.id?cliente:undefined }
   };
-  const ctx = { self, caches, fetch: (r) => red.fetch(r), Request, Response, URL, Promise, Map };
+  const ctx = { self, caches, fetch: (r) => red.fetch(r), Request, Response, URL, Promise, Map, Blob, MessageChannel, setTimeout, clearTimeout };
   vm.createContext(ctx);
   vm.runInContext(CODIGO, ctx);
   return { self, ctx, assets: vm.runInContext('ASSETS', ctx), nombreCache: vm.runInContext('CACHE_NAME', ctx) };
@@ -153,4 +153,50 @@ test('no intercepta envíos (POST) ni otros sitios (p. ej. Google Apps Script)',
   const ajeno = evento('https://script.google.com/macros/s/xyz/exec');
   manejadores.fetch(ajeno);
   assert.equal(ajeno._resp, null);
+});
+
+test('descarga virtual privada funciona varias veces incluso offline, para PDF y XLSX', async () => {
+  const sw=nuevoSW();await instalar(sw);red.caida=true;
+  const solicitudesPrevias=red.pedidos.length;
+  const token='a'.repeat(32),base=BASE+'__descarga_local__/cliente-prueba/'+token+'/';
+  let blob=new Blob(['%PDF-1.4'],{type:'application/pdf'}),archivo='Notas á.pdf';
+  cliente.postMessage=(m,ports)=>{
+    if(m.tipo==='descarga-pedir-v3') {
+      assert.equal(m.token,token);
+      ports[0].postMessage({blob,archivo});
+      ports[0].close();
+    }
+  };
+  const canal=new MessageChannel();
+  const id=await new Promise(resolve=>{
+    canal.port1.onmessage=e=>{canal.port1.close();resolve(e.data);};
+    manejadores.message({data:{tipo:'descarga-identificar-v3'},source:cliente,ports:[canal.port2]});
+    canal.port2.close();
+  });
+  assert.equal(id.id,cliente.id);assert.equal(id.base,BASE+'__descarga_local__/');
+  for(let i=1;i<=3;i++){
+    const r=await pedir(base+String(i).repeat(32),{mode:'navigate'});
+    assert.equal(r.resp.status,200);assert.equal(r.texto,'%PDF-1.4');
+    assert.match(r.resp.headers.get('content-disposition'),/attachment; filename=/);
+    assert.match(r.resp.headers.get('content-disposition'),/Notas%20%C3%A1.pdf/);
+    assert.match(r.resp.headers.get('cache-control'),/no-store/);
+    assert.equal(r.resp.headers.get('content-type'),'application/pdf');
+  }
+  blob=new Blob([new Uint8Array([80,75,3,4,5,6])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  archivo='Notas.xlsx';
+  const r=await pedir(base+'f'.repeat(32));
+  assert.equal(r.resp.status,200);
+  assert.equal(r.resp.headers.get('content-type'),blob.type);
+  assert.deepEqual(new Uint8Array(await r.resp.arrayBuffer()),new Uint8Array([80,75,3,4,5,6]));
+  assert.equal(red.pedidos.length,solicitudesPrevias);
+  assert.ok(!(await (await caches.open(sw.nombreCache)).match(base+'f'.repeat(32))));
+});
+test('descarga virtual inválida, sin cliente, o con tipo inesperado: no se envía a red ni se cachea',async()=>{
+  const sw=nuevoSW(); await instalar(sw);
+  const prev=red.pedidos.length, token='a'.repeat(32), intento='b'.repeat(32);
+  assert.equal((await pedir(BASE+'__descarga_local__/malo')).resp.status,404);
+  assert.equal((await pedir(BASE+'__descarga_local__/otro/'+token+'/'+intento)).resp.status,410);
+  cliente.postMessage=(m,ports)=>{ports[0].postMessage({archivo:'secreto.html',blob:new Blob(['html'],{type:'text/html'})});ports[0].close();};
+  assert.equal((await pedir(BASE+'__descarga_local__/'+cliente.id+'/'+token+'/'+intento)).resp.status,410);
+  assert.equal(red.pedidos.length,prev);
 });
