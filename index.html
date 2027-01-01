@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#1e1b4b">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Registro Pedagógico Personal</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./css/tailwind.css">
+  <link rel="stylesheet" href="./css/presentacion.css">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <!-- Librerías locales (funcionan sin internet): PDF.js, SheetJS con estilos, jsPDF + AutoTable y QR -->
   <script src="./vendor/pdf.min.js"></script>
@@ -193,17 +194,18 @@
 
       <!-- MÓDULO 1: SÁBANA DE CALIFICACIONES -->
       <section id="vistaNotas" class="vista-modulo hidden space-y-1.5">
-        <div id="barraFiltrosSabana" class="bg-white p-2 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-1.5">
-          <select id="sabanaSelectColegio" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
-          <select id="sabanaSelectCurso" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
-          <select id="sabanaSelectPeriodo" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
-          <input type="text" id="txtBuscarEstSabana" placeholder="🔍 Filtrar estudiante..."
+        <div id="barraFiltrosSabana" data-ocultar-ampliada class="bg-white p-2 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-1.5">
+          <select id="sabanaSelectColegio" aria-label="Unidad educativa" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+          <select id="sabanaSelectCurso" aria-label="Curso y área" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+          <select id="sabanaSelectPeriodo" aria-label="Periodo académico" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+          <input type="text" id="txtBuscarEstSabana" aria-label="Buscar estudiante en calificaciones" placeholder="🔍 Filtrar estudiante..."
             class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs">
         </div>
 
-        <div class="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-1.5">
+        <div id="barraHerramientasSabana" class="barra-grilla bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-1.5">
+          <p id="contextoAmpliadoSabana" class="contexto-ampliada" aria-live="polite"></p>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnToggleAsistenciaSabana" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-xs font-bold px-2.5 py-1 rounded-lg">
+            <button id="btnToggleAsistenciaSabana" aria-pressed="true" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-xs font-bold px-2.5 py-1 rounded-lg">
               👁️ Asistencia Semanal
             </button>
             <div class="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg overflow-hidden">
@@ -215,7 +217,7 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnToggleExpandirSabana" title="Expandir sábana para ver más filas"
+            <button id="btnToggleExpandirSabana" aria-pressed="false" title="Expandir sábana para ver más filas"
               class="bg-indigo-100 hover:bg-indigo-200 text-indigo-900 border border-indigo-300 text-xs font-bold px-2.5 py-1 rounded-lg">
               ⛶ Expandir
             </button>
@@ -223,13 +225,16 @@
               class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold px-2.5 py-1 rounded-lg">
               🏅 Extra
             </button>
-            <button id="btnToggleResumenSabana" class="bg-slate-800 hover:bg-slate-900 text-amber-300 text-xs font-bold px-2.5 py-1 rounded-lg">
+            <button id="btnToggleResumenSabana" aria-pressed="false" class="bg-slate-800 hover:bg-slate-900 text-amber-300 text-xs font-bold px-2.5 py-1 rounded-lg">
               📊 Resumen Anual
             </button>
-            <button id="btnToggleAuxiliarSabana" class="bg-purple-800 hover:bg-purple-900 text-purple-100 text-xs font-bold px-2.5 py-1 rounded-lg">
+            <button id="btnToggleAuxiliarSabana" aria-pressed="false" class="bg-purple-800 hover:bg-purple-900 text-purple-100 text-xs font-bold px-2.5 py-1 rounded-lg">
               🧮 Auxiliar / Rúbricas
             </button>
-            <button id="btnExportSabanaExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg">
+            <details class="grupo-exportacion" data-ocultar-ampliada>
+              <summary class="accion-secundaria">Descargar informes</summary>
+              <div class="panel-exportacion">
+                            <button id="btnExportSabanaExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg">
               📗 Excel Notas
             </button>
             <button id="btnExportSabanaPdf" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg">
@@ -239,10 +244,19 @@
               class="bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold px-2.5 py-1 rounded-lg">
               📋 Boletín Anual
             </button>
+
+                <label class="preferencia-inline">Formato de PDF de notas
+                  <select data-formato-pdf aria-label="Formato de PDF de notas"><option value="habitual">Habitual (carta)</option><option value="a3">A3 ampliado</option></select>
+                </label>
+              </div>
+            </details>
+            <label class="preferencia-inline">Vista
+              <select data-densidad-visual aria-label="Densidad de la sábana"><option value="auto">Automática</option><option value="compacta">Compacta</option><option value="comoda">Cómoda</option></select>
+            </label>
           </div>
         </div>
 
-        <div id="contenedorTablaSabana" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-148px)]"></div>
+        <div id="contenedorTablaSabana" role="region" aria-label="Tabla de calificaciones" tabindex="0" class="contenedor-grilla bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"></div>
       </section>
 
       <!-- MÓDULO 2: CONTROL DE ASISTENCIA -->
@@ -700,11 +714,11 @@
 
       <!-- MÓDULO 6: ASESORÍA DE CURSO (CENTRALIZADOR DE NOTAS) -->
       <section id="vistaAsesor" class="vista-modulo hidden space-y-2">
-        <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-          <select id="asesorSelectColegio" class="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+        <div id="barraFiltrosAsesor" class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+          <select data-ocultar-ampliada id="asesorSelectColegio" aria-label="Unidad educativa de asesoría" class="sm:col-span-3 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
 
-          <div class="sm:col-span-3 flex gap-1">
-            <select id="asesorSelectCurso" class="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
+          <div data-ocultar-ampliada class="sm:col-span-3 flex gap-1">
+            <select id="asesorSelectCurso" aria-label="Curso de asesoría" class="flex-1 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"></select>
             <button type="button" id="btnNuevoCursoAsesor" title="Crear nuevo curso de asesoría"
               class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold px-2.5 py-1.5 rounded-lg">+</button>
           </div>
@@ -732,11 +746,11 @@
             </button>
           </div>
 
-          <input type="text" id="txtBuscarEstAsesor" placeholder="🔍 Filtrar estudiante..."
+          <input data-ocultar-ampliada type="text" id="txtBuscarEstAsesor" aria-label="Buscar estudiante en asesoría" placeholder="🔍 Filtrar estudiante..."
             class="sm:col-span-2 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs">
         </div>
 
-        <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
+        <div id="barraEdicionAsesor" data-ocultar-ampliada class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
           <form id="formAreaAsesor" class="flex flex-wrap items-center gap-1.5">
             <input type="hidden" id="hdnIdAreaAsesor">
             <input type="text" id="txtNombreAreaAsesor" required placeholder="Nombre Área (ej. MATEMÁTICA)"
@@ -758,7 +772,7 @@
               + Estudiante
             </button>
             <label class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-1 rounded-lg cursor-pointer">
-              📄 PDF SIE
+              📄 Importar PDF SIE
               <input type="file" id="filePdfSieAsesor" accept="application/pdf" class="hidden">
             </label>
             <button type="button" id="btnExportAsesorPdf"
@@ -768,9 +782,19 @@
           </div>
         </div>
 
+        <div id="barraHerramientasAsesor" class="barra-grilla bg-white border border-slate-200 rounded-xl p-2 flex flex-wrap items-center gap-2">
+          <p id="contextoAmpliadoAsesor" class="contexto-ampliada" aria-live="polite"></p>
+          <button type="button" id="btnToggleExpandirAsesor" aria-pressed="false" class="bg-indigo-100 text-indigo-900 border border-indigo-300 text-xs font-bold px-2.5 py-1 rounded-lg">⛶ Expandir</button>
+          <label class="preferencia-inline">Vista
+            <select data-densidad-visual aria-label="Densidad del centralizador"><option value="auto">Automática</option><option value="compacta">Compacta</option><option value="comoda">Cómoda</option></select>
+          </label>
+          <label data-ocultar-ampliada class="preferencia-inline">Formato de PDF
+            <select data-formato-pdf aria-label="Formato de PDF centralizador"><option value="habitual">Habitual (oficio)</option><option value="a3">A3 ampliado</option></select>
+          </label>
+        </div>
         <div id="avisoAsesorIncompletos" class="hidden bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold rounded-xl px-3 py-2" role="status"></div>
-          <div id="contenedorTablaAsesor" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto max-h-[calc(100vh-215px)]"></div>
-        <div id="pieInferiorAsesor" class="pt-1"></div>
+          <div id="contenedorTablaAsesor" role="region" aria-label="Tabla centralizadora de notas" tabindex="0" class="contenedor-grilla bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto"></div>
+        <div id="pieInferiorAsesor" data-ocultar-ampliada class="pt-1"></div>
       </section>
     </main>
 

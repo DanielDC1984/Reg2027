@@ -1,3 +1,4 @@
+import { formatoPDFVisual } from './presentacion.js';
 import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { validarEntradaNota } from './validacion-notas.js';
 import { generarId, esModoPonderado } from './config.js';
@@ -13,7 +14,6 @@ let estadoSabana = {
   mostrarExtra: true,
   mostrarResumen: false,
   mostrarAuxiliar: false,
-  expandido: false,
   offsetSemanas: 0,
   busqueda: '',
   actividadesActivas: new Set()
@@ -529,11 +529,22 @@ export function actualizarTotalesFilaEnDOM(idEst) {
 }
 
 export function renderizarGrillaSabana(focoDestino = null) {
+  for (const [id, valor] of [['btnToggleAsistenciaSabana', estadoSabana.mostrarAsistencia], ['btnToggleExtraSabana', estadoSabana.mostrarExtra],
+    ['btnToggleResumenSabana', estadoSabana.mostrarResumen], ['btnToggleAuxiliarSabana', estadoSabana.mostrarAuxiliar]]) {
+    document.getElementById(id)?.setAttribute?.('aria-pressed', String(valor));
+  }
   const db = obtenerDBLocal();
   const idCol = document.getElementById('sabanaSelectColegio').value;
   const idCur = document.getElementById('sabanaSelectCurso').value;
   const idPer = document.getElementById('sabanaSelectPeriodo').value;
   const contenedor = document.getElementById('contenedorTablaSabana');
+  const contexto = document.getElementById('contextoAmpliadoSabana');
+  if (contexto) {
+    const c = db.cursos.find(c=>c.ID_CURSO===idCur);
+    const p = db.periodos.find(p=>p.ID_PERIODO===idPer);
+    const u = db.colegios.find(c=>c.ID_COLEGIO===idCol);
+    contexto.textContent = [u?.NOMBRE,c?.CURSO,c?.AREA,p?.NOMBRE].filter(Boolean).join(' · ') || 'Seleccione curso y periodo';
+  }
 
   if (!idCol || !idCur || !idPer) {
     contenedor.innerHTML = '<p class="p-8 text-center text-xs text-slate-400">Seleccione Unidad Educativa, Curso y Periodo.</p>';
@@ -589,8 +600,8 @@ export function renderizarGrillaSabana(focoDestino = null) {
   }
 
   let thGrupos = `
-    <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center w-8 border-r border-slate-700 uppercase">#</th>
-    <th rowspan="2" class="sticky left-8 z-20 bg-slate-900 text-white py-1.5 px-3 text-left min-w-[200px] border-r border-slate-700 uppercase">ESTUDIANTE</th>
+    <th rowspan="2" class="grilla-numero sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center w-8 border-r border-slate-700 uppercase">#</th>
+    <th rowspan="2" class="grilla-nombre sticky left-8 z-20 bg-slate-900 text-white py-1.5 px-3 text-left min-w-[200px] border-r border-slate-700 uppercase">ESTUDIANTE</th>
   `;
 
   let thSubcolumnas = '';
@@ -748,8 +759,8 @@ export function renderizarGrillaSabana(focoDestino = null) {
     const est = res.estudiante;
     let colIdx = 0;
     let celdas = `
-      <td class="sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200 select-none">${rowIdx + 1}</td>
-      <td class="sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap select-none">${esc(mayus(est.APELLIDOS_NOMBRES))}</td>
+      <td class="grilla-numero sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200 select-none">${rowIdx + 1}</td>
+      <td class="grilla-nombre sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap select-none"><span>${esc(mayus(est.APELLIDOS_NOMBRES))}</span></td>
     `;
 
     // Celdas Asistencia Semanal
@@ -782,7 +793,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         const clsNota = claseNotaMenor51Porciento(val, maxPermitido);
         celdas += `
           <td class="p-0 text-center border-r border-slate-200 min-w-[54px]">
-            <input type="number" min="0" max="${maxPermitido}" step="1"
+            <input type="number" inputmode="numeric" aria-label="${esc(est.APELLIDOS_NOMBRES)} — ${esc(act.TITULO)}" min="0" max="${maxPermitido}" step="1"
               data-nota-est="${esc(est.ID_EST)}" data-nota-act="${esc(act.ID_ACT)}"
               data-row="${rowIdx}" data-col="${cActual}" data-max="${maxPermitido}"
               value="${val !== undefined ? val : ''}"
@@ -802,7 +813,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
         const cActual = colIdx++;
         celdas += `
           <td class="p-0 text-center border-r border-amber-200 bg-amber-50/20 min-w-[54px]">
-            <input type="number" min="0" max="100" step="1"
+            <input type="number" inputmode="numeric" aria-label="${esc(est.APELLIDOS_NOMBRES)} — ${esc(act.TITULO)}" min="0" max="100" step="1"
               data-nota-est="${esc(est.ID_EST)}" data-nota-act="${esc(act.ID_ACT)}"
               data-row="${rowIdx}" data-col="${cActual}" data-max="100"
               value="${val !== undefined ? val : ''}"
@@ -847,7 +858,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
             const cActual = colIdx++;
             celdas += `
               <td class="p-0 text-center border-r border-purple-200 bg-purple-50/15 min-w-[54px]">
-                <input type="number" min="0" max="100" step="any"
+                <input type="number" inputmode="decimal" aria-label="${esc(est.APELLIDOS_NOMBRES)} — ${esc(sub.titulo || sub.id)}" min="0" max="100" step="any"
                   data-aux-est="${esc(est.ID_EST)}" data-aux-sub="${esc(sub.id)}"
                   data-row="${rowIdx}" data-col="${cActual}" data-max="100"
                   value="${val !== undefined ? val : ''}"
@@ -867,7 +878,7 @@ export function renderizarGrillaSabana(focoDestino = null) {
   }).join('');
 
   contenedor.innerHTML = `
-    <table class="w-full text-xs border-collapse">
+    <table class="grilla-pedagogica w-full text-xs border-collapse">
       <thead class="sticky top-0 z-20 shadow-xs">
         <tr>${thGrupos}</tr>
         <tr>${thSubcolumnas}</tr>
@@ -887,29 +898,6 @@ export function renderizarGrillaSabana(focoDestino = null) {
   }
 }
 
-function aplicarModoExpandidoSabana() {
-  const header = document.getElementById('headerPrincipalDocente');
-  const barraFiltros = document.getElementById('barraFiltrosSabana');
-  const banner = document.getElementById('bannerAlertaPeriodo');
-  const tabla = document.getElementById('contenedorTablaSabana');
-  const btnExpandir = document.getElementById('btnToggleExpandirSabana');
-
-  if (estadoSabana.expandido) {
-    header?.classList.add('hidden');
-    barraFiltros?.classList.add('hidden');
-    banner?.classList.add('hidden');
-    tabla.classList.remove('max-h-[calc(100vh-148px)]');
-    tabla.classList.add('max-h-[calc(100vh-54px)]');
-    if (btnExpandir) btnExpandir.textContent = '🗗 Normal';
-  } else {
-    header?.classList.remove('hidden');
-    barraFiltros?.classList.remove('hidden');
-    tabla.classList.remove('max-h-[calc(100vh-54px)]');
-    tabla.classList.add('max-h-[calc(100vh-148px)]');
-    if (btnExpandir) btnExpandir.textContent = '⛶ Expandir';
-  }
-}
-
 function asignarEventosSabana() {
   document.getElementById('sabanaSelectColegio').addEventListener('change', actualizarSelectoresDependientesSabana);
   document.getElementById('sabanaSelectCurso').addEventListener('change', () => renderizarGrillaSabana());
@@ -918,11 +906,6 @@ function asignarEventosSabana() {
   document.getElementById('txtBuscarEstSabana').addEventListener('input', (e) => {
     estadoSabana.busqueda = e.target.value;
     renderizarGrillaSabana();
-  });
-
-  document.getElementById('btnToggleExpandirSabana')?.addEventListener('click', () => {
-    estadoSabana.expandido = !estadoSabana.expandido;
-    aplicarModoExpandidoSabana();
   });
 
   document.getElementById('btnToggleAsistenciaSabana').addEventListener('click', () => {
@@ -971,7 +954,7 @@ function asignarEventosSabana() {
     const idCol = document.getElementById('sabanaSelectColegio').value;
     const idCur = document.getElementById('sabanaSelectCurso').value;
     const idPer = document.getElementById('sabanaSelectPeriodo').value;
-    exportarSabanaPDF(obtenerDBLocal(), idCol, idCur, idPer);
+    exportarSabanaPDF(obtenerDBLocal(), idCol, idCur, idPer, { formato: formatoPDFVisual() });
   });
 
   document.getElementById('btnExportBoletinAnualPdf')?.addEventListener('click', () => {

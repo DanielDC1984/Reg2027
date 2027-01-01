@@ -55,7 +55,16 @@ export function marcarBarraInferior(objetivo) {
     b.classList.toggle('text-indigo-700', activo);
     b.classList.toggle('bg-indigo-50', activo);
     b.classList.toggle('text-slate-500', !activo);
-    if (activo) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (activo) {
+      b.setAttribute('aria-current', 'page');
+      // En teléfonos estrechos, desplazar solamente la barra horizontal, no la página.
+      const barra = b.parentElement;
+      if (barra && barra.clientWidth && barra.scrollWidth > barra.clientWidth) {
+        const r = b.getBoundingClientRect(), caja = barra.getBoundingClientRect();
+        if (r.left < caja.left) barra.scrollLeft += r.left - caja.left;
+        else if (r.right > caja.right) barra.scrollLeft += r.right - caja.right;
+      }
+    } else b.removeAttribute('aria-current');
   });
 }
 

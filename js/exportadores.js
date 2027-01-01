@@ -47,76 +47,69 @@ function expandirAnioEscolaridad(cursoStr) {
   return limpio;
 }
 
-function dibujarBannerInstitucionalPDF(doc, tituloReporte, colegio, curso, periodo, docente, marginX, anchoUtilTabla) {
+// Encabezado que se ajusta al texto completo y se repite en cada página de la tabla.
+function crearBannerInstitucionalPDF(doc, tituloReporte, colegio, curso, periodo, docente, marginX, anchoUtilTabla) {
   const pageWidth = doc.internal.pageSize.getWidth();
-  const nombreColegio = textoMayus(colegio.NOMBRE);
-
-  doc.setFillColor(241, 245, 249);
-  doc.setDrawColor(100, 116, 139);
-  doc.roundedRect(marginX, 6, anchoUtilTabla, 15, 1.8, 1.8, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(15, 23, 42);
-  doc.text(tituloReporte, pageWidth / 2, 10.8, { align: 'center' });
-  dibujarLogoPDF(doc, marginX + 2, 6.9, 5.4, 16);
-
-  const capsulas = [
-    { k: 'U.E.:', v: nombreColegio },
-    { k: 'Docente:', v: docente },
-    { k: 'Curso:', v: String(curso.CURSO ?? '') },
-    { k: 'Materia:', v: String(curso.AREA ?? '') },
-    { k: 'Periodo:', v: String(periodo.NOMBRE ?? '') },
-    { k: 'Gestión:', v: String(colegio.GESTION ?? '') }
+  const top = 6, gap = 2, padding = 2, tituloY = 11.1;
+  const anchoCelda = (anchoUtilTabla - 2 * padding - 2 * gap) / 3;
+  const fontMeta = 7.2;
+  const datos = [
+    ['U.E.', textoMayus(colegio.NOMBRE)], ['Docente', docente], ['Curso', curso.CURSO],
+    ['Materia', curso.AREA], ['Periodo', periodo.NOMBRE], ['Gestión', colegio.GESTION]
   ];
-
-  let fontCaps = 6.2;
-  doc.setFontSize(fontCaps);
-  let gapCaps = 1.6;
-  let anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 3.2);
-  let totalAnchoCaps = anchosCaps.reduce((a, b) => a + b, 0) + gapCaps * (capsulas.length - 1);
-
-  if (totalAnchoCaps > anchoUtilTabla - 4) {
-    fontCaps = 5.4;
-    gapCaps = 1.2;
-    doc.setFontSize(fontCaps);
-    anchosCaps = capsulas.map(c => doc.getTextWidth(`${c.k} ${c.v}`) + 2.6);
-    totalAnchoCaps = anchosCaps.reduce((a, b) => a + b, 0) + gapCaps * (capsulas.length - 1);
-  }
-
-  let cursorX = (pageWidth - totalAnchoCaps) / 2;
-  const capY = 13.6;
-
-  capsulas.forEach((cap, idx) => {
-    const w = anchosCaps[idx];
-    const padInterno = fontCaps < 6 ? 1.3 : 1.6;
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(148, 163, 184);
-    doc.roundedRect(cursorX, capY, w, 4.8, 1.2, 1.2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    const wKey = doc.getTextWidth(cap.k + ' ');
-    doc.text(cap.k, cursorX + padInterno, capY + 3.3);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(30, 41, 59);
-    doc.text(cap.v, cursorX + padInterno + wKey, capY + 3.3);
-
-    cursorX += w + gapCaps;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(fontMeta);
+  const filas = [datos.slice(0,3), datos.slice(3)].map(f => {
+    const celdas = f.map(([k,v]) => doc.splitTextToSize(`${k}: ${String(v ?? '')}`, anchoCelda - 3));
+    const alto = Math.max(...celdas.map(lines => lines.length)) * 3.2 + 2.4;
+    return { celdas, alto };
   });
+  const altoTotal = 9 + filas.reduce((sum,f)=>sum+f.alto,0) + gap + padding;
+  const startY = top + altoTotal + 3;
+  const dibujar = () => {
+    doc.saveGraphicsState();
+    doc.setFillColor(241,245,249);
+    doc.setDrawColor(100,116,139);
+    doc.setLineWidth(0.2);
+    doc.roundedRect(marginX,top,anchoUtilTabla,altoTotal,1.8,1.8,'FD');
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(11);
+    doc.setTextColor(15,23,42);
+    doc.text(tituloReporte,pageWidth/2,tituloY,{align:'center'});
+    dibujarLogoPDF(doc,marginX+2,top+1,5.4,16);
+    let y = top + 9;
+    filas.forEach(({celdas,alto})=>{
+      celdas.forEach((lineas,i)=>{
+        const x=marginX+padding+i*(anchoCelda+gap);
+        doc.setFillColor(255,255,255);
+        doc.setDrawColor(203,213,225);
+        doc.roundedRect(x,y,anchoCelda,alto,1,1,'FD');
+        doc.setFont('helvetica','normal');
+        doc.setFontSize(fontMeta);
+        doc.setTextColor(30,41,59);
+        lineas.forEach((linea,j)=>doc.text(linea,x+1.5,y+3.2+j*3.2));
+      });
+      y += alto + gap;
+    });
+    doc.restoreGraphicsState();
+  };
+  return { startY, dibujar };
 }
 
-function dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla) {
+function dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla, encabezado) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
   let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY : 40;
-  const alturaBloqueFirmas = 22;
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(7.2);
+  const lineasDocente = doc.splitTextToSize(String(docente ?? ''), 68);
+  const alturaBloqueFirmas = 22 + Math.max(0,lineasDocente.length-1)*3.2;
 
   if (finalY + alturaBloqueFirmas > pageHeight - marginBottom) {
     doc.addPage();
-    finalY = 18;
+    encabezado?.dibujar();
+    finalY = encabezado?.startY ?? 18;
   }
 
   const firmaY = finalY + 14;
@@ -131,11 +124,11 @@ function dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBott
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
   doc.setTextColor(15, 23, 42);
-  doc.text(docente, centroIzq, firmaY + 3.6, { align: 'center' });
+  lineasDocente.forEach((linea,i)=>doc.text(linea, centroIzq, firmaY+3.6+i*3.2, {align:'center'}));
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('FIRMA DEL DOCENTE', centroIzq, firmaY + 6.8, { align: 'center' });
+  doc.text('FIRMA DEL DOCENTE', centroIzq, firmaY + 6.8 + Math.max(0,lineasDocente.length-1)*3.2, { align: 'center' });
 
   doc.line(centroDer - anchoLineaFirma / 2, firmaY, centroDer + anchoLineaFirma / 2, firmaY);
   doc.setFont('helvetica', 'bold');
@@ -208,7 +201,7 @@ function construirEstructuraCentral(db, idCol, idCur, idPer) {
 // ============================================================================
 // 1. EXPORTAR PDF — REGISTRO CENTRAL DE CALIFICACIONES
 // ============================================================================
-export function exportarSabanaPDF(db, idCol, idCur, idPer) {
+export function exportarSabanaPDF(db, idCol, idCur, idPer, { formato = 'habitual' } = {}) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
   const { colegio, curso, periodo, calculo, grupos } = construirEstructuraCentral(db, idCol, idCur, idPer);
   if (!colegio || !curso || !periodo) return alert('Seleccione Colegio, Curso y Periodo.');
@@ -216,13 +209,14 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   const docente = obtenerNombreDocente();
   const fechaHoraExport = obtenerFechaHoraExportacion();
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const ampliado = formato === 'a3';
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: ampliado ? 'a3' : 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 7;
   const marginBottom = 13;
   const anchoUtilTabla = pageWidth - marginX * 2;
 
-  dibujarBannerInstitucionalPDF(
+  const encabezado = crearBannerInstitucionalPDF(
     doc,
     'REGISTRO CENTRAL DE CALIFICACIONES',
     colegio,
@@ -233,7 +227,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     anchoUtilTabla
   );
 
-  const fontSizeVertical = 4.6;
+  const fontSizeVertical = ampliado ? 5.3 : 4.6;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(fontSizeVertical);
 
@@ -249,7 +243,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
 
   const altoFilaDim = 4.2;
   const altoFilaEscala = 3.5;
-  const altoFilaActividad = Math.min(34, Math.max(22, Math.ceil(maxLenTexto * 0.38)));
+  const altoFilaActividad = Math.min(ampliado ? 42 : 34, Math.max(22, Math.ceil(maxLenTexto * (ampliado ? 0.44 : 0.38))));
   const altoColumnaCompleta = altoFilaDim + altoFilaActividad + altoFilaEscala;
 
   const filaHead1 = [
@@ -445,14 +439,15 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
   });
 
   doc.autoTable({
-    startY: 22.8,
-    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    startY: encabezado.startY,
+    margin: { top: encabezado.startY, left: marginX, right: marginX, bottom: marginBottom },
+    willDrawPage: encabezado.dibujar,
     tableWidth: anchoUtilTabla,
     head: [filaHead1, filaHead2, filaHead3],
     body: bodyRows,
     theme: 'grid',
     styles: {
-      fontSize: 6.6,
+      fontSize: ampliado ? 7.5 : 6.6,
       cellPadding: { top: 0.75, bottom: 0.75, left: 0.4, right: 0.4 },
       lineColor: [71, 85, 105],
       lineWidth: 0.2,
@@ -485,7 +480,7 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
       doc.setTextColor(...meta.textColor);
 
       const maxAltoTexto = cell.height - 2;
-      const lineSpacing = 1.85;
+      const lineSpacing = ampliado ? 2.1 : 1.85;
       const maxLineasPermitidas = Math.max(1, Math.floor((cell.width - 1) / lineSpacing));
       const lineas = doc.splitTextToSize(meta.verticalText, maxAltoTexto).slice(0, maxLineasPermitidas);
       const anchoBloque = (lineas.length - 1) * lineSpacing;
@@ -500,8 +495,8 @@ export function exportarSabanaPDF(db, idCol, idCur, idPer) {
     }
   });
 
-  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla);
-  doc.save(`Registro_Central_${curso.CURSO}_${periodo.NOMBRE}.pdf`);
+  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla, encabezado);
+  doc.save(`Registro_Central_${curso.CURSO}_${periodo.NOMBRE}${ampliado ? '_A3' : ''}.pdf`);
 }
 
 // ============================================================================
@@ -1076,7 +1071,7 @@ export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
   const marginBottom = 13;
   const anchoUtilTabla = pageWidth - marginX * 2;
 
-  dibujarBannerInstitucionalPDF(
+  const encabezado = crearBannerInstitucionalPDF(
     doc,
     'REGISTRO CENTRAL DE ASISTENCIA',
     colegio,
@@ -1212,8 +1207,9 @@ export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
   });
 
   doc.autoTable({
-    startY: 22.8,
-    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    startY: encabezado.startY,
+    margin: { top: encabezado.startY, left: marginX, right: marginX, bottom: marginBottom },
+    willDrawPage: encabezado.dibujar,
     tableWidth: anchoUtilTabla,
     head: [filaHead1, filaHead2],
     body: bodyRows,
@@ -1252,7 +1248,7 @@ export function exportarAsistenciaPDF(db, idCol, idCur, idPer) {
     }
   });
 
-  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla);
+  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoUtilTabla, encabezado);
   doc.save(`Asistencia_${curso.CURSO}_${periodo.NOMBRE}.pdf`);
 }
 
@@ -1518,7 +1514,7 @@ export function exportarFichaEstudiantePDF(db, idCol, idCur, idEst) {
 // ============================================================================
 // 6. EXPORTAR PDF — CENTRALIZADOR DE NOTAS (MÓDULO ASESORÍA)
 // ============================================================================
-export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, datos }) {
+export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, datos, formato = 'habitual' }) {
   if (!window.jspdf) return alert('Librería jsPDF no disponible.');
   const colegio = db.colegios.find(c => c.ID_COLEGIO === idCol);
   const curso = db.cursos.find(c => c.ID_CURSO === idCur);
@@ -1532,10 +1528,11 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   const gestion = textoMayus(colegio.GESTION || new Date().getFullYear());
   const { jsPDF } = window.jspdf;
 
+  const ampliado = formato === 'a3';
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: [330, 216]
+    format: ampliado ? 'a3' : [330, 216]
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -1547,7 +1544,7 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     ? 'ANUAL'
     : 'CENTRALIZADOR';
 
-  dibujarBannerInstitucionalPDF(
+  const encabezado = crearBannerInstitucionalPDF(
     doc,
     'CENTRALIZADOR DE NOTAS',
     colegio,
@@ -1702,14 +1699,15 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
   }
 
   const inicioIndicesVerticales = 2 + areas.length * colsArea.length;
-  const startYTabla = 22.8;
+  const startYTabla = encabezado.startY;
   const cantFilas = body.length;
   const padV = cantFilas > 35 ? 0.45 : 0.7;
-  const fontBody = totalColsNotas > 55 ? 4.8 : (totalColsNotas > 40 ? 5.4 : 6.2);
+  const fontBody = (totalColsNotas > 55 ? 4.8 : (totalColsNotas > 40 ? 5.4 : 6.2)) + (ampliado ? 1 : 0);
 
   doc.autoTable({
     startY: startYTabla,
-    margin: { left: marginX, right: marginX, bottom: marginBottom },
+    margin: { top: startYTabla, left: marginX, right: marginX, bottom: marginBottom },
+    willDrawPage: encabezado.dibujar,
     tableWidth: anchoTotalHoja,
     head: [head1, head2],
     body,
@@ -1761,6 +1759,6 @@ export function exportarCentralizadorAsesorPDF(db, idCol, idCur, { colsArea, dat
     }
   }
 
-  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoTotalHoja);
-  doc.save(`Centralizador_${textoMayus(curso.CURSO).replace(/\s+/g, '_')}_${gestion}.pdf`);
+  dibujarFirmasYPiePDF(doc, docente, fechaHoraExport, marginX, marginBottom, anchoTotalHoja, encabezado);
+  doc.save(`Centralizador_${textoMayus(curso.CURSO).replace(/\s+/g, '_')}_${gestion}${ampliado ? '_A3' : ''}.pdf`);
 }

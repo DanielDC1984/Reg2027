@@ -1,0 +1,94 @@
+/* Fase 5B. Capa independiente de Tailwind (se conserva en cada recompilación). */
+#appDocente { --acento: #4338ca; --num-grilla: 32px; --nombre-grilla: 228px; --alto-celda: 28px; --letra-celda: 12px; --nota-grilla: 54px; min-width:0; }
+#appDocente[data-densidad="comoda"] { --alto-celda: 40px; --letra-celda: 14px; --nombre-grilla: 246px; --nota-grilla: 62px; }
+#appDocente[data-densidad="compacta"] { --alto-celda: 25px; --letra-celda: 11px; }
+#appDocente .vista-modulo, #mainContenedorDocente, #appDocente .grid > *, #appDocente .flex > select { min-width: 0; }
+#appDocente select, #appDocente input:not([type="checkbox"]):not([type="radio"]) { max-width: 100%; }
+#appDocente select { text-overflow: ellipsis; }
+#barraFiltrosSabana select, #barraFiltrosSabana input { width:100%; }
+#appDocente button:focus-visible, #appDocente summary:focus-visible, #appDocente select:focus-visible, .contenedor-grilla:focus-visible {
+  outline: 2px solid #6366f1; outline-offset: 2px;
+}
+#sidebarMenu { max-width: 90vw; height: 100dvh; overflow-y:auto; padding-bottom: env(safe-area-inset-bottom, 0px); }
+#headerPrincipalDocente { padding-top:env(safe-area-inset-top, 0px); }
+#headerPrincipalDocente > div > div { min-width: 0; }
+#tituloModuloActivo { line-height:1.2; overflow-wrap:anywhere; }
+#badgeConexion { white-space: normal; line-height:1.25; }
+#barraInferior > div { display:grid; grid-template-columns:repeat(7,minmax(62px,1fr)); overflow-x:auto; scrollbar-width:none; }
+#barraInferior > div::-webkit-scrollbar { display:none; }
+#barraInferior button { white-space:nowrap; min-width:62px; }
+#barraInferior button[aria-current="page"] { box-shadow: inset 0 3px var(--acento); }
+#appDocente .barra-grilla { align-items:center; }
+.barra-grilla button, .accion-secundaria { min-height: 32px; }
+.barra-grilla button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #818cf8; }
+.barra-grilla button[aria-pressed="false"]:not(#btnToggleExpandirSabana):not(#btnToggleExpandirAsesor) { opacity:.8; }
+.preferencia-inline { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#475569; }
+.preferencia-inline select { font:inherit; padding:5px 6px; background:white; border:1px solid #cbd5e1; border-radius:7px; color:#1e293b; min-height:32px; }
+.grupo-exportacion { position:relative; }
+.accion-secundaria { cursor:pointer; display:flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; font-size:12px; font-weight:700; color:#1e293b; list-style:none; }
+.accion-secundaria::-webkit-details-marker { display:none; }
+.accion-secundaria::after { content:"▾"; color:#64748b; }
+.grupo-exportacion[open] .accion-secundaria::after { content:"▴"; }
+.panel-exportacion { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; margin-top:4px; }
+.contenedor-grilla { overflow:auto; max-height:var(--alto-grilla, calc(100vh - 180px)); overscroll-behavior:contain; min-width:0; width:100%; scrollbar-color:#94a3b8 #f1f5f9; }
+.grilla-pedagogica { width:max-content; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums; }
+.grilla-pedagogica .grilla-numero { width:var(--num-grilla); min-width:var(--num-grilla); max-width:var(--num-grilla); padding-inline:3px; left:0; }
+.grilla-pedagogica .grilla-nombre { width:var(--nombre-grilla); min-width:var(--nombre-grilla); max-width:var(--nombre-grilla); left:var(--num-grilla); padding-inline:7px; white-space:normal; overflow-wrap:anywhere; box-shadow:2px 0 3px #0f172a18; }
+.grilla-pedagogica .grilla-nombre > span { display:block; width:calc(var(--nombre-grilla) - 15px); white-space:normal; line-height:1.2; overflow-wrap:anywhere; }
+.grilla-pedagogica th { border-bottom:1px solid #94a3b8; }
+.grilla-pedagogica tbody td { border-bottom:1px solid #e2e8f0; height:var(--alto-celda); }
+.grilla-pedagogica tbody tr:nth-child(even) .grilla-nombre,
+.grilla-pedagogica tbody tr:nth-child(even) .grilla-numero { background:#f8fafc; }
+.grilla-pedagogica tbody tr:focus-within .grilla-nombre,
+.grilla-pedagogica tbody tr:focus-within .grilla-numero { background:#e0e7ff; color:#312e81; }
+.grilla-pedagogica .celda-nota-excel, .grilla-pedagogica .celda-nota-asesor { height:var(--alto-celda); width:var(--nota-grilla); max-width:var(--nota-grilla); min-width:44px; font-size:var(--letra-celda); font-variant-numeric:tabular-nums; appearance:textfield; }
+.grilla-pedagogica input[type=number]::-webkit-inner-spin-button,
+.grilla-pedagogica input[type=number]::-webkit-outer-spin-button { appearance:none; margin:0; }
+.grilla-pedagogica .celda-nota-excel:focus, .grilla-pedagogica .celda-nota-asesor:focus { background:#eef2ff; box-shadow:inset 0 0 0 2px #4f46e5; outline:none; }
+.grilla-pedagogica td:has(>input:focus) { background:#eef2ff; }
+/* Ampliar sin alterar el encabezado global; salida y ajustes siempre accesibles. */
+#appDocente.modo-grilla-ampliada #headerPrincipalDocente,
+#appDocente.modo-grilla-ampliada #barraInferior,
+#appDocente.modo-grilla-ampliada #bannerAlertaPeriodo { visibility:hidden; }
+body:has(#appDocente.modo-grilla-ampliada) { overflow:hidden; }
+.contexto-ampliada { display:none; }
+.vista-modulo.grilla-ampliada .contexto-ampliada { display:block; width:100%; font-size:12px; font-weight:700; color:#312e81; overflow-wrap:anywhere; }
+.vista-modulo.grilla-ampliada:not(.hidden) { position:fixed; inset:0; z-index:35; background:#f1f5f9; display:flex; flex-direction:column; gap:6px; margin:0!important; max-width:none; width:100%; height:100vh; height:var(--alto-viewport, 100dvh); overflow:auto; padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); }
+.vista-modulo.grilla-ampliada > * { margin:0!important; flex-shrink:0; }
+.vista-modulo.grilla-ampliada [data-ocultar-ampliada] { display:none!important; }
+.vista-modulo.grilla-ampliada #barraFiltrosAsesor { display:flex; }
+.vista-modulo.grilla-ampliada .barra-grilla { position:sticky; top:0; z-index:25; }
+.vista-modulo.grilla-ampliada .contenedor-grilla { flex:1 1 auto; min-height:160px; max-height:none; }
+@media (max-width: 1023px) {
+  #mainContenedorDocente { padding-bottom:calc(76px + env(safe-area-inset-bottom,0px)); }
+  #appDocente { --nombre-grilla: 184px; }
+  #appDocente[data-densidad="comoda"] { --nombre-grilla:184px; }
+}
+@media (max-width: 639px) {
+  #appDocente { --num-grilla:28px; --nombre-grilla:clamp(104px, 34vw, 166px); --alto-celda:38px; --letra-celda:16px; --nota-grilla:58px; }
+  #appDocente[data-densidad="comoda"] { --nombre-grilla:clamp(104px,34vw,166px); --alto-celda:44px; --letra-celda:16px; }
+  #appDocente[data-densidad="compacta"] { --alto-celda:28px; --letra-celda:12px; --nota-grilla:54px; }
+  #headerPrincipalDocente > div { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+  #headerPrincipalDocente > div > div:first-child { flex:1 1 100%; }
+  #headerPrincipalDocente > div > div:last-child { flex:1 1 100%; justify-content:space-between; padding-left:38px; }
+  #headerPrincipalDocente button { min-height:32px; }
+  #barraFiltrosSabana, #barraFiltrosAsesor { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #barraFiltrosAsesor > :nth-child(3), #barraFiltrosAsesor > :nth-child(4) { grid-column:1/-1; }
+  #barraFiltrosAsesor #asesorSelectCurso { width:0; flex:1 1 0%; }
+  #barraFiltrosAsesor label { min-height:32px; padding-inline:4px; }
+  #formAreaAsesor { width:100%; }
+  #formAreaAsesor #txtNombreAreaAsesor { flex:1; min-width:110px; }
+  #formAreaAsesor #txtSiglaAreaAsesor { width:80px; }
+  .barra-grilla button,.accion-secundaria,.preferencia-inline select,#barraEdicionAsesor button,#barraEdicionAsesor label { min-height:38px; }
+  #barraEdicionAsesor label { display:inline-flex; align-items:center; }
+  #appDocente #tbodyPaseAsistencia button { min-width:32px; min-height:36px; }
+  .contenedor-grilla { max-height:var(--alto-grilla, 52vh); }
+  .grilla-pedagogica tbody .grilla-nombre { font-size:11px; padding-inline:5px; }
+  .grilla-pedagogica .grilla-nombre > span { width:calc(var(--nombre-grilla) - 12px); }
+  /* Botones de encabezados son pequeños por naturaleza; separación y altura táctil. */
+  .grilla-pedagogica thead button { min-width:17px; min-height:23px; }
+  .grilla-pedagogica td button[data-asis-est] { min-height:32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #appDocente *, #appDocente *::before, #appDocente *::after { scroll-behavior:auto!important; transition-duration:0.01ms!important; }
+}

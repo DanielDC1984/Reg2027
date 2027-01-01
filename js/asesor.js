@@ -1,3 +1,4 @@
+import { formatoPDFVisual } from './presentacion.js';
 import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { generarId } from './config.js';
 import { obtenerDBLocal, guardarDBLocal } from './storage.js';
@@ -158,6 +159,12 @@ function actualizarAvisoIncompletos(datos) {
 function renderizarGrillaAsesor(db, idCol, idCur) {
   const cont = document.getElementById('contenedorTablaAsesor');
   if (!cont) return;
+  const contexto = document.getElementById('contextoAmpliadoAsesor');
+  if (contexto) {
+    const c = db.cursos.find(c=>c.ID_CURSO===idCur);
+    const u = db.colegios.find(c=>c.ID_COLEGIO===idCol);
+    contexto.textContent = [u?.NOMBRE,c?.CURSO,c?.AREA].filter(Boolean).join(' · ') || 'Seleccione curso de asesoría';
+  }
 
   if (!idCol || !idCur) {
     cont.innerHTML = '<p class="p-8 text-center text-xs text-slate-400">Seleccione o cree un curso de asesoría.</p>';
@@ -172,8 +179,8 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
   const cfgP = datos.config;
 
   let th1 = `
-    <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center border-r border-slate-700 w-8">N°</th>
-    <th rowspan="2" class="sticky left-8 z-20 bg-slate-900 text-white py-1.5 px-3 text-left border-r border-slate-700 min-w-[205px]">APELLIDOS Y NOMBRES</th>
+    <th rowspan="2" class="grilla-numero sticky left-0 z-20 bg-slate-900 text-white py-1.5 px-2 text-center border-r border-slate-700 w-8">N°</th>
+    <th rowspan="2" class="grilla-nombre sticky left-8 z-20 bg-slate-900 text-white py-1.5 px-3 text-left border-r border-slate-700 min-w-[205px]">APELLIDOS Y NOMBRES</th>
   `;
   let th2 = '';
 
@@ -226,8 +233,8 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
     const est = f.estudiante;
     let cIdx = 0;
     let celdas = `
-      <td class="sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200">${rIdx + 1}</td>
-      <td class="sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap">${esc(mayus(est.APELLIDOS_NOMBRES))}</td>
+      <td class="grilla-numero sticky left-0 z-10 bg-white py-0.5 px-2 text-center text-slate-400 font-mono border-r border-slate-200">${rIdx + 1}</td>
+      <td class="grilla-nombre sticky left-8 z-10 bg-white py-0.5 px-3 font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap"><span>${esc(mayus(est.APELLIDOS_NOMBRES))}</span></td>
     `;
 
     areas.forEach(area => {
@@ -240,7 +247,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
           const val = reg[c];
           celdas += `
             <td class="p-0 text-center border-r border-slate-200 min-w-[50px]">
-              <input type="text" inputmode="decimal" autocomplete="off"
+              <input type="text" inputmode="decimal" autocomplete="off" aria-label="${esc(est.APELLIDOS_NOMBRES)} — ${esc(area.NOMBRE)} ${esc(etiquetaResumenPeriodo(c,cfgP))}"
                 data-asesor-est="${esc(est.ID_EST)}"
                 data-asesor-area="${esc(area.ID_AREA_ASESOR)}"
                 data-asesor-trim="${c}"
@@ -289,7 +296,7 @@ function renderizarGrillaAsesor(db, idCol, idCur) {
 
   const totalColumnas = 2 + (areas.length + 2) * colsArea.length;
   cont.innerHTML = `
-    <table class="w-full text-xs border-collapse">
+    <table class="grilla-pedagogica w-full text-xs border-collapse">
       <thead class="sticky top-0 z-20 shadow-xs">
         <tr>${th1}</tr>
         <tr>${th2}</tr>
@@ -775,7 +782,7 @@ function asignarEventosAsesor() {
 
     exportarCentralizadorAsesorPDF(db, idCol, idCur, {
       colsArea: obtenerColsAreaSeleccionadas(datos),
-      datos
+      datos, formato: formatoPDFVisual()
     });
   });
 

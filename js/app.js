@@ -1,3 +1,4 @@
+import { configurarPresentacion, cerrarVistaAmpliada } from './presentacion.js';
 import { crearGestorVistas } from './gestor-vistas.js';
 import { resumirEstadoSync } from './estado-sync.js';
 import {
@@ -185,6 +186,7 @@ function configurarMenuLateral() {
 
   // Una sola función muestra el módulo, sin importar desde dónde se toque (menú o barra inferior).
   const activarVista = (target) => {
+    cerrarVistaAmpliada();
     const btn = Array.from(botones).find(b => b.dataset.tab === target);
     botones.forEach(b => {
       b.classList.remove('bg-indigo-600', 'text-white', 'shadow-sm');
@@ -452,6 +454,7 @@ async function arrancar() {
 
 function inicializarInterfazDocente() {
   configurarMenuLateral();
+  configurarPresentacion();
   document.getElementById('btnSincronizarManual').addEventListener('click', async () => {
     const btn = document.getElementById('btnSincronizarManual');
     btn.textContent = '⏳...';
