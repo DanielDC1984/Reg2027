@@ -591,6 +591,14 @@
               <option value="Semestral">Semestral</option>
               <option value="Anual">Anual</option>
             </select>
+            <label class="sm:col-span-4 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700">
+              ¿El colegio maneja subáreas?
+              <select id="selManejaSubareas" class="border border-slate-300 rounded-lg px-3 py-2 text-xs">
+                <option value="NO" selected>No</option>
+                <option value="SI">Sí</option>
+              </select>
+              <span class="font-normal text-slate-500">Solo se habilita la configuración; los promedios actuales no cambian.</span>
+            </label>
             <button type="submit" class="sm:col-span-4 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2 rounded-xl">
               Guardar Unidad Educativa
             </button>

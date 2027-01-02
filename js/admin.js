@@ -1,3 +1,4 @@
+import { colegioUsaSubareas, tieneSubareasColegio, etiquetaSubareas, abrirEditorSubareas } from './subareas.js';
 import { textoDiagnosticoSync } from './diagnostico-sync.js';
 import { DIAS_SEMANA, generarId, esModoPonderado, normalizarModoEvaluacion } from './config.js';
 import { obtenerDBLocal, guardarDBLocal, guardarToken, obtenerColaOffline, guardarColaOffline, guardarConflictos, obtenerConflictos, obtenerErroresCola, guardarErroresCola, obtenerEstadoAlmacenamiento, rotarClaveLocal, obtenerRescatesLocales } from './storage.js';
@@ -109,6 +110,7 @@ function renderizarListaColegios(db) {
         <strong class="text-slate-900">${esc(c.NOMBRE)}</strong>
         <span class="ml-2 px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded-md font-bold">${esc(c.GESTION)}</span>
         <span class="ml-1 text-slate-500">• Régimen ${esc(c.TIPO_PERIODO)}</span>
+        <span class="ml-1 text-slate-500">• ${colegioUsaSubareas(c) ? 'Con subáreas' : 'Sin subáreas'}</span>
       </div>
       <div class="flex gap-1">
         <button data-edit-col="${esc(c.ID_COLEGIO)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
@@ -193,6 +195,7 @@ function renderizarCursosYEstudiantes(db, idColegio) {
           <span class="ml-2 text-[11px] bg-slate-200 px-2 py-0.5 rounded font-mono">${esc(c.DIAS_CLASE)}</span>
         </div>
         <div class="flex gap-1">
+          ${colegioUsaSubareas(db.colegios.find(col=>col.ID_COLEGIO===idColegio)) ? `<button type="button" data-subareas-curso="${esc(c.ID_CURSO)}" class="text-teal-700 hover:bg-teal-50 px-2 py-1 rounded font-bold">${etiquetaSubareas(c)}</button>` : ''}
           <button data-edit-cur="${esc(c.ID_CURSO)}" class="text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded font-bold">Editar</button>
           <button data-del-cur="${esc(c.ID_CURSO)}" class="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-bold">✕</button>
         </div>
@@ -425,11 +428,14 @@ function asignarEventosAdmin() {
       ID_COLEGIO: idEdit || generarId('COL'),
       NOMBRE: document.getElementById('txtNombreColegio').value.trim().toUpperCase(),
       GESTION: document.getElementById('txtGestionColegio').value.trim(),
-      TIPO_PERIODO: document.getElementById('selTipoPeriodo').value
+      TIPO_PERIODO: document.getElementById('selTipoPeriodo').value,
+      MANEJA_SUBAREAS: document.getElementById('selManejaSubareas').value
     };
     const db = obtenerDBLocal();
     const idx = db.colegios.findIndex(c => c.ID_COLEGIO === registro.ID_COLEGIO);
-    if (idx >= 0) db.colegios[idx] = registro;
+    if (registro.MANEJA_SUBAREAS==='NO' && tieneSubareasColegio(db,registro.ID_COLEGIO))
+      return alert('Quite primero las estructuras de subáreas del colegio en Cursos y Asesoría.');
+    if (idx >= 0) db.colegios[idx] = {...db.colegios[idx],...registro};
     else db.colegios.push(registro);
 
     guardarDBLocal(db);
@@ -517,7 +523,11 @@ function asignarEventosAdmin() {
 
     const db = obtenerDBLocal();
     const idx = db.cursos.findIndex(c => c.ID_CURSO === registro.ID_CURSO);
-    if (idx >= 0) db.cursos[idx] = registro;
+    if (idx >= 0) {
+      if(db.cursos[idx].ID_COLEGIO!==idCol) return alert('No se puede cambiar el colegio de un curso existente.');
+      // Una edición ordinaria no elimina el catálogo de subáreas ni lo reenvía.
+      db.cursos[idx] = {...db.cursos[idx],...registro};
+    }
     else db.cursos.push(registro);
 
     guardarDBLocal(db);
@@ -746,6 +756,26 @@ function asignarEventosAdmin() {
   document.getElementById('vistaAdmin').addEventListener('click', async (e) => {
     const db = obtenerDBLocal();
 
+    const btnSubs = e.target.closest('[data-subareas-curso]');
+    if(btnSubs) {
+      const id=btnSubs.dataset.subareasCurso;
+      const cur=db.cursos.find(c=>c.ID_CURSO===id);
+      if(!cur||!colegioUsaSubareas(db.colegios.find(c=>c.ID_COLEGIO===cur.ID_COLEGIO))) return;
+      abrirEditorSubareas({titulo:cur.CURSO+' — '+cur.AREA,registro:cur,guardar:(json,original)=>{
+        const actual=obtenerDBLocal();
+        const curso=actual.cursos.find(c=>c.ID_CURSO===id);
+        if(!curso||!colegioUsaSubareas(actual.colegios.find(c=>c.ID_COLEGIO===curso.ID_COLEGIO))) return 'El curso ya no admite subáreas.';
+        if((curso.SUBAREAS_JSON||'')!==original) return 'La estructura cambió. Cierre y vuelva a abrir.';
+        curso.SUBAREAS_JSON=json;
+        guardarDBLocal(actual);
+        renderizarTodoAdmin();
+        if(onCambioGlobal) onCambioGlobal();
+        enviarConRespaldoOffline('guardarCurso',{payload:{...curso}});
+        return '';
+      }});
+      return;
+    }
+
     if (e.target.dataset.editCol) {
       const col = db.colegios.find(x => x.ID_COLEGIO === e.target.dataset.editCol);
       if (col) {
@@ -753,6 +783,7 @@ function asignarEventosAdmin() {
         document.getElementById('txtNombreColegio').value = col.NOMBRE;
         document.getElementById('txtGestionColegio').value = col.GESTION;
         document.getElementById('selTipoPeriodo').value = col.TIPO_PERIODO;
+        document.getElementById('selManejaSubareas').value = colegioUsaSubareas(col) ? 'SI' : 'NO';
       }
     }
     if (e.target.dataset.delCol) {

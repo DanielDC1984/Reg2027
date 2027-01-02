@@ -1,3 +1,4 @@
+import { colegioUsaSubareas, etiquetaSubareas, abrirEditorSubareas } from './subareas.js';
 import { formatoPDFVisual } from './presentacion.js';
 import { asegurarCeldaEnGrilla, enfocarCeldaEnGrilla } from './navegacion-grilla.js';
 import { generarId } from './config.js';
@@ -336,6 +337,7 @@ function renderizarPieInferiorAsesor(db, idCol, idCur) {
             <button type="button" data-asesor-subir="${esc(a.ID_AREA_ASESOR)}" ${idx === 0 ? 'disabled' : ''} title="Subir" class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▲</button>
             <button type="button" data-asesor-bajar="${esc(a.ID_AREA_ASESOR)}" ${idx === areas.length - 1 ? 'disabled' : ''} title="Bajar" class="px-1.5 py-0.5 text-[11px] font-black text-slate-700 hover:bg-slate-200 rounded disabled:opacity-30">▼</button>
             <button type="button" data-asesor-jalar="${esc(a.ID_AREA_ASESOR)}" title="Jalar notas" class="px-1.5 py-0.5 text-[11px] font-bold text-amber-700 hover:bg-amber-100 rounded">⚡</button>
+            ${colegioUsaSubareas(colegio) ? `<button type="button" data-subareas-asesor="${esc(a.ID_AREA_ASESOR)}" class="px-1.5 py-0.5 text-[11px] font-bold text-teal-700 hover:bg-teal-50 rounded">${etiquetaSubareas(a)}</button>` : ''}
             <button type="button" data-asesor-edit-area="${esc(a.ID_AREA_ASESOR)}" title="Editar" class="px-1.5 py-0.5 text-[11px] font-bold text-indigo-600 hover:bg-indigo-100 rounded">✏️</button>
             <button type="button" data-asesor-del-area="${esc(a.ID_AREA_ASESOR)}" title="Eliminar" class="px-1.5 py-0.5 text-xs font-black text-rose-600 hover:bg-rose-100 rounded">×</button>
           </td>
@@ -563,7 +565,7 @@ function asignarEventosAsesor() {
 
     db.asesorAreas = db.asesorAreas || [];
     const idx = db.asesorAreas.findIndex(a => a.ID_AREA_ASESOR === registro.ID_AREA_ASESOR);
-    if (idx >= 0) db.asesorAreas[idx] = registro;
+    if (idx >= 0) db.asesorAreas[idx] = {...db.asesorAreas[idx],...registro};
     else db.asesorAreas.push(registro);
 
     guardarDBLocal(db);
@@ -790,6 +792,26 @@ function asignarEventosAsesor() {
     const db = obtenerDBLocal();
     const idCol = document.getElementById('asesorSelectColegio').value;
     const idCur = document.getElementById('asesorSelectCurso').value;
+
+    const btnSubs=e.target.closest('[data-subareas-asesor]');
+    if(btnSubs) {
+      const id=btnSubs.dataset.subareasAsesor;
+      const area=(db.asesorAreas||[]).find(a=>a.ID_AREA_ASESOR===id&&a.ID_CURSO===idCur);
+      if(!area||!colegioUsaSubareas(db.colegios.find(c=>c.ID_COLEGIO===idCol))) return;
+      abrirEditorSubareas({titulo:area.NOMBRE,registro:area,guardar:(json,original)=>{
+        const actual=obtenerDBLocal();
+        const reg=(actual.asesorAreas||[]).find(a=>a.ID_AREA_ASESOR===id);
+        const curso=reg&&actual.cursos.find(c=>c.ID_CURSO===reg.ID_CURSO);
+        if(!curso||!colegioUsaSubareas(actual.colegios.find(c=>c.ID_COLEGIO===curso.ID_COLEGIO))) return 'El área ya no admite subáreas.';
+        if((reg.SUBAREAS_JSON||'')!==original) return 'La estructura cambió. Cierre y vuelva a abrir.';
+        reg.SUBAREAS_JSON=json;
+        guardarDBLocal(actual);
+        renderizarTodoAsesor();
+        enviarConRespaldoOffline('guardarAsesorArea',{payload:{...reg}});
+        return '';
+      }});
+      return;
+    }
 
     const btnSubir = e.target.closest('[data-asesor-subir]');
     const btnBajar = e.target.closest('[data-asesor-bajar]');

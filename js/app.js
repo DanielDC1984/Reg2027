@@ -1,3 +1,4 @@
+import { cerrarEditorSubareas } from './subareas.js';
 import { cerrarPanelDescarga } from './descargas.js';
 import { configurarPresentacion, cerrarVistaAmpliada, formatoPDFVisual } from './presentacion.js';
 import { crearGestorVistas } from './gestor-vistas.js';
@@ -228,6 +229,7 @@ async function bloquearSesion(motivo = '') {
   if (bloqueando || !almacenamientoSeguroAbierto()) return;
   bloqueando = true;
   cerrarPanelDescarga(true);
+  cerrarEditorSubareas();
   document.getElementById('appDocente').classList.add('hidden');
   try {
     if (!await esperarEnvios()) {

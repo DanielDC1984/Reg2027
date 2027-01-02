@@ -12,7 +12,7 @@ const MAX_SESION_MS = 8 * 60 * 60 * 1000;
 const ESTRUCTURA_HOJAS = {
   Colegios: {
     prefijo: '1_COLEGIOS',
-    cols: ['ID_COLEGIO', 'NOMBRE', 'GESTION', 'TIPO_PERIODO']
+    cols: ['ID_COLEGIO', 'NOMBRE', 'GESTION', 'TIPO_PERIODO', 'MANEJA_SUBAREAS']
   },
   Periodos: {
     prefijo: '2_PERIODOS',
@@ -24,7 +24,7 @@ const ESTRUCTURA_HOJAS = {
   },
   Cursos: {
     prefijo: '4_CURSOS',
-    cols: ['ID_CURSO', 'ID_COLEGIO', 'CURSO', 'AREA', 'DIAS_CLASE']
+    cols: ['ID_CURSO', 'ID_COLEGIO', 'CURSO', 'AREA', 'DIAS_CLASE', 'SUBAREAS_JSON']
   },
   Estudiantes: {
     prefijo: '5_ESTUDIANTES',
@@ -68,7 +68,7 @@ const ESTRUCTURA_HOJAS = {
   },
   AsesorAreas: {
     prefijo: '13_ASESOR_AREAS',
-    cols: ['ID_AREA_ASESOR', 'ID_CURSO', 'NOMBRE', 'SIGLA', 'ORDEN']
+    cols: ['ID_AREA_ASESOR', 'ID_CURSO', 'NOMBRE', 'SIGLA', 'ORDEN', 'SUBAREAS_JSON']
   },
   AsesorNotas: {
     prefijo: '14_ASESOR_NOTAS',
@@ -1542,6 +1542,48 @@ function validarForma(tabla,fila) {
   for(const k of ['FECHA','FECHA_INICIO','FECHA_FIN','FECHA_NAC']) if(!esVacio(fila[k])&&!fechaEstricta(fila[k])) return errorDatos(tabla,'fecha inválida en '+k+'.');
   return {ok:true};
 }
+// Fase 6A: configuraciones opcionales, compatibles con hojas y respaldos históricos.
+function colegioUsaSubareas(c) { return !!c && c.MANEJA_SUBAREAS==='SI'; }
+function leerSubareasConfig(valor) {
+  if(valor===undefined||valor===null||valor==='') return [];
+  if(typeof valor!=='string'||valor.length>10000) return null;
+  let lista;
+  try { lista=JSON.parse(valor); } catch { return null; }
+  if(!Array.isArray(lista)||lista.length===1||lista.length>20) return null;
+  const ids=new Set(), nombres=new Set(), siglas=new Set();
+  const norm=v=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toUpperCase();
+  for(const sub of lista) {
+    if(!sub||typeof sub.id!=='string'||! /^[A-Za-z0-9_-]{1,100}$/.test(sub.id)||
+       typeof sub.nombre!=='string'||typeof sub.sigla!=='string') return null;
+    const nombre=sub.nombre.trim(), sigla=sub.sigla.trim(), n=norm(nombre), g=norm(sigla);
+    if(!n||!g||nombre.toUpperCase().replace(/\s+/g,' ').length>80||sigla.toUpperCase().replace(/\s+/g,' ').length>10||
+       /^[=+@-]/.test(nombre)||/^[=+@-]/.test(sigla)||/[\u0000-\u001f\u007f]/.test(sub.nombre+sub.sigla)||
+       ids.has(sub.id)||nombres.has(n)||siglas.has(g)) return null;
+    ids.add(sub.id); nombres.add(n); siglas.add(g);
+  }
+  return lista;
+}
+function validarConfigSubareas(tabla,fila,ctx,curso,previa) {
+  if(tabla==='Colegios') {
+    const flag=fila.MANEJA_SUBAREAS;
+    if(flag!==undefined&&flag!==null&&flag!==''&&flag!=='SI'&&flag!=='NO')
+      return errorDatos(tabla,'opción de subáreas inválida.');
+    if(!colegioUsaSubareas(fila)&&(colegioUsaSubareas(previa)||flag==='NO')) {
+      const cursos=ctx.tabla('Cursos').filter(c=>String(c.ID_COLEGIO).trim()===String(fila.ID_COLEGIO).trim());
+      const ids=new Set(cursos.map(c=>String(c.ID_CURSO).trim()));
+      const registros=cursos.concat(ctx.tabla('AsesorAreas').filter(a=>ids.has(String(a.ID_CURSO).trim())));
+      if(registros.some(r=>{const lista=leerSubareasConfig(r.SUBAREAS_JSON);return lista===null||lista.length>0;}))
+        return errorDatos(tabla,'quite primero las estructuras de subáreas configuradas.');
+    }
+  }
+  if(tabla==='Cursos'||tabla==='AsesorAreas') {
+    const subs=leerSubareasConfig(fila.SUBAREAS_JSON);
+    if(subs===null) return errorDatos(tabla,'subáreas inválidas; configure ninguna o entre 2 y 20, con nombres y siglas únicos.');
+    if(subs.length&&!colegioUsaSubareas(ctx.buscar('Colegios',tabla==='Cursos'?fila.ID_COLEGIO:curso.ID_COLEGIO)))
+      return errorDatos(tabla,'la unidad educativa no tiene habilitadas las subáreas.');
+  }
+  return {ok:true};
+}
 function validarEntidad(tabla,fila,ctx,restaurando) {
   const forma=validarForma(tabla,fila); if(!forma.ok) return forma;
   const idCampo=REGLAS_RESPALDO[tabla].clave[0], id=String(fila[idCampo]).trim();
@@ -1570,6 +1612,7 @@ function validarEntidad(tabla,fila,ctx,restaurando) {
     const est=b('Estudiantes',fila.ID_EST);
     if(!est||!igualdad(est.ID_CURSO,fila.ID_CURSO)||!fechaEstricta(fila.FECHA)) return errorDatos(tabla,'estudiante, curso o fecha inválidos.');
   }
+  const configSubareas=validarConfigSubareas(tabla,fila,ctx,curso,previa); if(!configSubareas.ok) return configSubareas;
   if(tabla==='Periodos'&&(!fechaEstricta(fila.FECHA_INICIO)||!fechaEstricta(fila.FECHA_FIN)||fechaEstricta(fila.FECHA_INICIO)>fechaEstricta(fila.FECHA_FIN))) return errorDatos(tabla,'fechas del periodo inválidas.');
   if(tabla==='Dimensiones') {
     const n=numeroNota(fila.PUNTAJE_MAX,100), modo=normalizarModoEvaluacion(fila.MODO_EVALUACION);
@@ -1614,9 +1657,12 @@ function registrarRudeAsesoria(claves,fila) {
   return true;
 }
 function guardarEntidadValidada(ss,tabla,fila) {
-  const ctx=contextoIntegridad(ss), v=validarEntidad(tabla,fila,ctx);
-  if(!v.ok) return v;
-  const id=REGLAS_RESPALDO[tabla].clave[0], previa=ctx.buscar(tabla,fila[id]);
+  const ctx=contextoIntegridad(ss);
+  const id=REGLAS_RESPALDO[tabla].clave[0], previa=ctx.buscar(tabla,fila?.[id]);
+  // Las operaciones antiguas en cola no incluyen las nuevas propiedades.
+  const campo=tabla==='Colegios'?'MANEJA_SUBAREAS':['Cursos','AsesorAreas'].includes(tabla)?'SUBAREAS_JSON':null;
+  if(campo&&previa&&fila&&fila[campo]===undefined&&previa[campo]!==undefined) fila={...fila,[campo]:previa[campo]};
+  const v=validarEntidad(tabla,fila,ctx); if(!v.ok) return v;
   if(!previa && fila.altaAsesoria === true) {
     if(tabla==='Cursos' && normalizarNombreAsesoria(fila.AREA)==='ASESORIA' &&
        ctx.tabla('Cursos').some(c=>String(c.ID_COLEGIO).trim()===String(fila.ID_COLEGIO).trim() &&
